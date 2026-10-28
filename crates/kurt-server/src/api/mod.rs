@@ -4,6 +4,7 @@ pub mod corpus;
 pub mod formal;
 pub mod kb;
 pub mod maps;
+pub mod oracle;
 pub mod papers;
 
 use axum::Router;
@@ -14,8 +15,8 @@ use serde_json::Value;
 use crate::Shared;
 
 /// What the interface shows about the optional language-model oracle.
-pub fn oracle_status(_s: &Shared) -> Value {
-    Value::Null
+pub fn oracle_status(s: &Shared) -> Value {
+    s.oracle.as_ref().map(|o| o.describe()).unwrap_or(Value::Null)
 }
 
 pub fn routes() -> Router<Shared> {
@@ -27,6 +28,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/kb/profiles", get(kb::profiles))
         .route("/api/kb/lint", get(kb::lint))
         .route("/api/ask", post(kb::ask))
+        .route("/api/oracle", post(oracle::propose))
         .route("/api/proof/graph", post(kb::proof_graph_handler))
         .route("/api/proof/check", post(kb::check_certificate))
         .route("/api/proof/export", post(kb::export_certificate))

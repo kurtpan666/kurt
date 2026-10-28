@@ -1,7 +1,7 @@
 // Ask: questions in English or Kurt Logic, answered with checked proofs.
 
 import { api, h, mount, loading, errorBox, conceptLink, badge, empty } from "../ui.js";
-import { assumeBar, getHypotheses } from "../state.js";
+import { assumeBar, getHypotheses, status } from "../state.js";
 import { proofView, whyNotView } from "../proof.js";
 
 const EXAMPLES = [
@@ -58,6 +58,40 @@ export async function render(main, _params, query) {
     h("div", { class: "examples" }, EXAMPLES.map(([q, t]) => h("button", { type: "button", title: t, onclick: () => run(q) }, q))),
     out,
   );
+  if (status.value && status.value.oracle) {
+    const oracleOut = h("div");
+    const btn = h("button", { type: "button" }, "Propose queries with Claude");
+    btn.addEventListener("click", async () => {
+      if (!input.value.trim()) return;
+      btn.disabled = true;
+      mount(oracleOut, loading(`Asking ${status.value.oracle.model}, then checking every proposal`));
+      try {
+        const r = await api.post("/api/oracle", { question: input.value });
+        mount(
+          oracleOut,
+          h(
+            "div",
+            { class: "stack", style: { marginTop: "10px" } },
+            r.results.map((x) =>
+              h(
+                "div",
+                { class: "card tight" },
+                h("div", { class: "row" }, badge({ verified: "kernel-checked answers", not_derivable: "not derivable", invalid: "invalid query", unverified: "unverified" }[x.status] || x.status, x.status === "verified" ? "ok" : x.status === "invalid" ? "bad" : "warn"), h("code", null, x.proposal.query), x.proposal.hypotheses.map((hh) => h("span", { class: "chip plain mono" }, hh))),
+                h("p", { class: "small muted", style: { margin: "6px 0" } }, "Proposal (not trusted): ", x.proposal.rationale),
+                x.status === "verified" ? h("button", { class: "small", type: "button", onclick: () => run(x.proposal.query) }, "Show the answers") : x.error ? h("div", { class: "small" }, x.error) : null,
+              ),
+            ),
+            r.missing_concepts.length ? h("div", { class: "notice small" }, "Concepts the knowledge base lacks: ", r.missing_concepts.join(", ")) : null,
+          ),
+        );
+      } catch (e) {
+        mount(oracleOut, errorBox(e));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    out.before(h("div", { class: "card", style: { marginTop: "12px" } }, h("div", { class: "spread" }, h("div", { class: "small muted" }, "Optional: a language model proposes Kurt Logic queries for open-ended questions. Its proposals are never trusted; each one is run and only kernel-checked answers count."), btn), oracleOut));
+  }
   const q = query.get("q");
   if (q) run(q);
   else mount(out, empty("Ask something, or pick an example above."));

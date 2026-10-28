@@ -1,6 +1,6 @@
 [package]
 name = "kurt-oracle"
-description = "Optional language-model oracle for Kurt: proposes hypotheses and queries, never trusted."
+description = "Optional language-model oracle for Kurt: Claude proposes Kurt Logic queries and hypotheses; nothing it says is trusted until the kernel checks it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,8 @@ repository.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
 
 [lints]
 workspace = true

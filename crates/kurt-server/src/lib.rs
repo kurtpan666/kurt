@@ -66,6 +66,8 @@ pub struct AppState {
     pub papers: store::PaperStore,
     /// Detected tools, cached because version probes take a while.
     pub tools: Mutex<Option<Vec<ToolStatus>>>,
+    /// The optional language-model oracle (proposals only, never trusted).
+    pub oracle: Option<kurt_oracle::Oracle>,
     pub config: Config,
 }
 
@@ -82,7 +84,15 @@ pub fn load_state(config: Config) -> anyhow::Result<AppState> {
     let corpus = Corpus::open(&corpus_path, &kb)?;
     corpus.save(&corpus_path)?;
     let papers = store::PaperStore::open(&config.data_dir.join("papers"))?;
-    Ok(AppState { kb: Arc::new(kb), corpus: RwLock::new(corpus), corpus_path, papers, tools: Mutex::new(None), config })
+    Ok(AppState {
+        kb: Arc::new(kb),
+        corpus: RwLock::new(corpus),
+        corpus_path,
+        papers,
+        tools: Mutex::new(None),
+        oracle: kurt_oracle::Oracle::from_env(),
+        config,
+    })
 }
 
 async fn static_files(State(s): State<Shared>, uri: Uri) -> Response {
