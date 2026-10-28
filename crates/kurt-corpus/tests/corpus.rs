@@ -267,3 +267,65 @@ fn corpus_on_the_knowledge_base() {
     assert_eq!(d.len(), c.len());
     assert!(d.get("eprint:2021/370").unwrap().summary.starts_with("Fixture abstract"));
 }
+
+/// SNARK Express: the API origin comes from the page's CSP, the list is
+/// paged, and relations are fetched for flagged papers.
+#[test]
+fn snark_express_api() {
+    let page = r#"<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.snark.example https://tex.example.net"></head><body><div id="root"></div></body></html>"#;
+    let row = |id: u64, title: &str, url: &str, incoming: &[&str]| {
+        serde_json::json!({
+            "id": id, "title": title, "url": url,
+            "abstract": "Fixture abstract about folding schemes.",
+            "authors": "Abhiram Kothapalli, Srinath Setty",
+            "published_date": "2023-04-20", "conference": "CRYPTO 2024",
+            "created_at": "2024-05-01T10:00:00Z", "tags": ["folding", "snark"],
+            "vote_count": 7, "incoming_relations": incoming
+        })
+    };
+    let p1 = serde_json::json!({
+        "papers": [row(12, "HyperNova: Recursive Arguments for Customizable Constraint Systems", "https://eprint.iacr.org/2023/573", &["breaks"])],
+        "pagination": { "total": 2, "limit": 1, "offset": 0, "hasMore": true }
+    });
+    let p2 = serde_json::json!({
+        "papers": [row(9, "An attack on a folding scheme (fixture)", "https://example.org/attack.pdf", &[])],
+        "pagination": { "total": 2, "limit": 200, "offset": 1, "hasMore": false }
+    });
+    let rels = serde_json::json!({ "relations": [{
+        "id": 1, "source_id": 9, "kind": "breaks", "target_id": 12, "evidence": "https://example.org/attack.pdf",
+        "note": null, "direction": "in",
+        "other": { "id": 9, "title": "An attack on a folding scheme (fixture)", "url": "https://example.org/attack.pdf" }
+    }]});
+    let probe =
+        serde_json::json!({ "papers": [], "pagination": { "total": 2, "limit": 1, "offset": 0, "hasMore": true } });
+    let mut f = Mock::new(&[]);
+    let mut put = |u: &str, ct: &str, body: String| {
+        f.pages.insert(u.to_string(), (ct.to_string(), body));
+    };
+    put("https://news.snark.express", "text/html", page.to_string());
+    put("https://api.snark.example/api/papers?sort=new&limit=1", "application/json", probe.to_string());
+    put("https://api.snark.example/api/papers?sort=new&limit=200&offset=0", "application/json", p1.to_string());
+    put("https://api.snark.example/api/papers?sort=new&limit=200&offset=1", "application/json", p2.to_string());
+    put("https://api.snark.example/api/relations?paper=12", "application/json", rels.to_string());
+    let s = kurt_corpus::snarkexpress::sync(&f, "https://news.snark.express/", None, &SyncOptions::default());
+    assert!(s.reachable);
+    assert_eq!(s.endpoint.as_deref(), Some("https://api.snark.example/api/papers"));
+    assert_eq!(s.papers.len(), 2);
+    let hyper = s.papers.iter().find(|p| p.snark_express_id == Some(12)).unwrap();
+    assert_eq!(hyper.id, "eprint:2023/573");
+    assert_eq!(hyper.votes, Some(7));
+    assert_eq!(hyper.venue.as_deref(), Some("CRYPTO 2024"));
+    assert_eq!(hyper.relations[0].describe(), "broken by An attack on a folding scheme (fixture)");
+    let attack = s.papers.iter().find(|p| p.snark_express_id == Some(9)).unwrap();
+    assert_eq!(attack.relations[0].kind, "breaks");
+    assert_eq!(attack.relations[0].direction, "out");
+
+    // Merged into the corpus, the SNARK Express record lands on the seed
+    // paper with the same ePrint id.
+    let kb = KnowledgeBase::load().unwrap();
+    let mut c = Corpus::seed(&kb);
+    c.merge(s.papers);
+    let merged = c.get("eprint:2023/573").unwrap();
+    assert_eq!(merged.kb_ref.as_deref(), Some("KS23"));
+    assert_eq!(merged.snark_express_id, Some(12));
+}

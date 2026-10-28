@@ -141,7 +141,20 @@ pub async fn get(State(s): State<Shared>, Path(id): Path<String>) -> ApiResult<V
         .map(serde_json::from_value::<DepGraphIn>)
         .and_then(Result::ok)
         .map(|g| dep_layout(&g.into()));
-    Ok(Json(json!({ "entry": entry, "analysis": analysis, "graph_layout": layout })))
+    // The corpus record of the same paper, for its relations on SNARK Express.
+    let corpus = {
+        let c = s.corpus.read().map_err(ApiError::internal)?;
+        let by_id = entry.corpus_id.as_deref().and_then(|id| c.get(id));
+        let key = kurt_corpus::normalize::title_key(&entry.title);
+        by_id
+            .or_else(|| {
+                (key.len() >= 24)
+                    .then(|| c.papers.iter().find(|p| kurt_corpus::normalize::title_key(&p.title) == key))
+                    .flatten()
+            })
+            .cloned()
+    };
+    Ok(Json(json!({ "entry": entry, "analysis": analysis, "graph_layout": layout, "corpus": corpus })))
 }
 
 /// A deserializable mirror of the dependency graph.

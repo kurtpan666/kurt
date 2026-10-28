@@ -14,6 +14,7 @@ pub mod paper;
 pub mod parse;
 pub mod search;
 pub mod seed;
+pub mod snarkexpress;
 pub mod topics;
 
 use std::collections::{BTreeMap, HashMap};
@@ -264,7 +265,7 @@ impl Corpus {
         base: &str,
         opts: &SyncOptions,
     ) -> (SiteSync, MergeStats) {
-        let s = sync_site(f, base, opts);
+        let s = snarkexpress::sync_any(f, base, snarkexpress::api_from_env().as_deref(), opts);
         let stats = self.merge(s.papers.clone());
         self.annotate(kb);
         let error = (s.papers.is_empty()).then(|| s.summary());
@@ -561,6 +562,9 @@ impl Corpus {
 /// paper.
 fn keys(p: &Paper) -> Vec<String> {
     let mut k = vec![format!("id:{}", p.id)];
+    if let Some(n) = p.snark_express_id {
+        k.push(format!("se:{n}"));
+    }
     if let Some(e) = &p.eprint {
         k.push(format!("eprint:{e}"));
     }

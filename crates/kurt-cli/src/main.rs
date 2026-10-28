@@ -111,6 +111,9 @@ struct ServeArgs {
     /// The paper site to sync by default.
     #[arg(long, default_value = kurt_corpus::SNARK_EXPRESS, env = "KURT_CORPUS_URL")]
     corpus_url: String,
+    /// The SNARK Express API origin (found from the site when omitted).
+    #[arg(long, env = "KURT_SNARK_EXPRESS_API")]
+    snark_express_api: Option<String>,
     /// Allow serving on a non-loopback address. The API runs local proof
     /// assistants; only use this on a trusted network.
     #[arg(long)]
@@ -129,6 +132,9 @@ enum CorpusCommand {
         /// Fill in abstracts from arXiv and ePrint landing pages.
         #[arg(long)]
         enrich: bool,
+        /// The SNARK Express API origin (found from the site when omitted).
+        #[arg(long, env = "KURT_SNARK_EXPRESS_API")]
+        api: Option<String>,
     },
     /// Search the corpus.
     Search {
@@ -212,6 +218,7 @@ fn serve(cli: &Cli, a: &ServeArgs) -> anyhow::Result<()> {
     config.addr = a.addr;
     config.web_dir = a.web_dir.clone();
     config.corpus_url = a.corpus_url.clone();
+    config.snark_express_api = a.snark_express_api.clone();
     config.kb_extra = cli.kb.clone();
     config.allow_remote = a.allow_remote;
     config.fetch_timeout = Duration::from_secs(a.timeout.max(1));
@@ -467,10 +474,10 @@ fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
     let path = data_dir(cli).join("corpus.json");
     let mut c = kurt_corpus::Corpus::open(&path, &kb)?;
     match cmd {
-        CorpusCommand::Sync { url, enrich } => {
+        CorpusCommand::Sync { url, enrich, api } => {
             let f = kurt_corpus::default_fetcher(Duration::from_secs(30));
             let opts = kurt_corpus::SyncOptions::default();
-            let mut s = kurt_corpus::sync_site(f.as_ref(), url, &opts);
+            let mut s = kurt_corpus::snarkexpress::sync_any(f.as_ref(), url, api.as_deref(), &opts);
             if *enrich {
                 let r = kurt_corpus::enrich(f.as_ref(), &mut s.papers, 200, Duration::from_millis(300));
                 println!("enriched {} of {} papers", r.enriched, r.requested);

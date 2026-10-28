@@ -393,6 +393,21 @@ function analysisView(data, jump) {
         h("dd", { class: "digest" }, a.kb_digest),
       ),
       (a.warnings || []).map((w) => h("div", { class: "notice warn small" }, w)),
+      data.corpus && (data.corpus.relations || []).length
+        ? h(
+            "div",
+            { class: `notice ${(data.corpus.incoming || []).includes("breaks") ? "bad" : ""}` },
+            h("b", null, "On SNARK Express: "),
+            data.corpus.relations.map((r, i) => [
+              i ? "; " : "",
+              r.direction === "in" ? `${{ breaks: "broken by", fixes: "fixed by", improves: "improved by", implements: "implemented by", supersedes: "superseded by" }[r.kind] || r.kind} ` : `${r.kind} `,
+              r.other_url ? h("a", { href: r.other_url, target: "_blank", rel: "noopener" }, r.other_title) : r.other_title,
+              r.evidence ? [" (", h("a", { href: r.evidence, target: "_blank", rel: "noopener" }, "evidence"), ")"] : null,
+            ]),
+            " ",
+            h("a", { href: `#/corpus/paper?id=${encodeURIComponent(data.corpus.id)}` }, "corpus record"),
+          )
+        : null,
       a.facts && a.facts.length ? h("div", null, h("h4", null, "What the paper asserts, as hypotheses for Kurt"), h("div", { class: "chips" }, a.facts.map((f) => h("span", { class: "chip plain mono" }, f)))) : null,
     );
 

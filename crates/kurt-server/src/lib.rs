@@ -37,6 +37,9 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
     /// The paper site synced by default.
     pub corpus_url: String,
+    /// The SNARK Express API origin, when it should not be discovered from
+    /// the site's page.
+    pub snark_express_api: Option<String>,
     /// Extra knowledge-base files (`.kl` rules, `.toml` concepts) to load.
     pub kb_extra: Option<PathBuf>,
     /// Accept requests for non-loopback host names.
@@ -51,6 +54,7 @@ impl Config {
             data_dir,
             web_dir: None,
             corpus_url: kurt_corpus::SNARK_EXPRESS.to_string(),
+            snark_express_api: kurt_corpus::snarkexpress::api_from_env(),
             kb_extra: None,
             allow_remote: false,
             fetch_timeout: Duration::from_secs(30),

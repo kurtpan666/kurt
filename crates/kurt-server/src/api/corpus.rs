@@ -93,7 +93,8 @@ pub async fn sync(State(s): State<Shared>, Json(b): Json<SyncBody>) -> ApiResult
         let f = kurt_corpus::default_fetcher(timeout);
         let opts = SyncOptions { max_pages: b.max_pages.unwrap_or(5).min(50), ..SyncOptions::default() };
         // Network first, without holding the corpus lock.
-        let mut site = kurt_corpus::sync_site(f.as_ref(), &url, &opts);
+        let mut site =
+            kurt_corpus::snarkexpress::sync_any(f.as_ref(), &url, s.config.snark_express_api.as_deref(), &opts);
         let enrich = if b.enrich && !site.papers.is_empty() {
             Some(kurt_corpus::enrich(f.as_ref(), &mut site.papers, 200, std::time::Duration::from_millis(300)))
         } else {

@@ -4,8 +4,54 @@
 import { api, h, mount, loading, errorBox, badge, conceptLink, refLink, empty, toast, ago, fmtDate, query as qs, clear, plural } from "../ui.js";
 import { refreshStatus } from "../app.js";
 
-function paperLinks(p) {
+function snarkExpressUrl(p) {
+  if (p.snark_express_id === undefined || p.snark_express_id === null) return null;
+  const host = (p.sources || []).find((x) => x.endsWith("snark.express")) || "news.snark.express";
+  return `https://${host}/paper/${p.snark_express_id}`;
+}
+
+const BREAKS = new Set(["breaks"]);
+export function relationBadges(p) {
+  const inc = p.incoming || [];
   return [
+    inc.some((k) => BREAKS.has(k)) ? badge("reported broken", "bad", "A paper on SNARK Express is recorded as breaking this one") : null,
+    inc.includes("supersedes") ? badge("superseded", "warn") : null,
+    inc.includes("fixes") ? badge("has a fix", "accent") : null,
+  ];
+}
+
+function relationList(p) {
+  const rels = p.relations || [];
+  if (!rels.length) return null;
+  return h(
+    "div",
+    { class: "card" },
+    h("h3", null, "Relations on SNARK Express"),
+    h("p", { class: "muted small" }, "Recorded by SNARK Express users, each with a link to the evidence. These are reports, not knowledge-base facts."),
+    h(
+      "ul",
+      null,
+      rels.map((r) => {
+        const verb = r.direction === "in" ? { breaks: "Broken by", fixes: "Fixed by", improves: "Improved by", implements: "Implemented by", supersedes: "Superseded by" }[r.kind] || r.kind : `${r.kind[0].toUpperCase()}${r.kind.slice(1)}`;
+        return h(
+          "li",
+          { style: { marginBottom: "6px" } },
+          r.direction === "in" && r.kind === "breaks" ? badge("breaks this paper", "bad") : badge(r.kind, r.kind === "breaks" ? "bad" : "accent"),
+          " ",
+          `${verb} `,
+          r.other_url ? h("a", { href: r.other_url, target: "_blank", rel: "noopener" }, r.other_title) : r.other_title,
+          r.evidence ? [" (", h("a", { href: r.evidence, target: "_blank", rel: "noopener" }, "evidence"), ")"] : null,
+          r.note ? h("div", { class: "small muted" }, r.note) : null,
+        );
+      }),
+    ),
+  );
+}
+
+function paperLinks(p) {
+  const se = snarkExpressUrl(p);
+  return [
+    se ? h("a", { href: se, target: "_blank", rel: "noopener" }, `SNARK Express${p.votes !== undefined && p.votes !== null ? ` (${p.votes} votes)` : ""}`) : null,
     p.url ? h("a", { href: p.url, target: "_blank", rel: "noopener" }, p.eprint ? `ePrint ${p.eprint}` : p.arxiv ? `arXiv ${p.arxiv}` : "page") : null,
     p.pdf_url ? h("a", { href: p.pdf_url, target: "_blank", rel: "noopener" }, "PDF") : null,
     p.doi ? h("a", { href: `https://doi.org/${p.doi}`, target: "_blank", rel: "noopener" }, "DOI") : null,
@@ -20,7 +66,7 @@ function hitView(hit, names) {
   return h(
     "div",
     { class: "result" },
-    h("h4", null, h("a", { href: `#/corpus/paper?id=${encodeURIComponent(p.id)}` }, p.title)),
+    h("h4", null, h("a", { href: `#/corpus/paper?id=${encodeURIComponent(p.id)}` }, p.title), " ", relationBadges(p)),
     h("div", { class: "meta" }, [p.authors.slice(0, 6).join(", ") + (p.authors.length > 6 ? ", et al." : ""), p.date ? fmtDate(p.date) : null, p.venue].filter(Boolean).join(" · ")),
     hit.snippet ? h("div", { class: "snip" }, hit.snippet) : p.abstract ? h("div", { class: "snip" }, p.abstract.length > 280 ? p.abstract.slice(0, 280) + "…" : p.abstract) : null,
     p.topics && p.topics.length
@@ -281,7 +327,7 @@ export async function renderPaper(main, _params, query) {
   mount(
     main,
     h("div", { class: "muted small" }, h("a", { href: "#/corpus" }, "Corpus"), " / ", p.id),
-    h("h1", { style: { marginTop: "6px" } }, p.title),
+    h("h1", { style: { marginTop: "6px" } }, p.title, " ", relationBadges(p)),
     h("div", { class: "muted" }, p.authors.join(", ")),
     h("div", { class: "small", style: { margin: "6px 0 14px" } }, [p.date ? fmtDate(p.date) : null, p.venue].filter(Boolean).join(" · "), " ", paperLinks(p)),
     h(
@@ -297,6 +343,8 @@ export async function renderPaper(main, _params, query) {
           d.analyzed ? h("a", { class: "btn primary", href: `#/papers/${d.analyzed}` }, "Open the analysed PDF") : p.pdf_url ? h("button", { class: "primary", type: "button", onclick: open }, "Read and analyse the PDF") : null,
         ),
         openBox,
+        (p.incoming || []).includes("breaks") ? h("div", { class: "notice bad" }, "SNARK Express users report that another paper breaks this one. See the relations below before building on it.") : null,
+        relationList(p),
         d.facts.length
           ? h(
               "div",

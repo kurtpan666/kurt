@@ -40,12 +40,63 @@ pub struct Paper {
     /// Bibliography key when the paper is cited by the knowledge base.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kb_ref: Option<String>,
+    /// The paper's id on SNARK Express.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snark_express_id: Option<u64>,
+    /// Net votes on SNARK Express.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub votes: Option<i64>,
+    /// Typed relations to other papers recorded on SNARK Express ("breaks",
+    /// "fixes", "improves", "implements", "supersedes").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relations: Vec<Relation>,
+    /// Kinds of relations pointing at this paper (e.g. `breaks` when another
+    /// paper breaks it), as listed by SNARK Express.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub incoming: Vec<String>,
     /// Knowledge-base concepts the paper is about (computed).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub topics: Vec<String>,
     /// Coarse research areas (computed).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub areas: Vec<String>,
+}
+
+/// A relation between two papers as recorded on SNARK Express.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Relation {
+    pub kind: String,
+    /// `out`: this paper `kind`s the other; `in`: the other `kind`s this one.
+    pub direction: String,
+    pub other_title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_snark_express_id: Option<u64>,
+    /// The link offered as evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+impl Relation {
+    /// "broken by X", "fixes X", ...
+    pub fn describe(&self) -> String {
+        if self.direction == "in" {
+            let verb = match self.kind.as_str() {
+                "breaks" => "broken by",
+                "fixes" => "fixed by",
+                "improves" => "improved by",
+                "implements" => "implemented by",
+                "supersedes" => "superseded by",
+                k => k,
+            };
+            format!("{verb} {}", self.other_title)
+        } else {
+            format!("{} {}", self.kind, self.other_title)
+        }
+    }
 }
 
 fn short_hash(s: &str) -> String {
@@ -133,6 +184,14 @@ impl Paper {
         fill(&mut self.doi, other.doi);
         fill(&mut self.venue, other.venue);
         fill(&mut self.kb_ref, other.kb_ref);
+        if other.snark_express_id.is_some() {
+            self.snark_express_id = other.snark_express_id;
+            self.votes = other.votes;
+            self.incoming = other.incoming;
+        }
+        if !other.relations.is_empty() {
+            self.relations = other.relations;
+        }
         match (&self.date, &other.date) {
             (None, Some(_)) => self.date = other.date,
             (Some(a), Some(b)) if a.len() < b.len() && b.starts_with(a.as_str()) => self.date = other.date,
