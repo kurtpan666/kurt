@@ -1,0 +1,25 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "Paper feed (fixture)",
+  "home_page_url": "https://feed.example.org/",
+  "items": [
+    {
+      "id": "https://eprint.iacr.org/2016/260",
+      "url": "https://eprint.iacr.org/2016/260",
+      "title": "On the Size of Pairing-based Non-interactive Arguments",
+      "content_text": "Fixture abstract: a pairing-based zk-SNARK in the generic group model with proofs of three group elements (Groth16).",
+      "date_published": "2016-03-05T00:00:00Z",
+      "authors": [{ "name": "Jens Groth" }],
+      "tags": ["SNARK", "pairings"]
+    },
+    {
+      "id": "plonk",
+      "external_url": "https://eprint.iacr.org/2019/953",
+      "title": "PLONK: Permutations over Lagrange-bases for Oecumenical Noninteractive arguments of Knowledge",
+      "summary": "Fixture abstract: a universal SNARK built on a permutation argument and the KZG polynomial commitment.",
+      "date_published": "2019-08-17",
+      "authors": [{ "name": "Ariel Gabizon" }, { "name": "Zachary J. Williamson" }, { "name": "Oana Ciobotaru" }],
+      "attachments": [{ "url": "https://eprint.iacr.org/2019/953.pdf", "mime_type": "application/pdf" }]
+    }
+  ]
+}

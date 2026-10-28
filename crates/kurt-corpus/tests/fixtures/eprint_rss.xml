@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Paper feed (fixture)</title>
+    <link>https://feed.example.org/</link>
+    <description>Recent papers</description>
+    <atom:link rel="next" href="https://feed.example.org/rss.xml?page=2"/>
+    <item>
+      <title>Nova: Recursive Zero-Knowledge Arguments from Folding Schemes</title>
+      <link>https://eprint.iacr.org/2021/370</link>
+      <guid isPermaLink="true">https://eprint.iacr.org/2021/370</guid>
+      <description>Fixture abstract: incrementally verifiable computation from a folding scheme for relaxed R1CS,&nbsp;giving a recursive argument without a SNARK verifier in the circuit.</description>
+      <dc:creator>Abhiram Kothapalli, Srinath Setty, Ioanna Tzialla</dc:creator>
+      <category>Cryptographic protocols</category>
+      <pubDate>Fri, 26 Mar 2021 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title><![CDATA[Marlin: Preprocessing zkSNARKs with Universal and Updatable SRS]]></title>
+      <link>https://eprint.iacr.org/2019/1047</link>
+      <description>&lt;p&gt;Fixture abstract: a preprocessing zkSNARK with a universal and updatable structured reference string, compiled from an algebraic holographic proof with a polynomial commitment scheme such as KZG.&lt;/p&gt;</description>
+      <dc:creator>Alessandro Chiesa</dc:creator>
+      <dc:creator>Yuncong Hu</dc:creator>
+      <dc:creator>Mary Maller</dc:creator>
+      <category>Cryptographic protocols</category>
+      <category>zkSNARKs</category>
+      <pubDate>Thu, 19 Sep 2019 00:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

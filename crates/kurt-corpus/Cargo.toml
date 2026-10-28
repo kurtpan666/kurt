@@ -1,6 +1,34 @@
 [package]
 name = "kurt-corpus"
-version = "0.1.0"
-edition = "2024"
+description = "Paper corpus for Kurt: news.snark.express and feed connectors, normalization, BM25 search and knowledge-base topic classification."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[features]
+default = ["net"]
+# Live HTTP fetching. Without it the corpus still parses, searches and
+# imports local feed files.
+net = ["dep:ureq"]
 
 [dependencies]
+kurt-kb.workspace = true
+kurt-kernel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+chrono.workspace = true
+roxmltree.workspace = true
+sha2.workspace = true
+hex.workspace = true
+ureq = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

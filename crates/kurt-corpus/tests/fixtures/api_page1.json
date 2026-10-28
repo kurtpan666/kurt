@@ -1,0 +1,18 @@
+{
+  "data": {
+    "papers": [
+      {
+        "paper": {
+          "title": "STIR: Reed-Solomon Proximity Testing with Fewer Queries",
+          "authors": [{"first_name": "Gal", "last_name": "Arnon"}, {"first_name": "Alessandro", "last_name": "Chiesa"}, {"first_name": "Giacomo", "last_name": "Fenzi"}, {"first_name": "Eylon", "last_name": "Yogev"}],
+          "abstract": "Fixture abstract: an IOP of proximity for Reed-Solomon codes that improves on FRI in query complexity.",
+          "eprint_id": "2024/390",
+          "published_at": "2024-02-29",
+          "tags": [{"name": "proximity testing"}, {"name": "IOP"}]
+        },
+        "score": 42
+      }
+    ]
+  },
+  "links": { "next": "/api/papers?page=2" }
+}

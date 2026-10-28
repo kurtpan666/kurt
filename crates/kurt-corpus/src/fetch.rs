@@ -1,0 +1,489 @@
+//! Fetching: an HTTP client behind a small trait (so discovery is testable
+//! offline), endpoint discovery for a paper site, metadata enrichment from
+//! arXiv and ePrint landing pages, and PDF download.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::normalize::{self, host_of, resolve_url};
+use crate::paper::{Paper, looks_placeholder};
+use crate::parse::{Format, Parsed, parse_document};
+
+pub const USER_AGENT: &str = concat!(
+    "Kurt/",
+    env!("CARGO_PKG_VERSION"),
+    " (cryptographic research assistant; +https://github.com/kurtpan666/kurt)"
+);
+
+/// The default paper source.
+pub const SNARK_EXPRESS: &str = "https://news.snark.express";
+
+/// Paths tried when a site does not advertise its feeds.
+pub const WELL_KNOWN: [&str; 24] = [
+    "/rss.xml",
+    "/feed.xml",
+    "/atom.xml",
+    "/index.xml",
+    "/feed",
+    "/rss",
+    "/feed.json",
+    "/feed/",
+    "/rss/",
+    "/api/papers",
+    "/api/v1/papers",
+    "/api/posts",
+    "/api/items",
+    "/api/stories",
+    "/api/feed",
+    "/papers.json",
+    "/data.json",
+    "/index.json",
+    "/items.json",
+    "/posts.json",
+    "/hottest.json",
+    "/newest.json",
+    "/newest.rss",
+    "/papers",
+];
+
+#[derive(Clone, Debug)]
+pub struct Fetched {
+    /// The final URL after redirects.
+    pub url: String,
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, thiserror::Error)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FetchError {
+    #[error(
+        "{host} could not be resolved; if Kurt runs in a sandbox, the domain has to be allowed by its network policy"
+    )]
+    HostNotFound { host: String },
+    #[error(
+        "the network proxy refused the connection to {host} ({detail}); the domain is probably not allowed by the network policy"
+    )]
+    Blocked { host: String, detail: String },
+    #[error("timed out")]
+    Timeout,
+    #[error("connection failed: {detail}")]
+    Connection { detail: String },
+    #[error("HTTP status {status}")]
+    Status { status: u16 },
+    #[error("the response exceeds {limit} bytes")]
+    TooLarge { limit: u64 },
+    #[error("not a PDF document")]
+    NotPdf,
+    #[error("networking is disabled in this build")]
+    Disabled,
+    #[error("{detail}")]
+    Other { detail: String },
+}
+
+impl FetchError {
+    /// Errors that make retrying other paths on the same host pointless.
+    pub fn host_unreachable(&self) -> bool {
+        matches!(
+            self,
+            FetchError::HostNotFound { .. }
+                | FetchError::Blocked { .. }
+                | FetchError::Connection { .. }
+                | FetchError::Timeout
+        )
+    }
+}
+
+pub trait Fetcher: Send + Sync {
+    fn get(&self, url: &str) -> Result<Fetched, FetchError>;
+}
+
+#[cfg(feature = "net")]
+pub use http::HttpFetcher;
+
+#[cfg(feature = "net")]
+mod http {
+    use std::time::Duration;
+
+    use ureq::ResponseExt;
+    use ureq::tls::{RootCerts, TlsConfig};
+
+    use super::{FetchError, Fetched, Fetcher, USER_AGENT};
+    use crate::normalize::host_of;
+
+    /// The blocking HTTP client (honours `HTTPS_PROXY` and `NO_PROXY`, and
+    /// trusts the platform's certificate store).
+    #[derive(Debug, Clone)]
+    pub struct HttpFetcher {
+        agent: ureq::Agent,
+        limit: u64,
+    }
+
+    impl HttpFetcher {
+        pub fn new(timeout: Duration) -> HttpFetcher {
+            let config = ureq::Agent::config_builder()
+                .timeout_global(Some(timeout))
+                .http_status_as_error(false)
+                .user_agent(USER_AGENT)
+                .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+                .build();
+            HttpFetcher { agent: config.into(), limit: 64 << 20 }
+        }
+
+        /// Maximum response size in bytes.
+        pub fn with_limit(mut self, limit: u64) -> HttpFetcher {
+            self.limit = limit;
+            self
+        }
+    }
+
+    fn classify(url: &str, e: ureq::Error) -> FetchError {
+        let host = host_of(url);
+        match e {
+            ureq::Error::HostNotFound => FetchError::HostNotFound { host },
+            ureq::Error::ConnectProxyFailed(detail) => FetchError::Blocked { host, detail },
+            ureq::Error::Timeout(_) => FetchError::Timeout,
+            ureq::Error::ConnectionFailed => FetchError::Connection { detail: "connection failed".into() },
+            ureq::Error::StatusCode(status) => FetchError::Status { status },
+            ureq::Error::BodyExceedsLimit(limit) => FetchError::TooLarge { limit },
+            ureq::Error::Io(io) => {
+                let detail = io.to_string();
+                if detail.contains("failed to lookup") || detail.contains("Name or service not known") {
+                    FetchError::HostNotFound { host }
+                } else {
+                    FetchError::Connection { detail }
+                }
+            }
+            other => FetchError::Other { detail: other.to_string() },
+        }
+    }
+
+    impl Fetcher for HttpFetcher {
+        fn get(&self, url: &str) -> Result<Fetched, FetchError> {
+            let mut res = self
+                .agent
+                .get(url)
+                .header(
+                    "Accept",
+                    "application/rss+xml, application/atom+xml, application/feed+json, application/json;q=0.9, text/html;q=0.8, */*;q=0.5",
+                )
+                .call()
+                .map_err(|e| classify(url, e))?;
+            let status = res.status().as_u16();
+            let final_url = res.get_uri().to_string();
+            let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
+            let body = res.body_mut().with_config().limit(self.limit).read_to_vec().map_err(|e| classify(url, e))?;
+            if status >= 400 {
+                return Err(FetchError::Status { status });
+            }
+            Ok(Fetched { url: final_url, status, content_type, body })
+        }
+    }
+}
+
+/// A fetcher for builds without networking.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Offline;
+
+impl Fetcher for Offline {
+    fn get(&self, _url: &str) -> Result<Fetched, FetchError> {
+        Err(FetchError::Disabled)
+    }
+}
+
+/// The default fetcher: HTTP when built with networking.
+pub fn default_fetcher(timeout: Duration) -> Box<dyn Fetcher> {
+    #[cfg(feature = "net")]
+    {
+        Box::new(HttpFetcher::new(timeout))
+    }
+    #[cfg(not(feature = "net"))]
+    {
+        let _ = timeout;
+        Box::new(Offline)
+    }
+}
+
+// ----------------------------------------------------------------- discovery
+
+#[derive(Clone, Debug)]
+pub struct SyncOptions {
+    /// Follow `next` links at most this many times per endpoint.
+    pub max_pages: usize,
+    /// Probe well-known feed paths when the site advertises none.
+    pub probe_well_known: bool,
+    /// Stop after this many papers.
+    pub max_papers: usize,
+}
+
+impl Default for SyncOptions {
+    fn default() -> Self {
+        SyncOptions { max_pages: 5, probe_well_known: true, max_papers: 5000 }
+    }
+}
+
+/// One request made during a sync.
+#[derive(Clone, Debug, Serialize)]
+pub struct Attempt {
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<Format>,
+    pub papers: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<FetchError>,
+}
+
+/// The outcome of syncing one site.
+#[derive(Clone, Debug, Serialize)]
+pub struct SiteSync {
+    pub base: String,
+    pub source: String,
+    /// The endpoint that produced the papers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<Format>,
+    pub reachable: bool,
+    pub papers: Vec<Paper>,
+    pub attempts: Vec<Attempt>,
+}
+
+impl SiteSync {
+    /// A one-line account for logs and the interface.
+    pub fn summary(&self) -> String {
+        if !self.reachable {
+            let why = self
+                .attempts
+                .iter()
+                .find_map(|a| a.error.as_ref())
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "unreachable".into());
+            return format!("{}: {why}", self.source);
+        }
+        match &self.endpoint {
+            Some(e) => format!("{}: {} papers from {e}", self.source, self.papers.len()),
+            None if self.papers.is_empty() => {
+                format!("{}: reachable, but no paper feed or paper links were found", self.source)
+            }
+            None => format!("{}: {} papers from links on the page", self.source, self.papers.len()),
+        }
+    }
+}
+
+fn fetch_parsed(f: &dyn Fetcher, url: &str, source: &str) -> (Attempt, Option<Parsed>) {
+    match f.get(url) {
+        Ok(r) => {
+            let body = String::from_utf8_lossy(&r.body);
+            let parsed = parse_document(&body, r.content_type.as_deref(), &r.url, source);
+            (
+                Attempt { url: url.to_string(), format: Some(parsed.format), papers: parsed.papers.len(), error: None },
+                Some(parsed),
+            )
+        }
+        Err(e) => (Attempt { url: url.to_string(), format: None, papers: 0, error: Some(e) }, None),
+    }
+}
+
+fn is_feed(format: Format) -> bool {
+    !matches!(format, Format::Html | Format::Unknown)
+}
+
+/// Collects papers from a site: the page itself, the feeds it advertises,
+/// well-known feed and API paths, and finally the paper links on the page.
+pub fn sync_site(f: &dyn Fetcher, base: &str, opts: &SyncOptions) -> SiteSync {
+    let base = base.trim().trim_end_matches('/').to_string();
+    let base = if base.contains("://") { base } else { format!("https://{base}") };
+    let source = host_of(&base);
+    let mut out = SiteSync {
+        base: base.clone(),
+        source: source.clone(),
+        endpoint: None,
+        format: None,
+        reachable: false,
+        papers: Vec::new(),
+        attempts: Vec::new(),
+    };
+    let (attempt, first) = fetch_parsed(f, &base, &source);
+    let fatal = attempt.error.as_ref().is_some_and(FetchError::host_unreachable);
+    out.reachable = attempt.error.is_none() || !fatal;
+    out.attempts.push(attempt);
+    if fatal {
+        return out;
+    }
+    let mut scraped = Vec::new();
+    let mut candidates: Vec<String> = Vec::new();
+    if let Some(p) = first {
+        if is_feed(p.format) && !p.papers.is_empty() {
+            out.endpoint = Some(base.clone());
+            out.format = Some(p.format);
+            let next = p.next.clone();
+            out.papers = p.papers;
+            follow(f, next, &source, opts, &mut out);
+            return finish(out, Vec::new(), opts);
+        }
+        candidates.extend(p.alternates.iter().cloned());
+        scraped = p.papers;
+    }
+    if opts.probe_well_known {
+        for path in WELL_KNOWN {
+            let u = resolve_url(&base, path);
+            if !candidates.contains(&u) {
+                candidates.push(u);
+            }
+        }
+    }
+    for c in candidates {
+        if c == base {
+            continue;
+        }
+        let (attempt, parsed) = fetch_parsed(f, &c, &source);
+        let fatal = attempt.error.as_ref().is_some_and(FetchError::host_unreachable);
+        out.attempts.push(attempt);
+        if fatal {
+            break;
+        }
+        if let Some(p) = parsed
+            && is_feed(p.format)
+            && !p.papers.is_empty()
+        {
+            out.endpoint = Some(c.clone());
+            out.format = Some(p.format);
+            let next = p.next.clone();
+            out.papers = p.papers;
+            follow(f, next, &source, opts, &mut out);
+            break;
+        }
+    }
+    finish(out, scraped, opts)
+}
+
+fn follow(f: &dyn Fetcher, mut next: Option<String>, source: &str, opts: &SyncOptions, out: &mut SiteSync) {
+    let mut pages = 0;
+    let mut seen = std::collections::HashSet::new();
+    while let Some(n) = next.take() {
+        if pages >= opts.max_pages || out.papers.len() >= opts.max_papers || !seen.insert(n.clone()) {
+            break;
+        }
+        pages += 1;
+        let (attempt, parsed) = fetch_parsed(f, &n, source);
+        out.attempts.push(attempt);
+        let Some(p) = parsed else { break };
+        if p.papers.is_empty() {
+            break;
+        }
+        next = p.next;
+        out.papers.extend(p.papers);
+    }
+}
+
+fn finish(mut out: SiteSync, scraped: Vec<Paper>, opts: &SyncOptions) -> SiteSync {
+    let mut merged: Vec<Paper> = Vec::new();
+    let mut index: BTreeMap<String, usize> = BTreeMap::new();
+    for p in out.papers.drain(..).chain(scraped) {
+        match index.get(&p.id) {
+            Some(&i) => merged[i].absorb(p),
+            None => {
+                index.insert(p.id.clone(), merged.len());
+                merged.push(p);
+            }
+        }
+    }
+    merged.truncate(opts.max_papers);
+    out.papers = merged;
+    out
+}
+
+// ---------------------------------------------------------------- enrichment
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct EnrichReport {
+    pub requested: usize,
+    pub enriched: usize,
+    pub errors: Vec<String>,
+}
+
+/// Whether a record lacks metadata a landing page would supply.
+pub fn needs_enrichment(p: &Paper) -> bool {
+    (p.eprint.is_some() || p.arxiv.is_some())
+        && (p.summary.is_empty() || p.authors.is_empty() || looks_placeholder(&p.title))
+}
+
+/// Fills in titles, authors and abstracts from the arXiv API (in batches)
+/// and from ePrint landing pages, for at most `max` papers.
+pub fn enrich(f: &dyn Fetcher, papers: &mut [Paper], max: usize, pause: Duration) -> EnrichReport {
+    let mut report = EnrichReport::default();
+    let todo: Vec<usize> = (0..papers.len()).filter(|&i| needs_enrichment(&papers[i])).take(max).collect();
+    report.requested = todo.len();
+    // arXiv: one API call per 50 identifiers.
+    let arxiv: Vec<usize> = todo.iter().copied().filter(|&i| papers[i].arxiv.is_some()).collect();
+    for chunk in arxiv.chunks(50) {
+        let ids: Vec<String> = chunk.iter().filter_map(|&i| papers[i].arxiv.clone()).collect();
+        let url = format!("https://export.arxiv.org/api/query?id_list={}&max_results={}", ids.join(","), ids.len());
+        match f.get(&url) {
+            Ok(r) => {
+                let parsed =
+                    parse_document(&String::from_utf8_lossy(&r.body), r.content_type.as_deref(), &url, "arxiv.org");
+                for q in parsed.papers {
+                    if let Some(&i) = chunk.iter().find(|&&i| papers[i].arxiv == q.arxiv) {
+                        papers[i].absorb(q);
+                        report.enriched += 1;
+                    }
+                }
+            }
+            Err(e) => {
+                let stop = e.host_unreachable();
+                report.errors.push(format!("arXiv API: {e}"));
+                if stop {
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(pause);
+    }
+    // ePrint: landing pages carry citation metadata.
+    let eprint: Vec<usize> = todo.iter().copied().filter(|&i| papers[i].arxiv.is_none()).collect();
+    for i in eprint {
+        let Some(id) = papers[i].eprint.clone() else { continue };
+        let url = normalize::eprint_page(&id);
+        match f.get(&url) {
+            Ok(r) => {
+                let parsed = parse_document(
+                    &String::from_utf8_lossy(&r.body),
+                    r.content_type.as_deref(),
+                    &url,
+                    "eprint.iacr.org",
+                );
+                if let Some(mut q) =
+                    parsed.papers.into_iter().find(|q| q.eprint.as_deref() == Some(id.as_str()) || q.eprint.is_none())
+                {
+                    q.eprint = Some(id.clone());
+                    q.id = papers[i].id.clone();
+                    papers[i].absorb(q);
+                    report.enriched += 1;
+                }
+            }
+            Err(e) => {
+                let stop = e.host_unreachable();
+                report.errors.push(format!("ePrint {id}: {e}"));
+                if stop {
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(pause);
+    }
+    report
+}
+
+/// Downloads a PDF, checking its signature.
+pub fn download_pdf(f: &dyn Fetcher, url: &str) -> Result<Vec<u8>, FetchError> {
+    let r = f.get(url)?;
+    let head: Vec<u8> = r.body.iter().copied().skip_while(|b| b.is_ascii_whitespace()).take(5).collect();
+    if head != b"%PDF-" {
+        return Err(FetchError::NotPdf);
+    }
+    Ok(r.body)
+}

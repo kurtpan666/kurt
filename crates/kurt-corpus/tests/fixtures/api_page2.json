@@ -1,0 +1,14 @@
+{
+  "data": {
+    "papers": [
+      {
+        "title": "WHIR: Reed-Solomon Proximity Testing with Super-Fast Verification",
+        "authors": "Gal Arnon, Alessandro Chiesa, Giacomo Fenzi and Eylon Yogev",
+        "summary": "Fixture abstract: a Reed-Solomon proximity test with very fast verification, usable as a multilinear polynomial commitment.",
+        "id": "2024/1586",
+        "date": "2024-09-30"
+      }
+    ]
+  },
+  "links": { "next": null }
+}
