@@ -1,0 +1,20 @@
+# From selective to adaptive security by guessing the challenge identity.
+# Kurt classifies the result as negligible only under sub-exponential
+# hardness: the bound is 2^n · Adv.
+
+proof selective_to_adaptive {
+  title "Adaptive security from selective security by complexity leveraging"
+  bits n            # identity length
+  assume SelIBE
+
+  game G0 "adaptive IND-ID-CPA game"
+  game G1 "the reduction guesses the n-bit challenge identity at the start and aborts on a wrong guess"
+
+  hop G0 -> G1 : reduction SelIBE by B times 2^n "B runs the selective game with its guess"
+
+  final G1 = 1/2
+  advantage = |Pr[G0] - 1/2|
+  claim 2^n * Adv[SelIBE](B)
+
+  concrete n = 64, Adv[SelIBE] = 2^-128
+}

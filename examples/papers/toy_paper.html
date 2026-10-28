@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Commitments, Zero Knowledge and a Suspicious Encryption Scheme</title>
+<style>
+  @page { size: A4; margin: 28mm 26mm; }
+  body { font-family: "Times New Roman", "Liberation Serif", serif; font-size: 11pt; line-height: 1.35; color: #000; }
+  h1 { font-size: 16pt; text-align: center; margin: 0 0 10pt; }
+  .authors { text-align: center; margin-bottom: 4pt; }
+  .affil { text-align: center; font-size: 9pt; margin-bottom: 16pt; }
+  .abstract { font-size: 9.5pt; margin: 0 18pt 16pt; }
+  h2 { font-size: 12pt; margin: 16pt 0 6pt; }
+  h3 { font-size: 11pt; margin: 12pt 0 4pt; }
+  p { margin: 0 0 6pt; text-align: justify; }
+  .env { margin: 8pt 0; }
+  .env b { font-weight: bold; }
+  .env i { font-style: italic; }
+  .qed { float: right; }
+  .refs p { font-size: 9pt; text-indent: -16pt; padding-left: 16pt; margin-bottom: 3pt; }
+  .note { font-size: 8.5pt; color: #333; border-top: 0.5pt solid #999; margin-top: 18pt; padding-top: 4pt; }
+</style>
+</head>
+<body>
+<h1>Commitments, Zero Knowledge and a Suspicious Encryption Scheme</h1>
+<div class="authors">Ada Example and Bertrand Placeholder</div>
+<div class="affil">Kurt Demonstration Institute</div>
+
+<div class="abstract"><p><b>Abstract.</b> This synthetic paper exercises Kurt, a cryptographic research assistant. We recall one-way functions, pseudorandom generators and commitment schemes, prove that Naor's commitment scheme is statistically binding and computationally hiding by a hybrid argument, and give a Fiat-Shamir signature in the random oracle model whose security proof uses the forking lemma. Finally, we claim a black-box construction of public-key encryption from any one-way function. Kurt should flag the last claim: it contradicts the Impagliazzo-Rudich separation. We also discuss post-quantum security and polynomial commitments such as KZG, as used in Groth16 and PLONK.</p></div>
+
+<h2>1 Introduction</h2>
+<p>Pseudorandom generators (PRGs) can be built from any one-way function (OWF) by the construction of Håstad, Impagliazzo, Levin and Luby [HILL99]. Naor [Nao91] showed that a PRG yields a statistically binding commitment, which in turn gives zero-knowledge proofs for all of NP [GMW91]. Our contributions are summarised in Theorem 1, Theorem 2 and Theorem 3. The last of these is deliberately false; see Section 4.</p>
+
+<h2>2 Preliminaries</h2>
+<div class="env"><p><b>Definition 1 (One-Way Function).</b> A polynomial-time computable function f is one-way if for every PPT adversary A the probability that A(f(x)) outputs a preimage of f(x) is negligible, over a uniformly random x.</p></div>
+<div class="env"><p><b>Definition 2 (Pseudorandom Generator).</b> A deterministic polynomial-time G with stretch ℓ(n) &gt; n is a pseudorandom generator if G(s) is computationally indistinguishable from uniform for a uniform seed s.</p></div>
+<div class="env"><p><b>Definition 3 (Commitment Scheme).</b> A commitment scheme is a pair of protocols (Commit, Open) that is hiding and binding. It is statistically binding if binding holds against unbounded senders.</p></div>
+<div class="env"><p><b>Lemma 1.</b> If one-way functions exist, then pseudorandom generators with stretch 3n exist.</p></div>
+<p><i>Proof.</i> This follows from [HILL99] and standard stretching of the output length by iteration. <span class="qed">□</span></p>
+
+<h2>3 Commitments and Signatures</h2>
+<div class="env"><p><b>Construction 1.</b> The receiver sends a uniform string r of length 3n. To commit to a bit b the sender picks a seed s and sends c = G(s) if b = 0 and c = G(s) ⊕ r if b = 1.</p></div>
+<div class="env"><p><b>Theorem 1.</b> Assuming the existence of pseudorandom generators, Construction 1 is a statistically binding and computationally hiding commitment scheme.</p></div>
+<p><i>Proof.</i> Binding follows from a counting argument and the union bound over the 2<sup>2n</sup> pairs of seeds. For hiding we use a hybrid argument with three games. Game 0 is the real commitment to b = 0. In Game 1 we replace G(s) by a uniform string; by Lemma 1 and Definition 2 the distinguishing advantage is at most Adv[PRG](B). Game 2 is the commitment to b = 1 with a uniform string, which is identical to Game 1. We conclude by the triangle inequality, which completes the proof of Theorem 1. <span class="qed">□</span></p>
+
+<div class="env"><p><b>Theorem 2.</b> In the random oracle model, the Fiat-Shamir transform of the Schnorr identification protocol is an EUF-CMA secure signature scheme under the discrete logarithm assumption.</p></div>
+<p><i>Proof.</i> The reduction programs the random oracle to simulate signatures and then applies the forking lemma: it rewinds the forger to the critical hash query and obtains two forgeries with distinct challenges, from which special soundness extracts the discrete logarithm. The reduction guesses the index of the critical query, which loses a factor q. <span class="qed">□</span></p>
+
+<h2>4 A Suspicious Encryption Scheme</h2>
+<div class="env"><p><b>Theorem 3.</b> Assuming one-way functions exist, there is a fully black-box construction of public-key encryption that is IND-CPA secure.</p></div>
+<p><i>Proof sketch.</i> We combine the PRG of Lemma 1 with the commitment of Theorem 1 and argue security with a sequence of hybrids H0, H1, H2 in which the challenge ciphertext becomes independent of the message. <span class="qed">□</span></p>
+
+<h2>5 Outlook</h2>
+<p>Our signature relies on the discrete logarithm problem and is therefore not post-quantum secure. Polynomial commitments such as KZG, used in Groth16 and PLONK, are pairing-based and also succumb to quantum attacks. A lattice-based or hash-based variant, for instance with FRI, is left for future work.</p>
+
+<h2>References</h2>
+<div class="refs">
+<p>[GMW91] O. Goldreich, S. Micali, A. Wigderson. Proofs that yield nothing but their validity. JACM 38(3), 1991.</p>
+<p>[HILL99] J. Håstad, R. Impagliazzo, L. Levin, M. Luby. A pseudorandom generator from any one-way function. SIAM J. Comput. 28(4), 1999.</p>
+<p>[Nao91] M. Naor. Bit commitment using pseudorandomness. J. Cryptology 4(2), 1991.</p>
+</div>
+<div class="note">This document is synthetic test data for Kurt. Theorem 3 is false as stated.</div>
+</body>
+</html>

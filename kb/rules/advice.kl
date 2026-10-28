@@ -1,0 +1,146 @@
+% ============================================================================
+% The critic: expert-system rules that fire on facts extracted from a paper
+% (or asserted by hand) and produce research advice.
+%
+% Facts supplied by the paper analyser, all as hypotheses:
+%   mentions(C)              the concept C occurs in the paper
+%   uses_model(M)            a security proof is carried out in model M
+%   uses_assumption(A)       a security proof relies on assumption A
+%   uses_construction(C)     the paper builds on construction C
+%   uses_technique(T)        the proofs use technique T
+%   targets(P)               the paper constructs or proves P
+%   targets_question(Q)      the paper addresses open question Q
+%   claim_source(K, Z)       all assumptions of claim K follow from Z
+%   claim_achieves(K, P)     claim K concludes primitive P
+%   claim_black_box(K)       claim K advertises a black-box construction
+%   concern(post_quantum)    the paper cares about quantum adversaries
+%
+% Each conclusion advise(T) is rendered with the template named by T's functor
+% in kb/advice.toml.
+% ============================================================================
+
+@id(adv_rom) @status(heuristic) @cite("CGH04")
+advise(rom_uninstantiable) :- uses_model(rom).
+
+@id(adv_qrom) @status(heuristic) @cite("BDFLSZ11", "Zha19")
+advise(qrom_gap) :- uses_model(rom), concern(post_quantum).
+
+@id(adv_quantum_rewinding) @status(heuristic) @cite("Wat09", "Unr12")
+advise(quantum_rewinding) :- uses_technique(rewinding), concern(post_quantum).
+
+@id(adv_quantum_forking) @status(heuristic) @cite("DFMS19", "LZ19")
+advise(quantum_rewinding) :- uses_technique(forking_lemma), concern(post_quantum).
+
+@id(adv_forking_loss) @status(heuristic) @cite("BN06")
+advise(forking_loss) :- uses_technique(forking_lemma).
+
+@id(adv_guessing_loss) @status(heuristic) @cite("BS23")
+advise(guessing_loss) :- uses_technique(guessing).
+
+@id(adv_tight_rsr) @status(heuristic) @cite("BS23")
+advise(tight_via_rsr(A)) :- uses_technique(guessing), uses_assumption(A), random_self_reducible(A).
+
+@id(adv_hybrid_loss) @status(heuristic) @cite("Gol01")
+advise(hybrid_loss) :- uses_technique(hybrid_argument).
+
+@id(adv_complexity_leveraging) @status(heuristic) @cite("CHK04")
+advise(complexity_leveraging_loss) :- uses_technique(complexity_leveraging).
+
+@id(adv_agm) @status(heuristic) @cite("FKL18")
+advise(agm_idealized) :- uses_model(agm).
+
+@id(adv_ggm) @status(heuristic) @cite("Sho97b", "Mau05")
+advise(ggm_idealized) :- uses_model(ggm).
+
+@id(adv_shor_assumption) @status(heuristic) @cite("Sho97")
+advise(shor(A)) :- uses_assumption(A), broken_by_quantum(A).
+
+@id(adv_shor_construction) @status(heuristic) @cite("Sho97")
+advise(shor_construction(C)) :- uses_construction(C), quantum_vulnerable(C).
+
+@id(adv_pq_assumption) @status(heuristic)
+advise(pq_alternative(X, Y)) :- uses_assumption(X), pq_alternative(X, Y).
+
+@id(adv_pq_construction) @status(heuristic)
+advise(pq_alternative(X, Y)) :- uses_construction(X), pq_alternative(X, Y).
+
+@id(adv_broken) @status(heuristic) @cite("CD23")
+advise(broken_assumption(A)) :- uses_assumption(A), broken_classically(A).
+
+@id(adv_bb_conflict) @status(heuristic) @cite("IR89")
+advise(bb_conflict(Z, P)) :- claim_black_box(K), claim_source(K, Z), claim_achieves(K, P), bb_separated(Z, P).
+
+@id(adv_bb_note) @status(heuristic) @cite("IR89")
+advise(bb_separation_note(Z, P)) :- claim_source(K, Z), claim_achieves(K, P), bb_separated(Z, P).
+
+@id(adv_gw11) @status(heuristic) @cite("GW11", "WW24a")
+advise(gw11_barrier) :- targets(snarg_adaptive_np).
+
+@id(adv_gw11_snarg) @status(heuristic) @cite("GW11")
+advise(gw11_barrier) :- targets(snarg), uses_model(standard_model).
+
+@id(adv_knowledge_nonfalsifiable) @status(heuristic) @cite("GW11", "BCCT12")
+advise(knowledge_nonfalsifiable) :- targets(snark), uses_model(standard_model).
+
+@id(adv_knowledge_assumption) @status(heuristic) @cite("Nao03")
+advise(knowledge_assumption(A)) :- uses_assumption(A), non_falsifiable(A).
+
+@id(adv_q_type) @status(heuristic) @cite("Che06")
+advise(q_type_loss(A)) :- uses_assumption(A), q_type(A).
+
+@id(adv_fs_multiround) @status(heuristic) @cite("BCS16", "CCHLRRW19")
+advise(fs_multiround) :- uses_construction(fiat_shamir), mentions(iop).
+
+@id(adv_fs_strong) @status(heuristic) @cite("BPW12")
+advise(fs_strong) :- uses_construction(fiat_shamir).
+
+@id(adv_fs_strong_tech) @status(heuristic) @cite("BPW12")
+advise(fs_strong) :- mentions(fiat_shamir).
+
+@id(adv_recursion) @status(heuristic) @cite("CCS22", "BCG24")
+advise(recursion_heuristic) :- targets(ivc), uses_model(rom).
+
+@id(adv_recursion_construction) @status(heuristic) @cite("CCS22", "BCG24")
+advise(recursion_heuristic) :- uses_construction(C), instantiates_ro_in_circuit(C).
+
+@id(adv_proximity) @status(heuristic) @cite("BCIKS20")
+advise(proximity_regime(C)) :- uses_construction(C), proximity_parameters(C).
+
+@id(adv_proximity_dep) @status(heuristic) @cite("BCIKS20")
+advise(proximity_regime(D)) :- uses_construction(C), depends_on(C, D), proximity_parameters(D).
+
+@id(adv_trusted_setup) @status(heuristic) @cite("MBKM19")
+advise(trusted_setup(C)) :- uses_construction(C), setup(C, circuit_specific).
+
+@id(adv_barrier) @status(heuristic)
+advise(barrier(B, Q)) :- targets_question(Q), barrier(B, Q).
+
+@id(adv_circumvent) @status(heuristic)
+advise(circumvention(B, Q, How)) :- targets_question(Q), circumvented_by(B, Q, How).
+
+@id(adv_formalized) @status(heuristic)
+advise(reuse_formalization(C, T)) :- mentions(C), formalized(C, T).
+
+@id(adv_uc_setup) @status(heuristic) @cite("CF01", "CKL03")
+advise(uc_needs_setup) :- uses_model(uc), targets(commitment).
+
+@id(adv_zk_bb) @status(heuristic) @cite("GK96", "Bar01")
+advise(zk_black_box_limits) :- targets(zk_np), uses_technique(rewinding).
+
+@id(adv_meta) @status(heuristic) @cite("LP20", "Hir18")
+advise(meta_complexity_route) :- targets(owf).
+
+@id(adv_circular) @status(heuristic) @cite("Gen09")
+advise(circular_security_needed) :- targets(fhe).
+
+@id(adv_ddh_pairing) @status(heuristic) @cite("BF01", "BS23")
+advise(ddh_vs_pairing) :- uses_assumption(ddh), mentions(bilinear_map).
+
+@id(adv_concern_pq) @status(heuristic)
+concern(post_quantum) :- mentions(post_quantum_security).
+
+@id(adv_concern_qrom) @status(heuristic)
+concern(post_quantum) :- uses_model(qrom).
+
+@id(adv_concern_lattice) @status(heuristic)
+concern(post_quantum) :- uses_assumption(A), tagged(A, post_quantum).

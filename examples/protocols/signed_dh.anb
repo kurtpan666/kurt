@@ -1,0 +1,20 @@
+# Signed Diffie-Hellman with the peer's identity under each signature (as in
+# ISO/IEC 9798-3). Dropping the identities allows an identity-misbinding
+# attack: a dishonest agent replaces A's signature with its own, and B ends
+# up believing it shares the key with the attacker; the agreement claims of
+# the generated models detect this.
+
+protocol SignedDH {
+  title "Signed Diffie-Hellman key exchange"
+  roles A, B
+  A knows skA, pk(skB)
+  B knows skB, pk(skA)
+
+  A -> B : g^x
+  B -> A : g^y, sign(<g^x, g^y, A>, skB)
+  A -> B : sign(<g^y, g^x, B>, skA)
+
+  secret h(g^x^y) of A, B
+  authenticate B -> A on g^y
+  authenticate A -> B on g^x
+}

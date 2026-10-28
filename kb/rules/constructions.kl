@@ -1,0 +1,238 @@
+% ============================================================================
+% Named constructions: what they achieve, what they rely on, the model their
+% security is proven in, setup requirements and post-quantum alternatives.
+%
+%   achieves(C, P)        C is an instance of primitive P
+%   based_on(C, A)        C's security proof reduces to assumption A
+%   uses(C, D)            C is built from component construction D
+%   proved_in(C, M)       the security proof lives in model M
+%   setup(C, S)           S ∈ {transparent, universal, circuit_specific}
+%   pq_plausible(C)       built only from hashing or lattices
+%   pq_alternative(X, Y)  Y is a post-quantum replacement for X
+% ============================================================================
+
+% ------------------------------------------------------------ classic schemes
+@cite("GGM86") achieves(ggm_construction, prf).
+@cite("Elg85") achieves(elgamal, pke).
+@cite("Elg85") based_on(elgamal, ddh).
+@cite("CS98") achieves(cramer_shoup, pke_cca).
+@cite("CS98") based_on(cramer_shoup, ddh).
+@cite("FO99", "HHK17") proved_in(fujisaki_okamoto, rom).
+@cite("HHK17") proved_in(fujisaki_okamoto, qrom).
+@cite("NY90", "DDN00") uses(naor_yung, nizk_np).
+@cite("CHK04") uses(chk, ibe).
+@cite("Sch91", "PS00") achieves(schnorr, signature).
+@cite("Sch91", "PS00") based_on(schnorr, dl).
+@cite("PS00") proved_in(schnorr, rom).
+@cite("FS86") uses(schnorr, fiat_shamir).
+@cite("Lam79") achieves(lamport, ots).
+@cite("Lam79") based_on(lamport, owf).
+@cite("Reg05") achieves(regev_pke, pke).
+@cite("Reg05") based_on(regev_pke, lwe).
+@cite("ABBGLOPS24") achieves(ml_kem, pke_cca).
+@cite("ABBGLOPS24") based_on(ml_kem, rlwe).
+@cite("HHK17") uses(ml_kem, fujisaki_okamoto).
+@cite("BS23") achieves(ml_dsa, signature).
+@cite("BS23") based_on(ml_dsa, rlwe).
+@cite("BS23") based_on(ml_dsa, sis).
+@cite("BS23") proved_in(ml_dsa, qrom).
+@cite("BS23") achieves(bls_signature, signature).
+@cite("BS23") based_on(bls_signature, cdh).
+@cite("BS23") proved_in(bls_signature, rom).
+
+% -------------------------------------------------------- proof-system compilers
+@cite("FS86", "PS00") proved_in(fiat_shamir, rom).
+@cite("DFMS19", "LZ19") proved_in(fiat_shamir, qrom).
+@cite("BCS16") proved_in(bcs_transform, rom).
+@cite("BCS16") uses(bcs_transform, fiat_shamir).
+@cite("BCS16") achieves(bcs_transform, snark).
+@cite("Kil92", "Mic00") achieves(kilian_micali, snarg).
+@cite("Mic00") proved_in(kilian_micali, rom).
+@cite("LFKN92") achieves(sumcheck_protocol, iop).
+@cite("GKR15") achieves(gkr, iop).
+@cite("GKR15") uses(gkr, sumcheck_protocol).
+
+% ------------------------------------------------------- pairing-based SNARKs
+@cite("KZG10") achieves(kzg, pcs).
+@cite("KZG10") based_on(kzg, q_sdh).
+@cite("CHMMVW20", "GWC19") proved_in(kzg, agm).
+@cite("KZG10") setup(kzg, universal).
+
+@cite("Gro16") achieves(groth16, zk_snark).
+@cite("Gro16") proved_in(groth16, ggm).
+@cite("FKL18") proved_in(groth16, agm).
+@cite("FKL18") based_on(groth16, q_dlog).
+@cite("Gro16") setup(groth16, circuit_specific).
+@cite("Gro16") uses(groth16, bilinear_map).
+
+@cite("GGPR13", "PHGR13") achieves(pinocchio, zk_snark).
+@cite("PHGR13") based_on(pinocchio, kea).
+@cite("PHGR13") setup(pinocchio, circuit_specific).
+
+@cite("GS08") achieves(groth_sahai, nizk_np).
+@cite("GS08") based_on(groth_sahai, sxdh).
+@cite("GS08") based_on(groth_sahai, dlin).
+
+@cite("GWC19") achieves(plonk, zk_snark).
+@cite("GWC19") uses(plonk, kzg).
+@cite("GWC19") proved_in(plonk, agm).
+@cite("GWC19") proved_in(plonk, rom).
+@cite("GWC19") setup(plonk, universal).
+
+@cite("CHMMVW20") achieves(marlin, zk_snark).
+@cite("CHMMVW20") uses(marlin, kzg).
+@cite("CHMMVW20") proved_in(marlin, agm).
+@cite("CHMMVW20") proved_in(marlin, rom).
+@cite("CHMMVW20") setup(marlin, universal).
+
+@cite("MBKM19") achieves(sonic, zk_snark).
+@cite("MBKM19") proved_in(sonic, agm).
+@cite("MBKM19") setup(sonic, universal).
+@cite("MBKM19") uses(sonic, bilinear_map).
+
+@cite("ZBKMNS22") achieves(caulk, lookup_argument).
+@cite("ZBKMNS22") uses(caulk, kzg).
+
+% ---------------------------------------------------- discrete-log, transparent
+@cite("BCCGP16") achieves(ipa, pcs).
+@cite("BCCGP16") based_on(ipa, dl).
+@cite("BCCGP16") setup(ipa, transparent).
+@cite("BBBPWM18") achieves(bulletproofs, nizk_np).
+@cite("BBBPWM18") uses(bulletproofs, ipa).
+@cite("BBBPWM18") proved_in(bulletproofs, rom).
+@cite("BBBPWM18") setup(bulletproofs, transparent).
+@cite("BGH19") uses(halo, ipa).
+@cite("BGH19", "BCMS20") achieves(halo, ivc).
+@cite("BGH19") setup(halo, transparent).
+@cite("BGH19") instantiates_ro_in_circuit(halo).
+@cite("WTSTW18") achieves(hyrax, zk_snark).
+@cite("WTSTW18") uses(hyrax, gkr).
+@cite("WTSTW18") based_on(hyrax, dl).
+@cite("WTSTW18") setup(hyrax, transparent).
+
+% --------------------------------------------------------------- sumcheck based
+@cite("Set20") achieves(spartan, zk_snark).
+@cite("Set20") uses(spartan, sumcheck_protocol).
+@cite("Set20") proved_in(spartan, rom).
+@cite("Set20") setup(spartan, transparent).
+@cite("CBBZ23") achieves(hyperplonk, zk_snark).
+@cite("CBBZ23") uses(hyperplonk, sumcheck_protocol).
+@cite("CBBZ23") proved_in(hyperplonk, rom).
+@cite("STW24") achieves(lasso, lookup_argument).
+@cite("STW24") uses(lasso, sumcheck_protocol).
+@cite("AST24") uses(jolt, lasso).
+@cite("AST24") achieves(jolt, snark).
+@cite("Hab22") achieves(logup, lookup_argument).
+@cite("Hab22") uses(logup, sumcheck_protocol).
+@cite("GW20") achieves(plookup, lookup_argument).
+
+% ----------------------------------------------------------- folding and recursion
+@cite("KST22") achieves(nova, folding_scheme).
+@cite("KST22") achieves(nova, ivc).
+@cite("KST22") based_on(nova, dl).
+@cite("KST22") proved_in(nova, rom).
+@cite("KST22") instantiates_ro_in_circuit(nova).
+@cite("KS22") achieves(supernova, ivc).
+@cite("KS22") uses(supernova, nova).
+@cite("KS23") achieves(hypernova, folding_scheme).
+@cite("KS23") achieves(hypernova, ivc).
+@cite("KS23") uses(hypernova, sumcheck_protocol).
+@cite("KS23") based_on(hypernova, dl).
+@cite("KS23") instantiates_ro_in_circuit(hypernova).
+@cite("KS23b") achieves(cyclefold, ivc).
+@cite("KS23b") uses(cyclefold, nova).
+@cite("BC23") achieves(protostar, folding_scheme).
+@cite("BC23") instantiates_ro_in_circuit(protostar).
+
+% ----------------------------------------------------------------- hash-based
+@cite("BBHR18") achieves(fri, pcs).
+@cite("BBHR18", "BCS16") proved_in(fri, rom).
+@cite("BBHR18") setup(fri, transparent).
+@cite("BBHR18") pq_plausible(fri).
+@cite("BCIKS20") proximity_parameters(fri).
+@cite("BBHR18b") achieves(stark, snark).
+@cite("BBHR18b") uses(stark, fri).
+@cite("BBHR18b") uses(stark, bcs_transform).
+@cite("BBHR18b") setup(stark, transparent).
+@cite("BBHR18b") pq_plausible(stark).
+@cite("HLP24") uses(circle_stark, fri).
+@cite("HLP24") achieves(circle_stark, snark).
+@cite("HLP24") setup(circle_stark, transparent).
+@cite("BCRSVW19") achieves(aurora, snark).
+@cite("BCRSVW19") uses(aurora, fri).
+@cite("BCRSVW19") setup(aurora, transparent).
+@cite("BCRSVW19") pq_plausible(aurora).
+@cite("COS20") achieves(fractal, ivc).
+@cite("COS20") uses(fractal, fri).
+@cite("COS20") setup(fractal, transparent).
+@cite("COS20") pq_plausible(fractal).
+@cite("GLSTW23") achieves(brakedown, pcs).
+@cite("GLSTW23") achieves(brakedown, zk_snark).
+@cite("GLSTW23") uses(brakedown, spartan).
+@cite("GLSTW23") setup(brakedown, transparent).
+@cite("GLSTW23") pq_plausible(brakedown).
+@cite("DP25") achieves(binius, pcs).
+@cite("DP25") setup(binius, transparent).
+@cite("DP25") pq_plausible(binius).
+@cite("ZCF24") achieves(basefold, pcs).
+@cite("ZCF24") setup(basefold, transparent).
+@cite("ZCF24") pq_plausible(basefold).
+@cite("ACFY24a") achieves(stir, pcs).
+@cite("ACFY24a") setup(stir, transparent).
+@cite("ACFY24a") pq_plausible(stir).
+@cite("ACFY24a") proximity_parameters(stir).
+@cite("ACFY25") achieves(whir, pcs).
+@cite("ACFY25") setup(whir, transparent).
+@cite("ACFY25") pq_plausible(whir).
+@cite("ACFY25") proximity_parameters(whir).
+
+% ------------------------------------------------------------------- lattices
+@cite("BS23b") based_on(labrador, sis).
+@cite("BS23b") pq_plausible(labrador).
+@cite("BC24") achieves(latticefold, folding_scheme).
+@cite("BC24") achieves(latticefold, ivc).
+@cite("BC24") based_on(latticefold, sis).
+@cite("BC24") pq_plausible(latticefold).
+@cite("NS24") achieves(greyhound, pcs).
+@cite("NS24") based_on(greyhound, sis).
+@cite("NS24") pq_plausible(greyhound).
+
+% ------------------------------------------------------- post-quantum alternatives
+@cite("BBHR18") pq_alternative(kzg, fri).
+@cite("ACFY25") pq_alternative(kzg, whir).
+@cite("NS24") pq_alternative(kzg, greyhound).
+@cite("GLSTW23") pq_alternative(kzg, brakedown).
+@cite("NS24") pq_alternative(ipa, greyhound).
+@cite("BBHR18b") pq_alternative(groth16, stark).
+@cite("BBHR18b") pq_alternative(plonk, stark).
+@cite("BC24") pq_alternative(nova, latticefold).
+@cite("BC24") pq_alternative(hypernova, latticefold).
+@cite("Reg05") pq_alternative(elgamal, regev_pke).
+@cite("BS23") pq_alternative(schnorr, ml_dsa).
+@cite("BS23") pq_alternative(bls_signature, ml_dsa).
+@cite("Reg05", "PW08") pq_alternative(ddh, lwe).
+@cite("Reg05") pq_alternative(factoring, lwe).
+@cite("Ajt96") pq_alternative(dl, sis).
+@cite("CJJ21") pq_alternative(dlin, lwe).
+
+% ---------------------------------------------------------- existing formalizations
+@cite("BGHZ11") formalized(elgamal, easycrypt).
+@cite("AHRW21") formalized(elgamal, ssprove).
+@cite("Loc16") formalized(elgamal, cryptohol).
+@cite("AHRW21") formalized(schnorr, ssprove).
+@cite("BAG21") formalized(sigma_protocol, cryptohol).
+@cite("BAG21") formalized(commitment, cryptohol).
+@cite("ABBGLOPS24") formalized(ml_kem, easycrypt).
+@cite("BBS24") formalized(sumcheck_protocol, isabelle).
+@cite("BBK17") formalized(tls13, proverif).
+@cite("BBK17") formalized(tls13, cryptoverif).
+@cite("CHSV16") formalized(tls13, tamarin).
+@cite("KBB17") formalized(signal_protocol, proverif).
+@cite("KBB17") formalized(signal_protocol, cryptoverif).
+@cite("LBB19") formalized(wireguard, cryptoverif).
+@cite("BDHRSS18") formalized(fiveg_aka, tamarin).
+@cite("BST21") formalized(emv, tamarin).
+@cite("BPYA15") formalized(mac, fcf).
+@cite("BGZ09") formalized(game_hopping, certicrypt).
+@cite("BGHZ11") formalized(game_hopping, easycrypt).
+@cite("AHRW21") formalized(game_hopping, ssprove).

@@ -1,0 +1,134 @@
+% ============================================================================
+% Core meta-theory.
+%
+% Predicates
+%   implies_bb(X, Y)    a fully black-box construction of Y from X exists
+%   implies(X, Y)       Y exists whenever X does (any proof technique);
+%                       for assumptions: if X is hard then Y is hard
+%   bb_separated(X, Y)  there is no fully black-box construction of Y from X
+%   joint_implies(and(X1, ..., Xk), Y)
+%                       Y can be built from X1, ..., Xk together
+%   holds(X) / fails(X) hypothetical existence / non-existence of X
+%   subset(A, B), not_subset(A, B), complement(A, CoA)   complexity classes
+%   notion_implies(N, M)  every N-secure scheme is M-secure
+%
+% Only these meta-rules connect the predicates; everything else in kb/ is data.
+% ============================================================================
+
+% ------------------------------------------------------------- constructions
+@id(bb_is_construction) @status(definition)
+@note("A black-box construction is in particular a construction.")
+implies(X, Y) :- implies_bb(X, Y).
+
+@id(bb_trans) @status(folklore)
+@note("Fully black-box constructions compose.")
+implies_bb(A, C) :- implies_bb(A, B), implies_bb(B, C), neq(A, C).
+
+@id(trans) @status(folklore)
+implies(A, C) :- implies(A, B), implies(B, C), neq(A, C).
+
+@id(equiv) @status(definition)
+equivalent(A, B) :- implies(A, B), implies(B, A), neq(A, B).
+
+% ------------------------------------------------------ black-box separations
+@id(sep_weaker_source) @status(folklore)
+@note("A black-box construction of Y from X2 composed with one of X2 from X would construct Y from X.")
+bb_separated(X2, Y) :- implies_bb(X, X2), bb_separated(X, Y).
+
+@id(sep_stronger_target) @status(folklore)
+@note("A black-box construction of Y2 from X composed with one of Y from Y2 would construct Y from X.")
+bb_separated(X, Y2) :- bb_separated(X, Y), implies_bb(Y2, Y).
+
+@id(bb_clash) @status(definition)
+@note("A black-box construction contradicting a black-box separation: the knowledge base or a hypothesis is wrong.")
+inconsistent_bb(X, Y) :- implies_bb(X, Y), bb_separated(X, Y).
+
+% -------------------------------------------------------------- hypotheticals
+@id(modus_ponens) @status(definition)
+holds(Y) :- holds(X), implies(X, Y).
+
+@id(modus_tollens) @status(definition)
+fails(X) :- fails(Y), implies(X, Y).
+
+@id(joint2) @status(definition)
+holds(Y) :- joint_implies(and(A, B), Y), holds(A), holds(B).
+
+@id(joint3) @status(definition)
+holds(Y) :- joint_implies(and(A, B, C), Y), holds(A), holds(B), holds(C).
+
+@id(joint4) @status(definition)
+holds(Y) :- joint_implies(and(A, B, C, D), Y), holds(A), holds(B), holds(C), holds(D).
+
+@id(joint2_tollens_left) @status(definition)
+fails(A) :- joint_implies(and(A, B), Y), fails(Y), holds(B).
+
+@id(joint2_tollens_right) @status(definition)
+fails(B) :- joint_implies(and(A, B), Y), fails(Y), holds(A).
+
+@id(clash) @status(definition)
+inconsistent(X) :- holds(X), fails(X).
+
+% ------------------------------------------------------------ complexity classes
+@id(sub_trans) @status(folklore)
+subset(A, C) :- subset(A, B), subset(B, C), neq(A, C).
+
+@id(class_equal) @status(definition)
+equal(A, B) :- subset(A, B), subset(B, A), neq(A, B).
+
+@id(nsub_shrink_target) @status(folklore)
+@note("If A is not contained in B, it is not contained in any C inside B.")
+not_subset(A, C) :- not_subset(A, B), subset(C, B), neq(A, C).
+
+@id(nsub_grow_source) @status(folklore)
+@note("If A is not contained in B, no C containing A is contained in B.")
+not_subset(C, B) :- not_subset(A, B), subset(A, C), neq(C, B).
+
+@id(proper) @status(definition)
+proper_subset(A, B) :- subset(A, B), not_subset(B, A).
+
+@id(class_clash) @status(definition)
+inconsistent_class(A, B) :- subset(A, B), not_subset(A, B).
+
+@id(complement_sym) @status(definition)
+complement(B, A) :- complement(A, B).
+
+@id(complement_monotone) @status(folklore)
+@note("A ⊆ B if and only if coA ⊆ coB.")
+subset(CA, CB) :- subset(A, B), complement(A, CA), complement(B, CB), neq(CA, CB).
+
+@id(complement_nsub) @status(folklore)
+not_subset(CA, CB) :- not_subset(A, B), complement(A, CA), complement(B, CB), neq(CA, CB).
+
+@id(member_up) @status(definition)
+member(X, B) :- member(X, A), subset(A, B).
+
+@id(complete_down) @status(definition)
+@note("If a complete problem for A lies in a class B closed under polynomial-time reductions, then A ⊆ B.")
+subset(A, B) :- complete(X, A), member(X, B), closed_under_reductions(B), neq(A, B).
+
+% --------------------------------------------------------------- security notions
+@id(notion_trans) @status(folklore)
+notion_implies(A, C) :- notion_implies(A, B), notion_implies(B, C), neq(A, C).
+
+@id(notion_equiv) @status(definition)
+notion_equivalent(A, B) :- notion_implies(A, B), notion_implies(B, A), neq(A, B).
+
+@id(has_notion_up) @status(definition)
+has_notion(S, M) :- has_notion(S, N), notion_implies(N, M).
+
+@id(notion_clash) @status(definition)
+@note("A notion implication that contradicts a known separation of notions.")
+inconsistent_notion(A, B) :- notion_implies(A, B), notion_separated(A, B).
+
+% ------------------------------------------------------------------ constructions
+@id(uses_trans) @status(definition)
+depends_on(C, D) :- uses(C, D).
+
+@id(depends_trans) @status(definition)
+depends_on(C, E) :- depends_on(C, D), uses(D, E), neq(C, E).
+
+@id(assumption_via_component) @status(definition)
+relies_on(C, A) :- based_on(C, A).
+
+@id(assumption_via_dependency) @status(definition)
+relies_on(C, A) :- depends_on(C, D), based_on(D, A).

@@ -1,0 +1,491 @@
+//! Graph views of the knowledge base: the map of cryptographic primitives,
+//! the inclusion diagram of complexity classes and Impagliazzo's worlds, each
+//! evaluated under a set of hypotheses.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use kurt_kernel::Term;
+use kurt_logic::Model;
+use serde::Serialize;
+
+use crate::reason::{Proof, prove};
+use crate::{Kind, KnowledgeBase};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeStatus {
+    Unknown,
+    Holds,
+    Fails,
+    Conflict,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Node {
+    pub id: String,
+    pub label: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world: Option<String>,
+    pub status: NodeStatus,
+    pub tags: Vec<String>,
+    /// For condensed class nodes: every class in the equivalence class.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
+    /// The node merged or changed because of the hypotheses.
+    pub changed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EdgeKind {
+    /// Fully black-box construction.
+    BlackBox,
+    /// Construction or reduction not known to be black-box.
+    Implies,
+    /// Black-box separation.
+    Separation,
+    /// Input of a joint construction.
+    JointIn,
+    /// Output of a joint construction.
+    JointOut,
+    /// A ⊆ B.
+    Subset,
+    /// A ⊊ B.
+    Proper,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Edge {
+    pub from: String,
+    pub to: String,
+    pub kind: EdgeKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fact: Option<String>,
+    pub cite: Vec<String>,
+    /// Only present because of the hypotheses.
+    pub hypothetical: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Graph {
+    pub nodes: Vec<Node>,
+    pub edges: Vec<Edge>,
+}
+
+fn status_of(model: &Model, id: &str) -> NodeStatus {
+    let h = model.holds(&Term::app("holds", vec![Term::sym(id)]));
+    let f = model.holds(&Term::app("fails", vec![Term::sym(id)]));
+    match (h, f) {
+        (true, true) => NodeStatus::Conflict,
+        (true, false) => NodeStatus::Holds,
+        (false, true) => NodeStatus::Fails,
+        (false, false) => NodeStatus::Unknown,
+    }
+}
+
+fn concept_node(kb: &KnowledgeBase, model: &Model, id: &str) -> Node {
+    let c = kb.concept(id);
+    Node {
+        id: id.to_string(),
+        label: c.map(|c| c.name.clone()).unwrap_or_else(|| id.to_string()),
+        kind: c.map(|c| c.kind.as_str().to_string()).unwrap_or_else(|| "unknown".into()),
+        world: c.and_then(|c| c.world.clone()),
+        status: status_of(model, id),
+        tags: c.map(|c| c.tags.clone()).unwrap_or_default(),
+        members: Vec::new(),
+        changed: false,
+    }
+}
+
+/// The primitive/assumption map: direct facts of the theory as edges, joint
+/// constructions as small hyperedge nodes, and node status under `model`.
+pub fn crypto_map(kb: &KnowledgeBase, model: &Model) -> Graph {
+    let mut nodes: BTreeMap<String, Node> = BTreeMap::new();
+    let mut edges = Vec::new();
+    let ensure = |nodes: &mut BTreeMap<String, Node>, id: &str| {
+        if !nodes.contains_key(id) {
+            nodes.insert(id.to_string(), concept_node(kb, model, id));
+        }
+    };
+    for f in kb.theory().facts() {
+        let Some((pred, 2)) = f.atom.functor() else {
+            continue;
+        };
+        let args = f.atom.args();
+        let kind = match pred {
+            "implies_bb" => EdgeKind::BlackBox,
+            "implies" => EdgeKind::Implies,
+            "bb_separated" => EdgeKind::Separation,
+            "joint_implies" => EdgeKind::JointOut,
+            _ => continue,
+        };
+        let Term::Sym(to) = &args[1] else { continue };
+        if kind == EdgeKind::JointOut {
+            let Term::App(_, parts) = &args[0] else {
+                continue;
+            };
+            let jid = format!("joint:{}", args[0]);
+            let label = parts.iter().map(|p| kb.display(p)).collect::<Vec<_>>().join(" + ");
+            nodes.entry(jid.clone()).or_insert_with(|| Node {
+                id: jid.clone(),
+                label,
+                kind: "joint".into(),
+                world: None,
+                status: NodeStatus::Unknown,
+                tags: Vec::new(),
+                members: parts.iter().map(Term::to_string).collect(),
+                changed: false,
+            });
+            for p in parts.iter() {
+                if let Term::Sym(s) = p {
+                    ensure(&mut nodes, s);
+                    edges.push(Edge {
+                        from: s.to_string(),
+                        to: jid.clone(),
+                        kind: EdgeKind::JointIn,
+                        fact: None,
+                        cite: Vec::new(),
+                        hypothetical: false,
+                    });
+                }
+            }
+            ensure(&mut nodes, to);
+            edges.push(Edge {
+                from: jid,
+                to: to.to_string(),
+                kind,
+                fact: Some(f.id.clone()),
+                cite: f.meta.cite.clone(),
+                hypothetical: false,
+            });
+            continue;
+        }
+        let Term::Sym(from) = &args[0] else { continue };
+        let relevant = |id: &str| {
+            kb.concept(id).is_some_and(|c| {
+                matches!(c.kind, Kind::Primitive | Kind::Assumption) || (c.kind == Kind::Model && id == "random_oracle")
+            })
+        };
+        if !relevant(from) || !relevant(to) {
+            continue;
+        }
+        ensure(&mut nodes, from);
+        ensure(&mut nodes, to);
+        edges.push(Edge {
+            from: from.to_string(),
+            to: to.to_string(),
+            kind,
+            fact: Some(f.id.clone()),
+            cite: f.meta.cite.clone(),
+            hypothetical: false,
+        });
+    }
+    Graph { nodes: nodes.into_values().collect(), edges }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ClassMap {
+    pub graph: Graph,
+    /// Groups of classes that are equal (under the hypotheses).
+    pub equalities: Vec<Vec<String>>,
+    /// Equalities that only hold because of the hypotheses.
+    pub collapses: Vec<Vec<String>>,
+    pub separations: Vec<(String, String)>,
+    pub contradictions: Vec<Proof>,
+}
+
+/// The Hasse diagram of complexity classes under `model`: equal classes are
+/// merged, edges are the transitive reduction of ⊆, and an edge is proper
+/// when a separation is known.
+pub fn complexity_map(kb: &KnowledgeBase, model: &Model, focus: Option<&[String]>) -> ClassMap {
+    let classes: Vec<String> = kb
+        .concepts()
+        .iter()
+        .filter(|c| c.kind == Kind::Class)
+        .map(|c| c.id.clone())
+        .filter(|id| focus.is_none_or(|f| f.iter().any(|x| x == id)))
+        .collect();
+    let idx: HashMap<&str, usize> = classes.iter().enumerate().map(|(i, c)| (c.as_str(), i)).collect();
+    let n = classes.len();
+    let sub = |m: &Model, a: usize, b: usize| {
+        a == b || m.holds(&Term::app("subset", vec![Term::sym(&classes[a]), Term::sym(&classes[b])]))
+    };
+    let nsub = |m: &Model, a: usize, b: usize| {
+        m.holds(&Term::app("not_subset", vec![Term::sym(&classes[a]), Term::sym(&classes[b])]))
+    };
+
+    let base = kb.base();
+    let mut reach = vec![vec![false; n]; n];
+    let mut base_reach = vec![vec![false; n]; n];
+    for a in 0..n {
+        for b in 0..n {
+            reach[a][b] = sub(model, a, b);
+            base_reach[a][b] = sub(base, a, b);
+        }
+    }
+
+    // Equivalence classes (strongly connected components of ⊆, which is
+    // transitively closed, so mutual reachability suffices).
+    let mut comp = vec![usize::MAX; n];
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for a in 0..n {
+        if comp[a] != usize::MAX {
+            continue;
+        }
+        let g: Vec<usize> = (0..n).filter(|&b| reach[a][b] && reach[b][a]).collect();
+        for &b in &g {
+            comp[b] = groups.len();
+        }
+        groups.push(g);
+    }
+    let gid = |g: &[usize]| classes[g[0]].clone();
+    let k = groups.len();
+    let greach = |x: usize, y: usize| groups[x].iter().any(|&a| groups[y].iter().any(|&b| reach[a][b]));
+
+    let mut nodes = Vec::new();
+    let mut equalities = Vec::new();
+    let mut collapses = Vec::new();
+    for g in &groups {
+        let members: Vec<String> = g.iter().map(|&i| classes[i].clone()).collect();
+        let base_equal = g.iter().all(|&a| g.iter().all(|&b| base_reach[a][b] && base_reach[b][a]));
+        if g.len() > 1 {
+            equalities.push(members.clone());
+            if !base_equal {
+                collapses.push(members.clone());
+            }
+        }
+        let label = g.iter().map(|&i| kb.display(&Term::sym(&classes[i]))).collect::<Vec<_>>().join(" = ");
+        let first = kb.concept(&classes[g[0]]);
+        nodes.push(Node {
+            id: gid(g),
+            label,
+            kind: "class".into(),
+            world: None,
+            status: NodeStatus::Unknown,
+            tags: first.map(|c| c.tags.clone()).unwrap_or_default(),
+            members: if g.len() > 1 { members } else { Vec::new() },
+            changed: !base_equal,
+        });
+    }
+
+    let mut edges = Vec::new();
+    for x in 0..k {
+        for y in 0..k {
+            if x == y || !greach(x, y) {
+                continue;
+            }
+            // Transitive reduction.
+            let redundant = (0..k).any(|z| z != x && z != y && greach(x, z) && greach(z, y));
+            if redundant {
+                continue;
+            }
+            let proper = groups[y].iter().any(|&b| groups[x].iter().any(|&a| nsub(model, b, a)));
+            let hypothetical = !groups[x].iter().any(|&a| groups[y].iter().any(|&b| base_reach[a][b]));
+            let fact = format!("subset({},{})", classes[groups[x][0]], classes[groups[y][0]]);
+            let cite = kb.theory().fact(&fact).map(|f| f.meta.cite.clone()).unwrap_or_default();
+            edges.push(Edge {
+                from: gid(&groups[x]),
+                to: gid(&groups[y]),
+                kind: if proper { EdgeKind::Proper } else { EdgeKind::Subset },
+                fact: kb.theory().fact(&fact).map(|_| fact),
+                cite,
+                hypothetical,
+            });
+        }
+    }
+
+    let mut separations = Vec::new();
+    for a in 0..n {
+        for b in 0..n {
+            if a != b && nsub(model, a, b) && comp[a] != comp[b] {
+                separations.push((classes[a].clone(), classes[b].clone()));
+            }
+        }
+    }
+
+    let contradictions = model
+        .contradictions()
+        .into_iter()
+        .filter(|&f| {
+            model.entry(f).atom.args().iter().all(|a| matches!(a, Term::Sym(s) if idx.contains_key(s.as_ref())))
+                && model.entry(f).atom.functor().is_some_and(|(p, _)| p == "inconsistent_class")
+        })
+        .map(|f| prove(kb, model, f))
+        .collect();
+
+    ClassMap { graph: Graph { nodes, edges }, equalities, collapses, separations, contradictions }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct WorldStatus {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluded: Option<Proof>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at_least: Option<Proof>,
+}
+
+pub const WORLDS: [&str; 6] = ["algorithmica", "heuristica", "pessiland", "minicrypt", "cryptomania", "obfustopia"];
+
+/// Impagliazzo's worlds (plus Obfustopia), each marked excluded or as a lower
+/// bound when the hypotheses decide it.
+pub fn worlds(kb: &KnowledgeBase, model: &Model) -> Vec<WorldStatus> {
+    WORLDS
+        .iter()
+        .map(|w| {
+            let c = kb.concept(w);
+            let find = |pred: &str| model.lookup(&Term::app(pred, vec![Term::sym(w)])).map(|id| prove(kb, model, id));
+            WorldStatus {
+                id: w.to_string(),
+                name: c.map(|c| c.name.clone()).unwrap_or_else(|| w.to_string()),
+                summary: c.map(|c| c.summary.clone()).unwrap_or_default(),
+                excluded: find("excluded"),
+                at_least: find("at_least"),
+            }
+        })
+        .collect()
+}
+
+/// Everything the base model knows about one concept, for its card.
+#[derive(Clone, Debug, Serialize)]
+pub struct ConceptCard {
+    pub concept: crate::Concept,
+    pub references: Vec<crate::Reference>,
+    /// predicate → facts mentioning the concept, with `direct` = stated in
+    /// the knowledge base rather than derived.
+    pub facts: BTreeMap<String, Vec<CardFact>>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CardFact {
+    pub atom: Term,
+    pub text: String,
+    pub direct: bool,
+    pub cite: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+const CARD_SKIP: [&str; 4] = ["kind", "tagged", "in_world", "complement"];
+
+pub fn concept_card(kb: &KnowledgeBase, id: &str) -> Option<ConceptCard> {
+    let concept = kb.concept(id)?.clone();
+    let references = concept.refs.iter().filter_map(|r| kb.reference(r).cloned()).collect();
+    let sym = Term::sym(id);
+    let mut facts: BTreeMap<String, Vec<CardFact>> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for e in kb.base().entries() {
+        let Some((pred, _)) = e.atom.functor() else { continue };
+        if CARD_SKIP.contains(&pred) || !mentions(&e.atom, &sym) || !seen.insert(e.atom.clone()) {
+            continue;
+        }
+        let (direct, cite, note) = match &e.origin {
+            kurt_logic::Origin::Axiom(i) => {
+                let f = &kb.theory().facts()[*i];
+                (true, f.meta.cite.clone(), f.meta.note.clone())
+            }
+            _ => (false, Vec::new(), None),
+        };
+        facts.entry(pred.to_string()).or_default().push(CardFact {
+            text: render_fact(kb, &e.atom),
+            atom: e.atom.clone(),
+            direct,
+            cite,
+            note,
+        });
+    }
+    Some(ConceptCard { concept, references, facts })
+}
+
+fn mentions(t: &Term, s: &Term) -> bool {
+    t.args().iter().any(|a| a == s || mentions(a, s))
+}
+
+/// A readable sentence for common predicates.
+pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
+    let d = |i: usize| kb.display(&atom.args()[i]);
+    match atom.functor() {
+        Some(("implies_bb", 2)) => format!("{} → {} (black-box)", d(0), d(1)),
+        Some(("implies", 2)) => format!("{} ⇒ {}", d(0), d(1)),
+        Some(("bb_separated", 2)) => format!("no black-box construction of {} from {}", d(1), d(0)),
+        Some(("joint_implies", 2)) => format!("{} ⇒ {}", d(0), d(1)),
+        Some(("equivalent", 2)) => format!("{} ⇔ {}", d(0), d(1)),
+        Some(("subset", 2)) => format!("{} ⊆ {}", d(0), d(1)),
+        Some(("not_subset", 2)) => format!("{} ⊄ {}", d(0), d(1)),
+        Some(("proper_subset", 2)) => format!("{} ⊊ {}", d(0), d(1)),
+        Some(("equal", 2)) => format!("{} = {}", d(0), d(1)),
+        Some(("member", 2)) => format!("{} ∈ {}", d(0), d(1)),
+        Some(("complete", 2)) => format!("{} is {}-complete", d(0), d(1)),
+        Some(("achieves", 2)) => format!("{} is a {}", d(0), d(1)),
+        Some(("based_on", 2)) => format!("{} relies on {}", d(0), d(1)),
+        Some(("relies_on", 2)) => format!("{} ultimately relies on {}", d(0), d(1)),
+        Some(("uses", 2)) => format!("{} uses {}", d(0), d(1)),
+        Some(("depends_on", 2)) => format!("{} depends on {}", d(0), d(1)),
+        Some(("proved_in", 2)) => format!("{} is proven secure in the {}", d(0), d(1)),
+        Some(("setup", 2)) => format!("{} has a {} setup", d(0), d(1).replace('_', "-")),
+        Some(("pq_alternative", 2)) => format!("post-quantum alternative to {}: {}", d(0), d(1)),
+        Some(("formalized", 2)) => format!("{} is formalised in {}", d(0), d(1)),
+        Some(("notion_implies", 2)) => format!("{} implies {}", d(0), d(1)),
+        Some(("notion_separated", 2)) => format!("{} does not imply {}", d(0), d(1)),
+        Some(("barrier", 2)) => format!("{} blocks {}", d(0), d(1)),
+        Some(("concerns", 2)) => format!("open question {} concerns {}", d(0), d(1)),
+        Some(("broken_by_quantum", 1)) => format!("{} is broken by quantum algorithms", d(0)),
+        Some(("quantum_vulnerable", 1)) => format!("{} is not post-quantum secure", d(0)),
+        Some(("pq_plausible", 1)) => format!("{} is plausibly post-quantum", d(0)),
+        _ => atom.pretty(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reason::parse_hypotheses;
+
+    #[test]
+    fn complexity_map_collapses_under_hypotheses() {
+        let kb = KnowledgeBase::load().unwrap();
+        let base = complexity_map(&kb, kb.base(), None);
+        assert!(base.collapses.is_empty());
+        assert!(base.contradictions.is_empty());
+        // IP = PSPACE = QIP and MIP = NEXP are theorems.
+        assert!(base.equalities.iter().any(|g| g.contains(&"ip".into()) && g.contains(&"pspace".into())));
+        assert!(base.equalities.iter().any(|g| g.contains(&"mip".into()) && g.contains(&"nexp".into())));
+        assert!(base.graph.edges.iter().any(|e| e.kind == EdgeKind::Proper));
+
+        let hyps = parse_hypotheses(&["subset(np, p)".into()]).unwrap();
+        let m = kb.model_with(&hyps).unwrap();
+        let cm = complexity_map(&kb, &m, None);
+        assert!(cm.collapses.iter().any(|g| g.contains(&"p".into()) && g.contains(&"ph".into())));
+
+        let hyps = parse_hypotheses(&["subset(exp, p)".into()]).unwrap();
+        let m = kb.model_with(&hyps).unwrap();
+        let cm = complexity_map(&kb, &m, None);
+        assert!(!cm.contradictions.is_empty(), "EXP ⊆ P contradicts the time hierarchy");
+    }
+
+    #[test]
+    fn worlds_under_profiles() {
+        let kb = KnowledgeBase::load().unwrap();
+        let base = worlds(&kb, kb.base());
+        assert!(base.iter().all(|w| w.excluded.is_none()));
+        let hyps = parse_hypotheses(&kb.profiles()["standard"].hypotheses).unwrap();
+        let m = kb.model_with(&hyps).unwrap();
+        let ws = worlds(&kb, &m);
+        let excluded: Vec<&str> = ws.iter().filter(|w| w.excluded.is_some()).map(|w| w.id.as_str()).collect();
+        assert_eq!(excluded, vec!["algorithmica", "heuristica", "pessiland", "minicrypt"]);
+        assert!(ws.iter().find(|w| w.id == "cryptomania").unwrap().at_least.is_some());
+    }
+
+    #[test]
+    fn crypto_map_has_separations_and_joint_nodes() {
+        let kb = KnowledgeBase::load().unwrap();
+        let g = crypto_map(&kb, kb.base());
+        assert!(g.edges.iter().any(|e| e.kind == EdgeKind::Separation && e.from == "owp" && e.to == "key_agreement"));
+        assert!(g.nodes.iter().any(|n| n.kind == "joint"));
+        let card = concept_card(&kb, "owf").unwrap();
+        assert!(card.facts.contains_key("implies_bb"));
+    }
+}

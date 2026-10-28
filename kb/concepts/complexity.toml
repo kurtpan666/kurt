@@ -1,0 +1,568 @@
+# Complexity classes, Impagliazzo's worlds and landmark problems.
+# Single-letter classes (P, L, E, R) are recognised by dedicated patterns in the
+# paper analyser rather than by the lexicon, to avoid false positives.
+
+# ------------------------------------------------------------- deterministic
+[[concept]]
+id = "p"
+name = "P"
+kind = "class"
+aliases = ["polynomial time", "polynomial-time decidable"]
+summary = "Languages decidable by a deterministic Turing machine in polynomial time."
+refs = ["AB09"]
+tags = ["complexity", "deterministic"]
+
+[[concept]]
+id = "l"
+name = "L"
+kind = "class"
+aliases = ["logarithmic space", "deterministic log-space", "logspace"]
+summary = "Languages decidable in deterministic logarithmic space. Contains undirected s-t connectivity (Reingold: SL = L)."
+refs = ["AB09", "Rei08"]
+tags = ["complexity", "space"]
+
+[[concept]]
+id = "pspace"
+name = "PSPACE"
+kind = "class"
+acronyms = ["PSPACE"]
+aliases = ["polynomial space"]
+summary = "Languages decidable in polynomial space. Equal to NPSPACE (Savitch) and to IP (Shamir)."
+refs = ["Sav70", "Sha92", "AB09"]
+tags = ["complexity", "space"]
+
+[[concept]]
+id = "exp"
+name = "EXP"
+kind = "class"
+acronyms = ["EXP", "EXPTIME"]
+aliases = ["exponential time"]
+summary = "Languages decidable in deterministic time 2^poly(n). Strictly contains P by the time hierarchy theorem."
+refs = ["HS65", "AB09"]
+tags = ["complexity", "deterministic"]
+
+[[concept]]
+id = "e_class"
+name = "E"
+kind = "class"
+aliases = ["linear exponential time"]
+summary = "DTIME(2^O(n)). Impagliazzo and Wigderson derandomise BPP if E requires exponential-size circuits."
+refs = ["IW97"]
+tags = ["complexity", "deterministic"]
+
+[[concept]]
+id = "expspace"
+name = "EXPSPACE"
+kind = "class"
+acronyms = ["EXPSPACE"]
+summary = "Languages decidable in space 2^poly(n). Strictly contains PSPACE by the space hierarchy theorem."
+refs = ["SHL65"]
+tags = ["complexity", "space"]
+
+# ---------------------------------------------------------- nondeterministic
+[[concept]]
+id = "np"
+name = "NP"
+kind = "class"
+acronyms = ["NP"]
+aliases = ["nondeterministic polynomial time", "NP-complete", "NP-hard", "NP-completeness"]
+summary = "Languages with polynomial-size witnesses verifiable in polynomial time. SAT is NP-complete (Cook, Levin)."
+refs = ["Coo71", "Lev73", "Kar72"]
+tags = ["complexity"]
+
+[[concept]]
+id = "conp"
+name = "coNP"
+kind = "class"
+acronyms = ["coNP", "co-NP"]
+summary = "Complements of NP languages; tautologies are coNP-complete."
+refs = ["AB09"]
+tags = ["complexity"]
+
+[[concept]]
+id = "nl"
+name = "NL"
+kind = "class"
+acronyms = ["NL"]
+aliases = ["nondeterministic log-space", "nondeterministic logspace"]
+summary = "Languages decidable in nondeterministic logarithmic space; closed under complement (Immerman-Szelepcsényi)."
+refs = ["Imm88", "Sze88"]
+tags = ["complexity", "space"]
+
+[[concept]]
+id = "nexp"
+name = "NEXP"
+kind = "class"
+acronyms = ["NEXP", "NEXPTIME"]
+summary = "Nondeterministic exponential time. Equals MIP (Babai, Fortnow, Lund); not contained in ACC0 (Williams)."
+refs = ["BFL91", "Wil14"]
+tags = ["complexity"]
+
+[[concept]]
+id = "up"
+name = "UP"
+kind = "class"
+acronyms = ["UP"]
+aliases = ["unambiguous polynomial time"]
+summary = "NP languages with at most one accepting witness per input."
+refs = ["AB09"]
+tags = ["complexity"]
+
+# ----------------------------------------------------------------- hierarchy
+[[concept]]
+id = "sigma2"
+name = "Σ₂ᵖ"
+kind = "class"
+acronyms = ["Σ2", "Σ2p", "Sigma2"]
+aliases = ["second level of the polynomial hierarchy", "Sigma_2^p", "sigma-2"]
+summary = "Languages of the form ∃y ∀z R(x, y, z) with polynomial-length quantifiers. Contains BPP and MA."
+refs = ["Sto76", "AB09"]
+tags = ["complexity", "hierarchy"]
+
+[[concept]]
+id = "pi2"
+name = "Π₂ᵖ"
+kind = "class"
+acronyms = ["Π2", "Π2p", "Pi2"]
+aliases = ["Pi_2^p"]
+summary = "Complements of Σ₂ᵖ languages; contains AM."
+refs = ["Sto76", "BM88"]
+tags = ["complexity", "hierarchy"]
+
+[[concept]]
+id = "ph"
+name = "PH"
+kind = "class"
+acronyms = ["PH"]
+aliases = ["polynomial hierarchy", "polynomial-time hierarchy"]
+summary = "The union of all levels Σₖᵖ. Contained in P^#P (Toda). Many hypotheses are judged by whether they collapse it."
+refs = ["Sto76", "Tod91"]
+tags = ["complexity", "hierarchy"]
+
+[[concept]]
+id = "pp"
+name = "PP"
+kind = "class"
+acronyms = ["PP"]
+aliases = ["probabilistic polynomial time with unbounded error"]
+summary = "Languages accepted by a PPT machine with probability > 1/2 exactly on members. Contains BQP and QMA."
+refs = ["AB09", "ADH97"]
+tags = ["complexity", "counting"]
+
+[[concept]]
+id = "p_sharp_p"
+name = "P^#P"
+kind = "class"
+acronyms = ["#P", "P^#P", "P#P"]
+aliases = ["sharp-P", "counting complexity"]
+summary = "Polynomial time with a #P (equivalently PP) oracle. Contains the polynomial hierarchy (Toda)."
+refs = ["Tod91"]
+tags = ["complexity", "counting"]
+
+# ---------------------------------------------------------------- randomized
+[[concept]]
+id = "rp"
+name = "RP"
+kind = "class"
+acronyms = ["RP"]
+aliases = ["randomized polynomial time"]
+summary = "One-sided error PPT: members accepted with probability ≥ 1/2, non-members never."
+refs = ["AB09"]
+tags = ["complexity", "randomized"]
+
+[[concept]]
+id = "corp"
+name = "coRP"
+kind = "class"
+acronyms = ["coRP", "co-RP"]
+summary = "Complements of RP languages; polynomial identity testing is in coRP via Schwartz-Zippel."
+refs = ["Sch80", "Zip79"]
+tags = ["complexity", "randomized"]
+
+[[concept]]
+id = "zpp"
+name = "ZPP"
+kind = "class"
+acronyms = ["ZPP"]
+aliases = ["zero-error probabilistic polynomial time"]
+summary = "Zero-error expected polynomial time; ZPP = RP ∩ coRP."
+refs = ["AB09"]
+tags = ["complexity", "randomized"]
+
+[[concept]]
+id = "bpp"
+name = "BPP"
+kind = "class"
+acronyms = ["BPP"]
+aliases = ["bounded-error probabilistic polynomial time", "probabilistic polynomial time"]
+summary = "Two-sided bounded-error PPT. Contained in Σ₂ᵖ ∩ Π₂ᵖ (Sipser-Gács-Lautemann) and in P/poly (Adleman); conjectured equal to P."
+refs = ["Sip83", "Lau83", "Adl78", "IW97"]
+tags = ["complexity", "randomized"]
+
+[[concept]]
+id = "ppoly"
+name = "P/poly"
+kind = "class"
+acronyms = ["P/poly"]
+aliases = ["polynomial-size circuits", "non-uniform polynomial time", "nonuniform polynomial time"]
+summary = "Languages decided by polynomial-size circuit families. If NP ⊆ P/poly then PH = Σ₂ᵖ (Karp-Lipton)."
+refs = ["KL80", "Adl78"]
+tags = ["complexity", "circuits"]
+
+# ---------------------------------------------------------- circuit classes
+[[concept]]
+id = "ac0"
+name = "AC⁰"
+kind = "class"
+acronyms = ["AC0", "AC⁰"]
+summary = "Constant-depth, polynomial-size circuits with unbounded fan-in AND/OR gates. Cannot compute parity (Furst-Saxe-Sipser, Ajtai, Håstad)."
+refs = ["FSS84", "Ajt83", "Has86"]
+tags = ["complexity", "circuits"]
+
+[[concept]]
+id = "acc0"
+name = "ACC⁰"
+kind = "class"
+acronyms = ["ACC0", "ACC⁰"]
+summary = "AC⁰ with MOD-m gates. NEXP ⊄ ACC⁰ (Williams), via a connection between faster satisfiability algorithms and lower bounds."
+refs = ["Wil14"]
+tags = ["complexity", "circuits"]
+
+[[concept]]
+id = "tc0"
+name = "TC⁰"
+kind = "class"
+acronyms = ["TC0", "TC⁰"]
+summary = "Constant-depth threshold circuits of polynomial size."
+refs = ["AB09"]
+tags = ["complexity", "circuits"]
+
+[[concept]]
+id = "nc1"
+name = "NC¹"
+kind = "class"
+acronyms = ["NC1", "NC¹"]
+summary = "Logarithmic-depth, bounded fan-in, polynomial-size circuits (polynomial-size formulas). Contained in L."
+refs = ["AB09"]
+tags = ["complexity", "circuits"]
+
+[[concept]]
+id = "nc"
+name = "NC"
+kind = "class"
+acronyms = ["NC"]
+aliases = ["Nick's class", "efficiently parallelizable"]
+summary = "Polylogarithmic-depth polynomial-size circuits: efficiently parallelisable problems. GKR gives doubly efficient interactive proofs for (uniform) NC."
+refs = ["AB09", "GKR15"]
+tags = ["complexity", "circuits"]
+
+# --------------------------------------------------------- interactive proofs
+[[concept]]
+id = "ma"
+name = "MA"
+kind = "class"
+acronyms = ["MA"]
+aliases = ["Merlin-Arthur"]
+summary = "Merlin sends a proof, Arthur verifies it probabilistically. NP ∪ BPP ⊆ MA ⊆ AM."
+refs = ["BM88"]
+tags = ["complexity", "interactive"]
+
+[[concept]]
+id = "am"
+name = "AM"
+kind = "class"
+acronyms = ["AM"]
+aliases = ["Arthur-Merlin", "Arthur-Merlin games"]
+summary = "Public-coin constant-round interactive proofs; AM[k] = AM for constant k. Contained in Π₂ᵖ. If coNP ⊆ AM then PH = Σ₂ᵖ."
+refs = ["BM88", "BHZ87"]
+tags = ["complexity", "interactive"]
+
+[[concept]]
+id = "coam"
+name = "coAM"
+kind = "class"
+acronyms = ["coAM", "co-AM"]
+summary = "Complements of AM languages. Graph non-isomorphism is in AM, so graph isomorphism is in coAM and is not NP-complete unless PH collapses."
+refs = ["BM88", "BHZ87"]
+tags = ["complexity", "interactive"]
+
+[[concept]]
+id = "ip"
+name = "IP"
+kind = "class"
+acronyms = ["IP"]
+aliases = ["interactive proof", "interactive proofs", "interactive proof system", "interactive proof systems"]
+summary = "Languages with polynomial-round interactive proofs. IP = PSPACE (Lund-Fortnow-Karloff-Nisan, Shamir) via arithmetisation and the sumcheck protocol."
+refs = ["GMR89", "LFKN92", "Sha92"]
+tags = ["complexity", "interactive"]
+
+[[concept]]
+id = "mip"
+name = "MIP"
+kind = "class"
+acronyms = ["MIP"]
+aliases = ["multi-prover interactive proof", "multi-prover interactive proofs"]
+summary = "Interactive proofs with several non-communicating provers; MIP = NEXP."
+refs = ["BFL91"]
+tags = ["complexity", "interactive"]
+
+[[concept]]
+id = "mip_star"
+name = "MIP*"
+kind = "class"
+acronyms = ["MIP*"]
+summary = "Multi-prover interactive proofs with entangled provers; MIP* = RE (Ji, Natarajan, Vidick, Wright, Yuen), refuting Connes' embedding conjecture."
+refs = ["JNVWY20"]
+tags = ["complexity", "interactive", "quantum"]
+
+[[concept]]
+id = "pcp_class"
+name = "PCP[O(log n), O(1)]"
+kind = "class"
+aliases = ["PCP[O(log n), O(1)]", "PCP(log n, 1)"]
+summary = "Languages with PCPs using O(log n) randomness and O(1) queries; equals NP by the PCP theorem."
+refs = ["AS98", "ALMSS98", "Din07"]
+tags = ["complexity", "interactive"]
+
+[[concept]]
+id = "szk"
+name = "SZK"
+kind = "class"
+acronyms = ["SZK", "HVSZK"]
+aliases = ["statistical zero-knowledge", "statistical zero knowledge proofs"]
+summary = "Languages with statistical zero-knowledge proofs. Closed under complement (Okamoto), contained in AM ∩ coAM (Fortnow, Aiello-Håstad), with complete problem Statistical Difference (Sahai-Vadhan). Average-case hardness in SZK implies one-way functions (Ostrovsky)."
+refs = ["For87", "AH91", "Oka00", "SV03", "Ost91", "Vad99"]
+tags = ["complexity", "zk"]
+
+[[concept]]
+id = "niszk"
+name = "NISZK"
+kind = "class"
+acronyms = ["NISZK"]
+summary = "Non-interactive statistical zero knowledge in the common random string model; contained in SZK."
+refs = ["Vad99"]
+tags = ["complexity", "zk"]
+
+[[concept]]
+id = "czk"
+name = "CZK"
+kind = "class"
+acronyms = ["CZK"]
+aliases = ["computational zero-knowledge"]
+summary = "Languages with computational zero-knowledge proofs. Equal to IP = PSPACE if one-way functions exist (Ben-Or et al.)."
+refs = ["BGGHKMR88", "GMW91"]
+tags = ["complexity", "zk"]
+
+# -------------------------------------------------------------------- quantum
+[[concept]]
+id = "bqp"
+name = "BQP"
+kind = "class"
+acronyms = ["BQP"]
+aliases = ["bounded-error quantum polynomial time"]
+summary = "Bounded-error quantum polynomial time. BPP ⊆ BQP ⊆ PP; contains factoring and discrete logarithms (Shor)."
+refs = ["BV97", "ADH97", "Sho97"]
+tags = ["complexity", "quantum"]
+
+[[concept]]
+id = "qma"
+name = "QMA"
+kind = "class"
+acronyms = ["QMA"]
+aliases = ["quantum Merlin-Arthur"]
+summary = "Quantum analogue of MA with quantum proofs; contains MA and is contained in PP."
+refs = ["MW05"]
+tags = ["complexity", "quantum"]
+
+[[concept]]
+id = "qip"
+name = "QIP"
+kind = "class"
+acronyms = ["QIP"]
+summary = "Quantum interactive proofs; QIP = PSPACE."
+refs = ["JJUW11"]
+tags = ["complexity", "quantum"]
+
+# ---------------------------------------------------------------- computability
+[[concept]]
+id = "re"
+name = "RE"
+kind = "class"
+acronyms = ["RE"]
+aliases = ["recursively enumerable", "computably enumerable", "semi-decidable"]
+summary = "Languages accepted (not necessarily decided) by Turing machines; the halting problem is RE-complete. Gödel's incompleteness and Turing's undecidability live here."
+refs = ["AB09"]
+tags = ["complexity", "computability"]
+
+[[concept]]
+id = "r_class"
+name = "R (decidable)"
+kind = "class"
+aliases = ["decidable languages", "recursive languages", "computable languages"]
+summary = "Languages decided by Turing machines that halt on all inputs."
+refs = ["AB09"]
+tags = ["complexity", "computability"]
+
+# -------------------------------------------------------------------- TFNP
+[[concept]]
+id = "tfnp"
+name = "TFNP"
+kind = "class"
+acronyms = ["TFNP"]
+aliases = ["total function NP", "total search problems"]
+summary = "NP search problems in which a solution always exists. No TFNP problem is NP-hard unless NP = coNP (Megiddo-Papadimitriou)."
+refs = ["MP91"]
+tags = ["complexity", "tfnp"]
+
+[[concept]]
+id = "ppad"
+name = "PPAD"
+kind = "class"
+acronyms = ["PPAD"]
+summary = "Search problems reducible to End-of-Line; contains Nash equilibrium computation. Shown hard under cryptographic assumptions such as indistinguishability obfuscation with one-way functions (Bitansky-Paneth-Rosen) and the soundness of Fiat-Shamir for the sumcheck protocol (Choudhuri et al., via CLS ⊆ PPAD)."
+refs = ["Pap94", "BPR15", "CHKPRR19"]
+tags = ["complexity", "tfnp"]
+
+[[concept]]
+id = "pls"
+name = "PLS"
+kind = "class"
+acronyms = ["PLS"]
+aliases = ["polynomial local search"]
+summary = "Polynomial local search problems (Johnson-Papadimitriou-Yannakakis)."
+refs = ["JPY88"]
+tags = ["complexity", "tfnp"]
+
+[[concept]]
+id = "cls"
+name = "CLS"
+kind = "class"
+acronyms = ["CLS"]
+aliases = ["continuous local search"]
+summary = "Continuous local search; CLS = PPAD ∩ PLS (Fearnley, Goldberg, Hollender, Savani)."
+refs = ["FGHS21", "CHKPRR19"]
+tags = ["complexity", "tfnp"]
+
+[[concept]]
+id = "ppp"
+name = "PPP"
+kind = "class"
+acronyms = ["PPP"]
+aliases = ["polynomial pigeonhole principle"]
+summary = "Search problems whose totality follows from the pigeonhole principle; collision finding for compressing functions is a canonical example."
+refs = ["Pap94"]
+tags = ["complexity", "tfnp"]
+
+[[concept]]
+id = "ppa"
+name = "PPA"
+kind = "class"
+acronyms = ["PPA"]
+summary = "Search problems whose totality follows from the handshake (parity) lemma; contains PPAD."
+refs = ["Pap94"]
+tags = ["complexity", "tfnp"]
+
+# ------------------------------------------------------- Impagliazzo's worlds
+[[concept]]
+id = "algorithmica"
+name = "Algorithmica"
+kind = "world"
+aliases = ["Algorithmica"]
+summary = "P = NP (or NP ⊆ BPP): every NP search problem is easy; no computational cryptography."
+refs = ["Imp95"]
+tags = ["worlds"]
+
+[[concept]]
+id = "heuristica"
+name = "Heuristica"
+kind = "world"
+aliases = ["Heuristica"]
+summary = "NP is hard in the worst case but easy on average over samplable distributions; still no cryptography."
+refs = ["Imp95"]
+tags = ["worlds"]
+
+[[concept]]
+id = "pessiland"
+name = "Pessiland"
+kind = "world"
+aliases = ["Pessiland"]
+summary = "Average-case hard problems exist but one-way functions do not: hard problems without cryptography."
+refs = ["Imp95"]
+tags = ["worlds"]
+
+[[concept]]
+id = "minicrypt"
+name = "Minicrypt"
+kind = "world"
+aliases = ["Minicrypt"]
+summary = "One-way functions exist but public-key encryption (key agreement) does not: PRGs, PRFs, signatures, commitments and ZK for NP are available."
+refs = ["Imp95"]
+tags = ["worlds"]
+
+[[concept]]
+id = "cryptomania"
+name = "Cryptomania"
+kind = "world"
+aliases = ["Cryptomania"]
+summary = "Public-key encryption and key agreement exist, and with oblivious transfer secure computation of any function."
+refs = ["Imp95"]
+tags = ["worlds"]
+
+[[concept]]
+id = "obfustopia"
+name = "Obfustopia"
+kind = "world"
+aliases = ["Obfustopia"]
+summary = "Indistinguishability obfuscation (with one-way functions) exists, giving functional encryption, witness encryption, deniable encryption and adaptively sound SNARGs for NP."
+refs = ["SW14", "JLS21", "WW24a"]
+tags = ["worlds"]
+
+# -------------------------------------------------------------------- problems
+[[concept]]
+id = "sat"
+name = "Boolean satisfiability"
+kind = "problem"
+aliases = ["Boolean satisfiability", "satisfiability problem", "3-SAT", "3SAT", "CNF-SAT", "circuit satisfiability", "CircuitSAT"]
+acronyms = ["SAT"]
+summary = "Deciding whether a Boolean formula has a satisfying assignment; the first NP-complete problem."
+refs = ["Coo71", "Lev73"]
+tags = ["complexity", "np-complete"]
+
+[[concept]]
+id = "graph_isomorphism"
+name = "Graph isomorphism"
+kind = "problem"
+aliases = ["graph isomorphism", "graph non-isomorphism"]
+acronyms = ["GI", "GNI"]
+summary = "In NP ∩ coAM and in SZK; solvable in quasi-polynomial time (Babai). Not NP-complete unless PH collapses."
+refs = ["Bab16", "BHZ87", "GMW91"]
+tags = ["complexity"]
+
+[[concept]]
+id = "primes"
+name = "Primality testing"
+kind = "problem"
+aliases = ["primality testing", "primality test", "PRIMES is in P"]
+acronyms = ["PRIMES"]
+summary = "Deciding whether n is prime; in P (Agrawal-Kayal-Saxena)."
+refs = ["AKS04"]
+tags = ["complexity", "number-theory"]
+
+[[concept]]
+id = "statistical_difference"
+name = "Statistical Difference"
+kind = "problem"
+aliases = ["statistical difference", "entropy difference"]
+summary = "Given two circuits, decide whether their output distributions are far or close in statistical distance; complete for SZK (Sahai-Vadhan)."
+refs = ["SV03"]
+tags = ["complexity", "zk"]
+
+[[concept]]
+id = "mcsp"
+name = "Minimum circuit size problem"
+kind = "problem"
+aliases = ["minimum circuit size problem"]
+acronyms = ["MCSP"]
+summary = "Given a truth table and s, is there a circuit of size at most s computing it? Central to meta-complexity and its connections to one-way functions."
+refs = ["Hir18", "LP20"]
+tags = ["complexity", "meta-complexity"]

@@ -1,0 +1,65 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/kurt-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+authors = ["Kurt Pan"]
+repository = "https://github.com/kurtpan666/kurt"
+homepage = "https://github.com/kurtpan666/kurt"
+
+[workspace.dependencies]
+kurt-kernel = { path = "crates/kurt-kernel" }
+kurt-logic = { path = "crates/kurt-logic" }
+kurt-kb = { path = "crates/kurt-kb" }
+kurt-games = { path = "crates/kurt-games" }
+kurt-paper = { path = "crates/kurt-paper" }
+kurt-formal = { path = "crates/kurt-formal" }
+kurt-corpus = { path = "crates/kurt-corpus" }
+kurt-viz = { path = "crates/kurt-viz" }
+kurt-oracle = { path = "crates/kurt-oracle" }
+kurt-server = { path = "crates/kurt-server" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.1"
+thiserror = "2.0"
+anyhow = "1.0"
+sha2 = "0.11"
+hex = "0.4"
+regex = "1.13"
+aho-corasick = "1.1"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+roxmltree = "0.21"
+ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
+tempfile = "3.27"
+pdf-extract = "0.12"
+lopdf = "0.42"
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "process", "time", "fs", "net", "signal", "io-util", "sync"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["cors", "trace", "limit"] }
+rust-embed = { version = "8.13", features = ["include-exclude"] }
+mime_guess = "2.0"
+http-body-util = "0.1"
+clap = { version = "4.6", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"

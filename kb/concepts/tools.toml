@@ -1,0 +1,150 @@
+# Formal verification tools as concepts, so that papers mentioning them are
+# recognised. Operational details (binaries, invocation, output parsing) live
+# in the kurt-formal tool registry under the same ids.
+
+[[concept]]
+id = "easycrypt"
+name = "EasyCrypt"
+kind = "tool"
+aliases = ["EasyCrypt", "pRHL", "probabilistic relational Hoare logic"]
+summary = "Interactive prover for game-based computational proofs based on probabilistic relational Hoare logic."
+refs = ["BGHZ11"]
+tags = ["computational", "games"]
+
+[[concept]]
+id = "cryptoverif"
+name = "CryptoVerif"
+kind = "tool"
+aliases = ["CryptoVerif"]
+summary = "Mechanised prover for computational security of protocols by automatic and guided game transformations, yielding concrete bounds."
+refs = ["Bla08"]
+tags = ["computational", "protocols"]
+
+[[concept]]
+id = "proverif"
+name = "ProVerif"
+kind = "tool"
+aliases = ["ProVerif"]
+summary = "Automatic symbolic (Dolev-Yao) verifier for the applied pi calculus: secrecy, authentication, observational equivalence, unbounded sessions."
+refs = ["Bla16"]
+tags = ["symbolic", "protocols"]
+
+[[concept]]
+id = "tamarin"
+name = "Tamarin prover"
+kind = "tool"
+aliases = ["Tamarin", "Tamarin prover", "tamarin-prover"]
+summary = "Symbolic protocol verifier based on multiset rewriting with first-order trace properties, with strong Diffie-Hellman support."
+refs = ["MSCB13"]
+tags = ["symbolic", "protocols"]
+
+[[concept]]
+id = "squirrel"
+name = "Squirrel prover"
+kind = "tool"
+aliases = ["Squirrel", "Squirrel prover"]
+summary = "Interactive prover in the computationally complete symbolic attacker (CCSA) logic, giving computational guarantees for protocols."
+refs = ["BDJKM21"]
+tags = ["computational", "protocols"]
+
+[[concept]]
+id = "deepsec"
+name = "DEEPSEC"
+kind = "tool"
+aliases = ["DEEPSEC", "DeepSec"]
+summary = "Decision procedure for trace equivalence of bounded protocols (privacy properties)."
+refs = ["CKR18"]
+tags = ["symbolic", "protocols"]
+
+[[concept]]
+id = "verifpal"
+name = "Verifpal"
+kind = "tool"
+aliases = ["Verifpal"]
+summary = "Symbolic protocol analyser with an intuitive Alice-and-Bob style modelling language."
+refs = ["KNT20"]
+tags = ["symbolic", "protocols"]
+
+[[concept]]
+id = "ssprove"
+name = "SSProve"
+kind = "tool"
+aliases = ["SSProve", "state-separating proofs", "state separating proofs"]
+summary = "Coq framework for modular game-based proofs in the style of state-separating proofs."
+refs = ["AHRW21"]
+tags = ["computational", "proof-assistant"]
+
+[[concept]]
+id = "cryptohol"
+name = "CryptHOL"
+kind = "tool"
+aliases = ["CryptHOL"]
+summary = "Isabelle/HOL framework for game-based cryptographic proofs with probabilistic functions and oracles."
+refs = ["Loc16"]
+tags = ["computational", "proof-assistant"]
+
+[[concept]]
+id = "fcf"
+name = "Foundational Cryptography Framework"
+kind = "tool"
+aliases = ["Foundational Cryptography Framework"]
+acronyms = ["FCF"]
+summary = "Coq framework for game-based cryptographic proofs."
+refs = ["PM15"]
+tags = ["computational", "proof-assistant"]
+
+[[concept]]
+id = "certicrypt"
+name = "CertiCrypt"
+kind = "tool"
+aliases = ["CertiCrypt"]
+summary = "The Coq predecessor of EasyCrypt for code-based game-playing proofs."
+refs = ["BGZ09"]
+tags = ["computational", "proof-assistant"]
+
+[[concept]]
+id = "coq"
+name = "Coq / Rocq"
+kind = "tool"
+aliases = ["Coq", "Rocq", "Coq proof assistant", "Rocq prover"]
+summary = "Proof assistant based on the calculus of inductive constructions; hosts SSProve and FCF."
+refs = ["BBBBCLP21"]
+tags = ["proof-assistant"]
+
+[[concept]]
+id = "lean"
+name = "Lean 4"
+kind = "tool"
+aliases = ["Lean", "Lean 4", "Lean4", "Mathlib"]
+summary = "Proof assistant and programming language with the Mathlib library; used for emerging cryptography and SNARK formalisations."
+refs = ["BBBBCLP21"]
+tags = ["proof-assistant"]
+
+[[concept]]
+id = "isabelle"
+name = "Isabelle/HOL"
+kind = "tool"
+aliases = ["Isabelle", "Isabelle/HOL", "Archive of Formal Proofs"]
+acronyms = ["AFP"]
+summary = "Proof assistant for higher-order logic; hosts CryptHOL and the verified sumcheck protocol."
+refs = ["BBS24", "Loc16"]
+tags = ["proof-assistant"]
+
+[[concept]]
+id = "fstar"
+name = "F*"
+kind = "tool"
+aliases = ["F*", "FStar", "HACL*", "EverCrypt"]
+summary = "Proof-oriented programming language with SMT-backed verification; used for verified cryptographic implementations (HACL*, EverCrypt)."
+refs = ["BBBBCLP21"]
+tags = ["implementation", "proof-assistant"]
+
+[[concept]]
+id = "smt"
+name = "SMT solvers"
+kind = "tool"
+aliases = ["SMT solver", "SMT solvers", "Z3", "cvc5", "CVC5"]
+acronyms = ["SMT"]
+summary = "Satisfiability modulo theories solvers (Z3, cvc5) used to discharge arithmetic and bound side conditions."
+refs = ["BBBBCLP21"]
+tags = ["automation"]

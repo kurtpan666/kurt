@@ -1,0 +1,182 @@
+% ============================================================================
+% Cryptomania and Obfustopia: public-key primitives, secure computation,
+% homomorphic encryption and obfuscation.
+% ============================================================================
+
+% ------------------------------------------------------- definitional edges
+@status(definition) @cite("Gol04")
+implies_bb(tdp, owp).
+
+@status(definition) @cite("Gol04")
+@note("A trapdoor permutation is an injective trapdoor function.")
+implies_bb(tdp, tdf).
+
+@status(definition) @cite("Gol04")
+implies_bb(etdp, tdp).
+
+@status(definition) @cite("PW08")
+implies_bb(lossy_tdf, tdf).
+
+@status(definition) @cite("Gol04")
+implies_bb(pke_cca, pke).
+
+@status(definition) @cite("Gen09")
+implies_bb(fhe, leveled_fhe).
+
+@status(definition) @cite("BV11")
+@note("Homomorphic encryption is in particular public-key encryption.")
+implies_bb(leveled_fhe, pke).
+
+@status(definition) @cite("JLS21")
+implies_bb(subexp_io, io).
+
+% --------------------------------------------------------- generic constructions
+@cite("DH76", "Gol04")
+@note("Send a fresh key encrypted under the other party's public key.")
+implies_bb(pke, key_agreement).
+
+@cite("IL89")
+implies_bb(key_agreement, owf).
+
+@cite("Yao82", "GM84", "Gol04")
+@note("Encrypt bit by bit with a hard-core predicate of the trapdoor permutation.")
+implies_bb(tdp, pke).
+
+@cite("Yao82", "Gol04")
+@note("Injective trapdoor functions yield IND-CPA encryption via hard-core predicates.")
+implies_bb(tdf, pke).
+
+@cite("EGL85", "Gol04")
+implies_bb(etdp, ot).
+
+@cite("FLS99", "Gol04")
+@note("FLS uses (doubly) enhanced trapdoor permutations in the common random string model.")
+implies_bb(etdp, nizk_np).
+
+@cite("Kil88", "GMW87", "Yao86")
+@note("Oblivious transfer is complete for secure computation.")
+implies_bb(ot, mpc).
+
+@cite("IL89")
+implies_bb(ot, owf).
+
+@cite("DMO00")
+implies_bb(pir, ot).
+
+@cite("PW08")
+implies_bb(lossy_tdf, pke_cca).
+
+@cite("PW08")
+implies_bb(lossy_tdf, crhf).
+
+@cite("PW08")
+implies_bb(lossy_tdf, ot).
+
+@cite("CHK04")
+@note("Selectively secure IBE plus a strong one-time signature (which IBE already implies) gives IND-CCA2 PKE.")
+implies_bb(ibe, pke_cca).
+
+@cite("NY90", "DDN00")
+@note("Double encryption with a (simulation-sound) NIZK proof of consistency.")
+joint_implies(and(pke, nizk_np), pke_cca).
+
+@cite("Gen09", "BV11")
+@note("Bootstrapping a leveled scheme under a circular-security assumption.")
+joint_implies(and(leveled_fhe, circular_security), fhe).
+
+% ------------------------------------------------------------- separations
+@cite("GKMRV00")
+@note("Public-key encryption and oblivious transfer are incomparable under black-box reductions.")
+bb_separated(pke, ot).
+
+@cite("GKMRV00")
+bb_separated(ot, pke).
+
+@cite("GKMRV00")
+@note("Neither public-key encryption (trapdoor predicates) nor oblivious transfer black-box imply trapdoor permutations.")
+bb_separated(pke, tdp).
+
+@cite("GKMRV00")
+bb_separated(ot, tdp).
+
+@cite("GMR01")
+@note("Strengthens the previous result from permutations to injective trapdoor functions.")
+bb_separated(pke, tdf).
+
+% ---------------------------------------------------------------- obfuscation
+@cite("SW14")
+joint_implies(and(io, owf), pke).
+
+@cite("SW14")
+joint_implies(and(io, owf), pke_cca).
+
+@cite("SW14")
+joint_implies(and(io, owf), nizk_np).
+
+@cite("SW14")
+joint_implies(and(io, owf), tdf).
+
+@cite("SW14")
+joint_implies(and(io, owf), ot).
+
+@cite("GGHRSW13")
+joint_implies(and(io, pke, nizk_np), fe).
+
+@cite("GGHRSW13") @status(folklore)
+@note("Obfuscate the program that releases m on input a valid witness.")
+implies(io, witness_encryption).
+
+@cite("KMNPRY14")
+@note("Even imperfect iO yields one-way functions unless NP is in ioBPP.")
+joint_implies(and(io, np_not_in_iobpp), owf).
+
+@cite("JLS21")
+@note("Each assumption with sub-exponential hardness; LWE with sub-exponential modulus-to-noise ratio, LPN over Z_p with polynomially many samples.")
+joint_implies(and(sxdh, lwe, lpn, prg_nc0), io).
+
+@cite("JLS22")
+@note("Removes LWE: sub-exponential LPN over F_p, DLIN on symmetric bilinear groups and PRGs in NC0.")
+joint_implies(and(dlin, lpn, prg_nc0), io).
+
+@id(vbb_impossible) @cite("BGIRSVY12")
+@note("Unobfuscatable circuit families exist given one-way functions (unconditionally for Turing machines).")
+fails(vbb_obfuscation) :- holds(owf).
+
+% ---------------------------------------------------------- succinct arguments
+@cite("WW24b")
+@note("iO plus (injective, possibly inefficiently samplable) one-way functions, both sub-exponentially secure.")
+joint_implies(and(subexp_io, subexp_owf), snarg_adaptive_np).
+
+@cite("WW24a")
+joint_implies(and(subexp_io, subexp_owf, dl), snarg_adaptive_np).
+
+@cite("WW24a")
+joint_implies(and(subexp_io, subexp_owf, factoring), snarg_adaptive_np).
+
+@cite("WZ24")
+@note("Uses length-parameterized lossy functions, which follow from LWE.")
+joint_implies(and(subexp_io, subexp_owf, lwe), snarg_adaptive_np).
+
+@status(definition) @cite("GW11")
+implies_bb(snarg_adaptive_np, snarg).
+
+@status(definition) @cite("Val08")
+@note("Knowledge soundness implies soundness for NP relations.")
+implies_bb(snark, snarg).
+
+@status(definition) @cite("Gro16")
+implies_bb(zk_snark, snark).
+
+@cite("BCCT12")
+@note("ECRHs give (designated-verifier) SNARKs via a variant of the Di Crescenzo-Lipmaa protocol; conversely SNARKs essentially imply ECRHs.")
+implies(ecrh, snark).
+
+@cite("BCCT12")
+implies(snark, ecrh).
+
+@cite("CJJ21")
+implies_bb(lwe, batch_argument).
+
+@cite("CJJ21", "KRR14")
+@note("Batch arguments with a somewhere-extractability property plus LWE give SNARGs for all of P.")
+implies_bb(lwe, snarg_p).

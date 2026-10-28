@@ -1,0 +1,19 @@
+# Needham-Schroeder-Lowe public-key protocol (Lowe 1996). A role name used
+# as a term is the identity of the agent playing that role. The responder's
+# identity B inside message 2 is Lowe's fix: without it (see
+# needham_schroeder.anb) a dishonest agent can relay a session and learn nb.
+
+protocol NSL {
+  title "Needham-Schroeder-Lowe"
+  roles A, B
+  A knows skA, pk(skB)
+  B knows skB, pk(skA)
+
+  A -> B : aenc(<na, A>, pk(skB))
+  B -> A : aenc(<na, nb, B>, pk(skA))
+  A -> B : aenc(nb, pk(skB))
+
+  secret nb of A, B
+  authenticate A -> B on na
+  authenticate B -> A on nb
+}

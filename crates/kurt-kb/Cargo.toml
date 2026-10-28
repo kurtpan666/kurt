@@ -1,0 +1,22 @@
+[package]
+name = "kurt-kb"
+description = "Kurt's knowledge base of theoretical cryptography and complexity theory: concepts, bibliography, rules, lexicon, maps and advice."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+kurt-kernel.workspace = true
+kurt-logic.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+aho-corasick.workspace = true
+rust-embed.workspace = true
+
+[lints]
+workspace = true

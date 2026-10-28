@@ -1,0 +1,490 @@
+# Named schemes, transformations and proof systems.
+
+# ------------------------------------------------------- classic constructions
+[[concept]]
+id = "ggm_construction"
+name = "GGM tree construction"
+kind = "construction"
+aliases = ["GGM construction", "GGM tree", "Goldreich-Goldwasser-Micali construction"]
+summary = "Builds a PRF from a length-doubling PRG by walking a binary tree along the input bits; naturally puncturable."
+refs = ["GGM86"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "elgamal"
+name = "ElGamal encryption"
+kind = "construction"
+aliases = ["ElGamal", "ElGamal encryption", "El Gamal"]
+summary = "Enc(m) = (g^r, h^r · m) with public key h = g^x; IND-CPA under DDH. The canonical first example in EasyCrypt, SSProve and CryptHOL."
+refs = ["Elg85"]
+tags = ["group", "encryption"]
+
+[[concept]]
+id = "cramer_shoup"
+name = "Cramer-Shoup encryption"
+kind = "construction"
+aliases = ["Cramer-Shoup", "Cramer–Shoup", "hash proof system", "hash proof systems"]
+summary = "The first practical IND-CCA2 public-key encryption in the standard model, from DDH and a target-collision-resistant hash."
+refs = ["CS98"]
+tags = ["group", "encryption"]
+
+[[concept]]
+id = "fujisaki_okamoto"
+name = "Fujisaki-Okamoto transform"
+kind = "construction"
+aliases = ["Fujisaki-Okamoto", "Fujisaki–Okamoto", "FO transform", "FO transformation"]
+summary = "Converts weakly secure (OW-CPA/IND-CPA) PKE into IND-CCA2 KEMs in the ROM; modular QROM-aware analyses (Hofheinz-Hövelmanns-Kiltz) underlie ML-KEM."
+refs = ["FO99", "HHK17"]
+tags = ["encryption", "rom"]
+
+[[concept]]
+id = "naor_yung"
+name = "Naor-Yung double encryption"
+kind = "construction"
+aliases = ["Naor-Yung", "Naor–Yung", "double encryption", "Dolev-Dwork-Naor"]
+summary = "Encrypt twice under independent keys and prove consistency with a NIZK; gives CCA1 (Naor-Yung) and, with simulation-sound NIZK, CCA2 security."
+refs = ["NY90", "DDN00"]
+tags = ["encryption", "zk"]
+
+[[concept]]
+id = "chk"
+name = "Canetti-Halevi-Katz transform"
+kind = "construction"
+aliases = ["Canetti-Halevi-Katz", "CHK transform", "CHK transformation"]
+summary = "IND-CCA2 PKE from any selectively secure IBE and a strongly unforgeable one-time signature."
+refs = ["CHK04"]
+tags = ["encryption"]
+
+[[concept]]
+id = "schnorr"
+name = "Schnorr identification and signatures"
+kind = "construction"
+aliases = ["Schnorr signature", "Schnorr signatures", "Schnorr protocol", "Schnorr identification", "Schnorr's protocol"]
+summary = "A Σ-protocol for knowledge of a discrete logarithm and, via Fiat-Shamir, a signature scheme secure in the ROM under DL (forking lemma, with a quadratic loss)."
+refs = ["Sch91", "PS00", "BN06"]
+tags = ["group", "signature", "zk"]
+
+[[concept]]
+id = "lamport"
+name = "Lamport one-time signature"
+kind = "construction"
+aliases = ["Lamport one-time signature", "Lamport's scheme"]
+summary = "Sign each message bit by revealing one of two preimages of a one-way function."
+refs = ["Lam79"]
+tags = ["minicrypt", "signature", "hash"]
+
+[[concept]]
+id = "regev_pke"
+name = "Regev encryption"
+kind = "construction"
+aliases = ["Regev encryption", "Regev's cryptosystem", "Regev's encryption scheme"]
+summary = "IND-CPA public-key encryption from LWE; the template for ML-KEM and lattice-based FHE."
+refs = ["Reg05"]
+tags = ["lattice", "encryption"]
+
+[[concept]]
+id = "ml_kem"
+name = "ML-KEM (Kyber)"
+kind = "construction"
+aliases = ["ML-KEM", "CRYSTALS-Kyber", "Kyber"]
+summary = "The NIST-standardised module-lattice KEM: an MLWE-based IND-CPA scheme turned IND-CCA2 by a Fujisaki-Okamoto variant. Its security and correctness are machine-checked in EasyCrypt."
+refs = ["ABBGLOPS24", "HHK17"]
+tags = ["lattice", "encryption", "post-quantum", "standard"]
+
+[[concept]]
+id = "ml_dsa"
+name = "ML-DSA (Dilithium)"
+kind = "construction"
+aliases = ["ML-DSA", "CRYSTALS-Dilithium", "Dilithium", "Fiat-Shamir with aborts"]
+summary = "The NIST-standardised module-lattice signature: Fiat-Shamir with aborts over MLWE/MSIS."
+refs = ["BS23"]
+tags = ["lattice", "signature", "post-quantum", "standard"]
+
+[[concept]]
+id = "bls_signature"
+name = "BLS signatures"
+kind = "construction"
+aliases = ["BLS signature", "BLS signatures", "Boneh-Lynn-Shacham"]
+summary = "Short pairing-based signatures σ = H(m)^x, EUF-CMA under CDH in the ROM; aggregatable."
+refs = ["BS23"]
+tags = ["pairing", "signature"]
+
+# --------------------------------------------------- proof-system compilers
+[[concept]]
+id = "fiat_shamir"
+name = "Fiat-Shamir transform"
+kind = "construction"
+aliases = ["Fiat-Shamir", "Fiat–Shamir", "Fiat Shamir", "Fiat-Shamir transform", "Fiat-Shamir transformation", "Fiat-Shamir heuristic"]
+acronyms = ["FS"]
+summary = "Replaces the verifier's public coins with hash outputs. Sound in the ROM for constant-round public-coin protocols and for round-by-round sound multi-round protocols; insecure for some protocols under any hash function (Goldwasser-Kalai); instantiable with correlation-intractable hashing in special cases."
+refs = ["FS86", "PS00", "GK03", "CCHLRRW19", "DFMS19"]
+tags = ["fiat-shamir", "rom"]
+
+[[concept]]
+id = "bcs_transform"
+name = "BCS transformation"
+kind = "construction"
+aliases = ["BCS transformation", "BCS transform", "BCS compiler", "Ben-Sasson-Chiesa-Spooner"]
+summary = "Compiles a public-coin IOP into a SNARG in the ROM by Merkle-committing to oracles and deriving challenges with Fiat-Shamir; soundness follows from state-restoration soundness of the IOP."
+refs = ["BCS16"]
+tags = ["snark", "rom", "hash"]
+
+[[concept]]
+id = "kilian_micali"
+name = "Kilian / Micali arguments"
+kind = "construction"
+aliases = ["CS proofs", "computationally sound proofs", "Micali's construction", "Kilian's argument"]
+summary = "Kilian: PCP + Merkle tree over a CRHF gives four-message succinct arguments for NP. Micali: applying Fiat-Shamir in the ROM gives the first SNARGs (CS proofs), later shown to be arguments of knowledge."
+refs = ["Kil92", "Mic00", "Val08"]
+tags = ["snark", "hash"]
+
+[[concept]]
+id = "sumcheck_protocol"
+name = "Sumcheck protocol"
+kind = "construction"
+aliases = ["sumcheck protocol", "sum-check protocol", "sumcheck", "sum-check"]
+summary = "An interactive proof that Σ_{x ∈ {0,1}^v} g(x) = H for a v-variate polynomial of individual degree d, with soundness error v·d/|F|. Core of IP = PSPACE, GKR, Spartan, HyperPlonk, Lasso and Jolt. Formally verified in Isabelle/HOL."
+refs = ["LFKN92", "Tha22", "BBS24"]
+tags = ["snark", "information-theoretic"]
+
+[[concept]]
+id = "gkr"
+name = "GKR protocol"
+kind = "construction"
+aliases = ["GKR protocol", "GKR", "Goldwasser-Kalai-Rothblum", "doubly-efficient interactive proof", "doubly efficient interactive proofs"]
+summary = "Doubly efficient interactive proofs for log-space uniform circuits of small depth, applying sumcheck layer by layer."
+refs = ["GKR15"]
+tags = ["snark", "information-theoretic"]
+
+# ------------------------------------------------------ pairing-based SNARKs
+[[concept]]
+id = "kzg"
+name = "KZG polynomial commitment"
+kind = "construction"
+aliases = ["KZG", "KZG commitment", "KZG commitments", "Kate-Zaverucha-Goldberg", "Kate commitment", "Kate commitments"]
+summary = "Commit to f as g^f(τ) using powers-of-τ; constant-size evaluation proofs. Evaluation binding under q-SDH; knowledge soundness (extractability) in the AGM. Needs a trusted (or updatable) setup and is broken by quantum adversaries."
+refs = ["KZG10", "FKL18"]
+tags = ["pairing", "snark", "pcs"]
+
+[[concept]]
+id = "groth16"
+name = "Groth16"
+kind = "construction"
+aliases = ["Groth16", "Groth's SNARK", "Groth 2016"]
+summary = "A pairing-based zkSNARK for QAPs with proofs of three group elements; knowledge sound in the generic group model (and the AGM); circuit-specific trusted setup."
+refs = ["Gro16", "FKL18"]
+tags = ["pairing", "snark"]
+
+[[concept]]
+id = "pinocchio"
+name = "Pinocchio / GGPR"
+kind = "construction"
+aliases = ["Pinocchio", "GGPR", "quadratic arithmetic program", "quadratic arithmetic programs", "quadratic span program"]
+acronyms = ["QAP", "QAPs", "QSP"]
+summary = "QAP-based pairing SNARKs whose knowledge soundness rests on knowledge-of-exponent style (non-falsifiable) assumptions."
+refs = ["GGPR13", "PHGR13"]
+tags = ["pairing", "snark"]
+
+[[concept]]
+id = "groth_sahai"
+name = "Groth-Sahai proofs"
+kind = "construction"
+aliases = ["Groth-Sahai", "Groth–Sahai", "GS proofs"]
+summary = "Efficient NIWI and NIZK proofs for pairing-product equations in the standard model under SXDH or DLIN."
+refs = ["GS08"]
+tags = ["pairing", "zk"]
+
+[[concept]]
+id = "plonk"
+name = "PLONK"
+kind = "construction"
+aliases = ["PLONK", "Plonk", "PlonK", "Plonkish"]
+summary = "A universal-setup zkSNARK from a polynomial IOP (permutation argument plus gates) compiled with KZG; knowledge sound in the AGM plus ROM."
+refs = ["GWC19"]
+tags = ["pairing", "snark", "universal-setup"]
+
+[[concept]]
+id = "marlin"
+name = "Marlin"
+kind = "construction"
+aliases = ["Marlin"]
+summary = "A preprocessing zkSNARK with universal and updatable SRS, from an algebraic holographic proof compiled with polynomial commitments."
+refs = ["CHMMVW20"]
+tags = ["pairing", "snark", "universal-setup"]
+
+[[concept]]
+id = "sonic"
+name = "Sonic"
+kind = "construction"
+aliases = ["Sonic"]
+summary = "A zkSNARK with a linear-size universal and updatable structured reference string."
+refs = ["MBKM19"]
+tags = ["pairing", "snark", "universal-setup"]
+
+# ----------------------------------------------------- discrete-log / transparent
+[[concept]]
+id = "ipa"
+name = "Inner-product argument"
+kind = "construction"
+aliases = ["inner product argument", "inner-product argument", "inner product arguments"]
+acronyms = ["IPA"]
+summary = "A logarithmic-communication argument for inner-product relations over Pedersen commitments, under DL; transparent but with linear-time verification."
+refs = ["BCCGP16", "BBBPWM18"]
+tags = ["group", "snark", "transparent", "pcs"]
+
+[[concept]]
+id = "bulletproofs"
+name = "Bulletproofs"
+kind = "construction"
+aliases = ["Bulletproofs", "Bulletproof"]
+summary = "Short transparent range proofs and arithmetic-circuit arguments from DL in the ROM, built on the inner-product argument."
+refs = ["BBBPWM18"]
+tags = ["group", "snark", "transparent"]
+
+[[concept]]
+id = "halo"
+name = "Halo"
+kind = "construction"
+aliases = ["Halo", "Halo2", "Halo 2"]
+summary = "Recursive proof composition without trusted setup by deferring the expensive part of IPA verification (an early accumulation scheme)."
+refs = ["BGH19", "BCMS20"]
+tags = ["group", "snark", "recursion"]
+
+[[concept]]
+id = "spartan"
+name = "Spartan"
+kind = "construction"
+aliases = ["Spartan"]
+summary = "Transparent zkSNARKs for R1CS from the sumcheck protocol and a multilinear polynomial commitment."
+refs = ["Set20"]
+tags = ["snark", "transparent", "sumcheck"]
+
+[[concept]]
+id = "hyrax"
+name = "Hyrax"
+kind = "construction"
+aliases = ["Hyrax"]
+summary = "Doubly efficient zkSNARKs without trusted setup, combining GKR with a DL-based matrix commitment."
+refs = ["WTSTW18"]
+tags = ["group", "snark", "transparent"]
+
+[[concept]]
+id = "hyperplonk"
+name = "HyperPlonk"
+kind = "construction"
+aliases = ["HyperPlonk"]
+summary = "PLONK over the boolean hypercube with multilinear commitments and sumcheck, giving a linear-time prover and high-degree custom gates."
+refs = ["CBBZ23"]
+tags = ["snark", "sumcheck"]
+
+# --------------------------------------------------------- folding / recursion
+[[concept]]
+id = "nova"
+name = "Nova"
+kind = "construction"
+aliases = ["Nova", "relaxed R1CS"]
+summary = "IVC from a folding scheme for relaxed R1CS with Pedersen commitments; the recursion circuit evaluates a hash standing in for the random oracle, so the security argument for IVC is heuristic in that step."
+refs = ["KST22"]
+tags = ["group", "snark", "recursion", "folding"]
+
+[[concept]]
+id = "supernova"
+name = "SuperNova"
+kind = "construction"
+aliases = ["SuperNova"]
+summary = "Non-uniform IVC from folding, paying only for the instruction executed at each step."
+refs = ["KS22"]
+tags = ["snark", "recursion", "folding"]
+
+[[concept]]
+id = "hypernova"
+name = "HyperNova"
+kind = "construction"
+aliases = ["HyperNova", "customizable constraint system", "customizable constraint systems"]
+acronyms = ["CCS"]
+summary = "A folding scheme for customizable constraint systems whose prover's cryptographic cost is one MSM per step; supports multi-folding."
+refs = ["KS23"]
+tags = ["snark", "recursion", "folding", "sumcheck"]
+
+[[concept]]
+id = "cyclefold"
+name = "CycleFold"
+kind = "construction"
+aliases = ["CycleFold"]
+summary = "Folding-based recursion over a cycle of elliptic curves that delegates non-native group operations to a tiny circuit on the secondary curve."
+refs = ["KS23b"]
+tags = ["group", "snark", "recursion", "folding"]
+
+[[concept]]
+id = "protostar"
+name = "ProtoStar"
+kind = "construction"
+aliases = ["ProtoStar", "ProtoGalaxy"]
+summary = "Generic accumulation/folding for special-sound protocols, supporting high-degree gates and lookups."
+refs = ["BC23"]
+tags = ["snark", "recursion", "folding"]
+
+# ------------------------------------------------------------ hash-based IOPs
+[[concept]]
+id = "fri"
+name = "FRI"
+kind = "construction"
+aliases = ["FRI", "Fast Reed-Solomon IOP of proximity", "FRI protocol", "DEEP-FRI", "Reed-Solomon proximity test", "Reed-Solomon proximity testing"]
+summary = "An IOP of proximity to Reed-Solomon codes by repeated random folding; with BCS it yields transparent, plausibly post-quantum polynomial commitments. Soundness beyond the unique-decoding radius relies on proximity-gap results and, for aggressive parameters, on conjectures."
+refs = ["BBHR18", "BGKS20", "BCIKS20"]
+tags = ["hash", "snark", "transparent", "post-quantum", "pcs"]
+
+[[concept]]
+id = "stark"
+name = "STARK"
+kind = "construction"
+aliases = ["STARK", "STARKs", "scalable transparent argument of knowledge", "AIR", "algebraic intermediate representation"]
+summary = "Scalable transparent arguments of knowledge: AIR constraints checked by an IOP with FRI, compiled with BCS in the ROM; hash-based and plausibly post-quantum."
+refs = ["BBHR18b", "BCS16"]
+tags = ["hash", "snark", "transparent", "post-quantum"]
+
+[[concept]]
+id = "circle_stark"
+name = "Circle STARKs"
+kind = "construction"
+aliases = ["Circle STARK", "Circle STARKs", "circle FFT", "Mersenne-31"]
+summary = "STARKs over the circle curve of a Mersenne prime field, enabling fast 31-bit arithmetic."
+refs = ["HLP24"]
+tags = ["hash", "snark", "transparent"]
+
+[[concept]]
+id = "aurora"
+name = "Aurora"
+kind = "construction"
+aliases = ["Aurora"]
+summary = "A transparent, hash-based succinct argument for R1CS from a Reed-Solomon IOP with a univariate sumcheck."
+refs = ["BCRSVW19"]
+tags = ["hash", "snark", "transparent", "post-quantum"]
+
+[[concept]]
+id = "fractal"
+name = "Fractal"
+kind = "construction"
+aliases = ["Fractal", "holography", "holographic IOP"]
+summary = "Preprocessing, transparent, post-quantum recursive proofs from holographic IOPs."
+refs = ["COS20"]
+tags = ["hash", "snark", "transparent", "post-quantum", "recursion"]
+
+[[concept]]
+id = "brakedown"
+name = "Brakedown"
+kind = "construction"
+aliases = ["Brakedown", "Shockwave"]
+summary = "Linear-time, field-agnostic SNARKs for R1CS: Spartan with a polynomial commitment from linear-time encodable codes."
+refs = ["GLSTW23"]
+tags = ["hash", "snark", "transparent", "post-quantum", "pcs"]
+
+[[concept]]
+id = "binius"
+name = "Binius"
+kind = "construction"
+aliases = ["Binius", "binary tower fields", "towers of binary fields"]
+summary = "SNARKs over towers of binary fields with a Brakedown/FRI-style commitment for tiny-field polynomials."
+refs = ["DP25"]
+tags = ["hash", "snark", "transparent", "pcs"]
+
+[[concept]]
+id = "basefold"
+name = "BaseFold"
+kind = "construction"
+aliases = ["BaseFold", "Basefold", "foldable codes", "foldable code"]
+summary = "Field-agnostic multilinear polynomial commitments from foldable linear codes, interleaving FRI-style folding with sumcheck."
+refs = ["ZCF24"]
+tags = ["hash", "snark", "transparent", "pcs"]
+
+[[concept]]
+id = "stir"
+name = "STIR"
+kind = "construction"
+aliases = ["STIR"]
+summary = "Reed-Solomon proximity testing with fewer queries than FRI by shifting to a smaller evaluation domain each round."
+refs = ["ACFY24a"]
+tags = ["hash", "snark", "transparent", "pcs"]
+
+[[concept]]
+id = "whir"
+name = "WHIR"
+kind = "construction"
+aliases = ["WHIR"]
+summary = "Reed-Solomon (and constrained RS) proximity testing with very fast verification, usable as a multilinear polynomial commitment."
+refs = ["ACFY25"]
+tags = ["hash", "snark", "transparent", "pcs"]
+
+# ------------------------------------------------------------------- lookups
+[[concept]]
+id = "plookup"
+name = "Plookup"
+kind = "construction"
+aliases = ["plookup", "Plookup"]
+summary = "A lookup argument for PLONK-style systems based on sorted concatenation and a grand product."
+refs = ["GW20"]
+tags = ["snark", "lookup"]
+
+[[concept]]
+id = "logup"
+name = "LogUp"
+kind = "construction"
+aliases = ["LogUp", "logarithmic derivative lookup", "logarithmic derivatives"]
+summary = "Lookups via logarithmic derivatives: multiset equality as an identity of sums of fractions, checked with sumcheck."
+refs = ["Hab22"]
+tags = ["snark", "lookup", "sumcheck"]
+
+[[concept]]
+id = "caulk"
+name = "Caulk"
+kind = "construction"
+aliases = ["Caulk"]
+summary = "Lookup arguments with prover time sublinear in the table size, using KZG and preprocessing."
+refs = ["ZBKMNS22"]
+tags = ["pairing", "snark", "lookup"]
+
+[[concept]]
+id = "lasso"
+name = "Lasso"
+kind = "construction"
+aliases = ["Lasso"]
+summary = "Lookup arguments for huge structured (decomposable) tables with prover cost proportional to the number of lookups."
+refs = ["STW24"]
+tags = ["snark", "lookup", "sumcheck"]
+
+[[concept]]
+id = "jolt"
+name = "Jolt"
+kind = "construction"
+aliases = ["Jolt", "zkVM", "zkVMs"]
+summary = "A zkVM for RISC-V proving each instruction by lookups into decomposable tables (via Lasso)."
+refs = ["AST24"]
+tags = ["snark", "lookup", "zkvm"]
+
+# --------------------------------------------------------------- lattice-based
+[[concept]]
+id = "labrador"
+name = "LaBRADOR"
+kind = "construction"
+aliases = ["LaBRADOR", "Labrador"]
+summary = "Compact lattice-based proofs for R1CS from Module-SIS with recursive amortisation."
+refs = ["BS23b"]
+tags = ["lattice", "snark", "post-quantum"]
+
+[[concept]]
+id = "latticefold"
+name = "LatticeFold"
+kind = "construction"
+aliases = ["LatticeFold"]
+summary = "The first lattice-based folding scheme, from Module-SIS, leading to post-quantum recursive SNARKs and PCD."
+refs = ["BC24"]
+tags = ["lattice", "snark", "recursion", "folding", "post-quantum"]
+
+[[concept]]
+id = "greyhound"
+name = "Greyhound"
+kind = "construction"
+aliases = ["Greyhound"]
+summary = "A concretely efficient polynomial commitment scheme from standard lattice assumptions."
+refs = ["NS24"]
+tags = ["lattice", "snark", "pcs", "post-quantum"]

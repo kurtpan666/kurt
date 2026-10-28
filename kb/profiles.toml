@@ -1,0 +1,37 @@
+# Hypothesis profiles: named sets of hypotheses offered in the UI and CLI.
+# Each hypothesis is a ground atom in Kurt Logic syntax.
+
+[standard]
+name = "Standard assumptions"
+description = "The textbook working assumptions: one-way functions, DDH, factoring and LWE are hard."
+hypotheses = ["holds(owf)", "holds(ddh)", "holds(factoring)", "holds(lwe)"]
+
+[post_quantum]
+name = "Quantum adversaries"
+description = "Adversaries have quantum computers: Shor breaks factoring and discrete logarithms, while LWE is assumed to stand."
+hypotheses = ["quantum_adversary", "holds(lwe)"]
+
+[algorithmica]
+name = "Algorithmica"
+description = "P = NP. Watch every computational primitive fail and the hierarchy collapse."
+hypotheses = ["subset(np, p)"]
+
+[minicrypt]
+name = "Minicrypt"
+description = "One-way functions exist but key agreement does not."
+hypotheses = ["holds(owf)", "fails(key_agreement)"]
+
+[obfustopia]
+name = "Obfustopia"
+description = "Indistinguishability obfuscation and one-way functions exist."
+hypotheses = ["holds(io)", "holds(owf)"]
+
+[karp_lipton]
+name = "NP has small circuits"
+description = "NP ⊆ P/poly, the hypothesis of the Karp-Lipton theorem."
+hypotheses = ["subset(np, ppoly)"]
+
+[gi_complete]
+name = "Graph isomorphism is NP-complete"
+description = "A counterfactual: GI lies in coAM and SZK, so its NP-completeness would collapse PH."
+hypotheses = ["complete(graph_isomorphism, np)"]

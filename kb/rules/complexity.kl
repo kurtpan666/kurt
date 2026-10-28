@@ -1,0 +1,213 @@
+% ============================================================================
+% Complexity classes: unconditional inclusions, separations, closure
+% properties, and conditional collapses.
+% ============================================================================
+
+% --------------------------------------------------------------- complements
+@status(definition) complement(np, conp).
+@status(definition) complement(rp, corp).
+@status(definition) complement(am, coam).
+@status(definition) complement(sigma2, pi2).
+@status(definition) complement(p, p).
+@status(definition) complement(l, l).
+@status(definition) complement(zpp, zpp).
+@status(definition) complement(bpp, bpp).
+@status(definition) complement(pp, pp).
+@status(definition) complement(p_sharp_p, p_sharp_p).
+@status(definition) complement(ph, ph).
+@status(definition) complement(pspace, pspace).
+@status(definition) complement(exp, exp).
+@status(definition) complement(e_class, e_class).
+@status(definition) complement(expspace, expspace).
+@status(definition) complement(ppoly, ppoly).
+@status(definition) complement(bqp, bqp).
+@status(definition) complement(r_class, r_class).
+@status(definition) complement(nc1, nc1).
+@status(definition) complement(nc, nc).
+@status(definition) complement(ac0, ac0).
+@status(definition) complement(acc0, acc0).
+@status(definition) complement(tc0, tc0).
+@cite("Sha92") @note("IP = PSPACE is closed under complement.") complement(ip, ip).
+
+@cite("Imm88", "Sze88")
+@note("Nondeterministic space is closed under complementation.")
+complement(nl, nl).
+
+@cite("Oka00")
+complement(szk, szk).
+
+% ---------------------------------------------------------- closure under reductions
+@status(definition) closed_under_reductions(p).
+@status(definition) closed_under_reductions(zpp).
+@status(definition) closed_under_reductions(rp).
+@status(definition) closed_under_reductions(bpp).
+@status(definition) closed_under_reductions(np).
+@status(definition) closed_under_reductions(conp).
+@status(definition) closed_under_reductions(ma).
+@status(definition) closed_under_reductions(am).
+@status(definition) closed_under_reductions(coam).
+@status(definition) closed_under_reductions(sigma2).
+@status(definition) closed_under_reductions(pi2).
+@status(definition) closed_under_reductions(ph).
+@status(definition) closed_under_reductions(pp).
+@status(definition) closed_under_reductions(pspace).
+@status(definition) closed_under_reductions(exp).
+@status(definition) closed_under_reductions(nexp).
+@status(definition) closed_under_reductions(ppoly).
+@status(definition) closed_under_reductions(bqp).
+@status(definition) closed_under_reductions(qma).
+@cite("SV03") closed_under_reductions(szk).
+
+% ----------------------------------------------------- deterministic and space
+@status(definition) @cite("AB09") subset(l, nl).
+@status(folklore) @cite("AB09") subset(nl, p).
+@cite("Bor77") subset(nc1, l).
+@cite("Bor77") @note("NL ⊆ NC².") subset(nl, nc).
+@status(definition) @cite("AB09") subset(nc1, nc).
+@status(definition) @cite("AB09") subset(nc, p).
+@status(definition) @cite("AB09") subset(ac0, acc0).
+@status(definition) @cite("AB09") subset(acc0, tc0).
+@status(folklore) @cite("AB09") subset(tc0, nc1).
+@status(definition) @cite("AB09") subset(p, np).
+@status(definition) @cite("AB09") subset(p, up).
+@status(definition) @cite("AB09") subset(up, np).
+@status(folklore) @cite("AB09") subset(np, pspace).
+@status(folklore) @cite("AB09") subset(pspace, exp).
+@status(definition) @cite("AB09") subset(p, e_class).
+@status(definition) @cite("AB09") subset(e_class, exp).
+@status(definition) @cite("AB09") subset(exp, nexp).
+@status(folklore) @cite("AB09") subset(nexp, expspace).
+@status(folklore) @cite("AB09") subset(expspace, r_class).
+@status(definition) @cite("Tur36") subset(r_class, re).
+
+% ------------------------------------------------------------------ randomness
+@status(definition) @cite("AB09") subset(p, zpp).
+@status(definition) @cite("AB09") subset(zpp, rp).
+@status(definition) @cite("AB09") subset(rp, np).
+@status(definition) @cite("AB09") subset(rp, bpp).
+@cite("Sip83", "Lau83") subset(bpp, sigma2).
+@cite("Adl78") subset(bpp, ppoly).
+@status(definition) @cite("AB09") subset(p, ppoly).
+
+% -------------------------------------------------------------------- hierarchy
+@status(definition) @cite("Sto76") subset(np, sigma2).
+@status(definition) @cite("Sto76") subset(sigma2, ph).
+@cite("Tod91") subset(ph, p_sharp_p).
+@status(definition) @cite("AB09") subset(pp, p_sharp_p).
+@status(folklore) @cite("AB09") subset(np, pp).
+@status(folklore) @cite("AB09") subset(bpp, pp).
+@status(folklore) @cite("AB09") subset(p_sharp_p, pspace).
+
+% ----------------------------------------------------------- interactive proofs
+@cite("BM88") subset(np, ma).
+@cite("BM88") subset(bpp, ma).
+@cite("BM88") subset(ma, am).
+@cite("BM88") subset(am, pi2).
+@cite("BM88") subset(ma, sigma2).
+@status(definition) @cite("GMR89") subset(am, ip).
+@status(folklore) @cite("LFKN92") subset(ip, pspace).
+@cite("Sha92", "LFKN92") subset(pspace, ip).
+@status(definition) @cite("BFL91") subset(ip, mip).
+@cite("BFL91") subset(mip, nexp).
+@cite("BFL91") subset(nexp, mip).
+@cite("JNVWY20") subset(mip_star, re).
+@cite("JNVWY20") subset(re, mip_star).
+@cite("AS98", "ALMSS98", "Din07") subset(np, pcp_class).
+@cite("AS98", "ALMSS98") @status(folklore) subset(pcp_class, np).
+
+% -------------------------------------------------------------- zero knowledge
+@cite("For87", "AH91") subset(szk, am).
+@status(folklore) @cite("Vad99") subset(bpp, szk).
+@cite("Vad99") subset(niszk, szk).
+@status(definition) @cite("GMR89") subset(szk, czk).
+@status(definition) @cite("GMR89") subset(czk, ip).
+
+@id(czk_is_ip) @cite("BGGHKMR88")
+@note("Everything provable is provable in (computational) zero knowledge, given one-way functions.")
+subset(ip, czk) :- holds(owf).
+
+% --------------------------------------------------------------------- quantum
+@cite("BV97") subset(bpp, bqp).
+@cite("ADH97") subset(bqp, pp).
+@status(definition) @cite("MW05") subset(ma, qma).
+@status(definition) @cite("MW05") subset(bqp, qma).
+@cite("MW05") subset(qma, pp).
+@cite("JJUW11") subset(qip, pspace).
+@cite("JJUW11") subset(pspace, qip).
+
+% ------------------------------------------------------------------------ TFNP
+@status(definition) @cite("FGHS21") subset(cls, ppad).
+@status(definition) @cite("FGHS21") subset(cls, pls).
+@cite("Pap94") subset(ppad, ppa).
+@cite("Pap94") subset(ppad, ppp).
+@status(definition) @cite("JPY88") subset(pls, tfnp).
+@status(definition) @cite("Pap94") subset(ppa, tfnp).
+@status(definition) @cite("Pap94") subset(ppp, tfnp).
+
+@id(tfnp_hard_up) @status(definition)
+tfnp_hard(B) :- tfnp_hard(A), subset(A, B).
+
+% ------------------------------------------------------------------ separations
+@cite("HS65") @note("Deterministic time hierarchy.") not_subset(exp, p).
+@cite("Coo73") @note("Nondeterministic time hierarchy.") not_subset(nexp, np).
+@cite("SHL65") @note("Space hierarchy.") not_subset(expspace, pspace).
+@cite("SHL65", "Sav70") @note("NL ⊆ SPACE(log² n) ⊊ PSPACE.") not_subset(pspace, nl).
+@cite("FSS84", "Ajt83", "Has86") @note("Parity is in ACC⁰ but not in AC⁰.") not_subset(acc0, ac0).
+@cite("Wil14") not_subset(nexp, acc0).
+@cite("Tur36", "God31") @note("The halting problem is recursively enumerable but undecidable.") not_subset(re, r_class).
+
+% --------------------------------------------------------------------- problems
+@cite("Coo71", "Lev73") member(sat, np).
+@cite("Coo71", "Lev73") complete(sat, np).
+@status(definition) member(graph_isomorphism, np).
+@cite("GMW91", "BM88") @note("Graph non-isomorphism has a constant-round public-coin proof.") member(graph_isomorphism, coam).
+@cite("GMW91") @note("Graph isomorphism has a perfect zero-knowledge proof.") member(graph_isomorphism, szk).
+@cite("AKS04") member(primes, p).
+@cite("SV03") member(statistical_difference, szk).
+@cite("SV03") complete(statistical_difference, szk).
+
+% ------------------------------------------------------------ conditional collapses
+@id(p_eq_np_collapse) @cite("Sto76")
+subset(ph, p) :- subset(np, p).
+
+@id(np_eq_conp_collapse) @cite("Sto76")
+subset(ph, np) :- subset(conp, np).
+
+@id(karp_lipton) @cite("KL80")
+subset(ph, sigma2) :- subset(np, ppoly).
+
+@id(bhz) @cite("BHZ87")
+subset(ph, sigma2) :- subset(conp, am).
+
+@id(zachos) @cite("Zac88")
+subset(ph, bpp) :- subset(np, bpp).
+
+@id(ko) @cite("Ko82")
+subset(np, rp) :- subset(np, bpp).
+
+@id(bfnw) @cite("BFNW93")
+subset(exp, ma) :- subset(exp, ppoly).
+
+@id(ikw) @cite("IKW02")
+subset(nexp, ma) :- subset(nexp, ppoly).
+
+@id(iw97) @cite("IW97")
+subset(bpp, p) :- holds(e_circuit_lb).
+
+% ---------------------------------------------------------------------- barriers
+@cite("BGS75") barrier(relativization_barrier, p_vs_np).
+@cite("AW09") barrier(algebrization_barrier, p_vs_np).
+@cite("AW09") barrier(relativization_barrier, np_vs_ppoly).
+
+@id(natural_proofs) @cite("RR97")
+barrier(natural_proofs_barrier, np_vs_ppoly) :- holds(subexp_owf).
+
+@cite("BT06") barrier(nonadaptive_reduction_barrier, owf_from_np_hardness).
+@cite("GW11") barrier(bb_falsifiable_barrier, snark_from_falsifiable).
+@cite("GK96") barrier(bb_simulation_barrier, zk_constant_round).
+@cite("BCG24") barrier(relativized_rom_barrier, relativized_recursion).
+
+@cite("Bar01") circumvented_by(bb_simulation_barrier, zk_constant_round, "Barak's non-black-box simulation from collision-resistant hashing").
+@cite("Hir18", "LP20") circumvented_by(nonadaptive_reduction_barrier, owf_from_np_hardness, "non-black-box (meta-complexity) reductions").
+@cite("WW24a", "WW24b") circumvented_by(bb_falsifiable_barrier, snark_from_falsifiable, "adaptively sound SNARGs from sub-exponentially secure iO and one-way functions").
+@cite("CCS22") circumvented_by(relativized_rom_barrier, relativized_recursion, "low-degree / arithmetized random oracle models").

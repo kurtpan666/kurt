@@ -1,0 +1,33 @@
+[package]
+name = "kurt-paper"
+description = "Reads cryptography papers: PDF text extraction, structural decomposition, claim extraction and knowledge-base critique."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[features]
+default = ["pdf-extract"]
+pdf-extract = ["dep:pdf-extract", "dep:lopdf"]
+
+[dependencies]
+kurt-kernel.workspace = true
+kurt-kb.workspace = true
+kurt-logic.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tempfile.workspace = true
+pdf-extract = { workspace = true, optional = true }
+lopdf = { workspace = true, optional = true }
+
+[dev-dependencies]
+kurt-games.workspace = true
+
+[lints]
+workspace = true

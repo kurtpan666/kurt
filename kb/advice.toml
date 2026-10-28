@@ -1,0 +1,234 @@
+# Templates for advice derived by kb/rules/advice.kl. The key is the functor
+# of the advise(...) term; {0}, {1}, ... are replaced by the display names of
+# its arguments. Severity: info < suggestion < caution < warning < critical.
+
+[rom_uninstantiable]
+title = "Random-oracle proofs do not transfer to real hash functions in general"
+severity = "caution"
+category = "idealization"
+text = "Part of the security argument lives in the random oracle model. Canetti, Goldreich and Halevi exhibit schemes that are secure in the ROM yet insecure under every instantiation. State clearly which properties of the hash are used (programmability, observability, collision resistance) and check whether a standard-model analogue, e.g. via correlation-intractable hashing, or at least a non-programmable ROM proof is within reach."
+refs = ["CGH04", "BR93"]
+
+[qrom_gap]
+title = "Quantum adversaries query the random oracle in superposition"
+severity = "warning"
+category = "quantum"
+text = "The paper cares about quantum adversaries but argues in the classical ROM. Classical techniques (recording queries, adaptive programming, rewinding) do not carry over automatically; redo the argument in the QROM with Zhandry's compressed oracle or measure-and-reprogram, or cite a QROM-ready lifting theorem."
+refs = ["BDFLSZ11", "Zha19", "DFMS19"]
+
+[quantum_rewinding]
+title = "Rewinding is delicate against quantum adversaries"
+severity = "warning"
+category = "quantum"
+text = "The proof rewinds an adversary or prover while post-quantum security is in scope. No-cloning prevents naive rewinding; use Watrous' oblivious rewinding for zero knowledge, Unruh's rewinding for proofs of knowledge, or the measure-and-reprogram technique for Fiat-Shamir in the QROM."
+refs = ["Wat09", "Unr12", "DFMS19", "LZ19"]
+
+[forking_loss]
+title = "Forking lemma: quadratic, query-dependent security loss"
+severity = "suggestion"
+category = "tightness"
+text = "The general forking lemma turns an adversary with advantage ε and q oracle queries into an extractor with success about ε²/q. Report the concrete loss, and consider whether a straight-line (online) extractor, a multi-forking variant tailored to the protocol, or an AGM argument gives a tighter bound."
+refs = ["BN06", "PS00", "Fis05"]
+
+[guessing_loss]
+title = "Guessing loses a factor of the number of choices"
+severity = "suggestion"
+category = "tightness"
+text = "The reduction guesses an index (a query, session or user) and aborts on a wrong guess, losing a factor q. For multi-user or multi-challenge settings this can dominate parameter selection."
+refs = ["BS23"]
+
+[tight_via_rsr]
+title = "A tight reduction may be possible via random self-reducibility of {0}"
+severity = "suggestion"
+category = "tightness"
+text = "{0} is randomly self-reducible, so one challenge instance can be re-randomised into many independent-looking ones. Embedding it into every potential target removes the guessing loss in many proofs (as in tight multi-user reductions for DDH-based schemes)."
+refs = ["BS23", "CS98"]
+
+[hybrid_loss]
+title = "Hybrid arguments cost a factor of the number of hybrids"
+severity = "info"
+category = "tightness"
+text = "With k hybrids the triangle inequality bounds the total advantage by the sum of neighbouring advantages, which a single reduction realises by guessing the step (a loss of k). Check that k is polynomial, and use the Games tab to keep the bookkeeping machine-checked."
+refs = ["GM84", "Gol01"]
+
+[complexity_leveraging_loss]
+title = "Complexity leveraging needs sub-exponential hardness"
+severity = "caution"
+category = "tightness"
+text = "Guessing an n-bit selective choice in advance loses 2^n, so the underlying assumption must hold against sub-exponential adversaries with sub-exponentially small advantage, and parameters grow accordingly."
+refs = ["CHK04"]
+
+[agm_idealized]
+title = "Algebraic group model: an idealised adversary"
+severity = "caution"
+category = "idealization"
+text = "AGM proofs reduce to concrete assumptions (often q-DLOG) but only against algebraic adversaries that explain every group element they output. This is stronger than the standard model, weaker than the generic group model, and excludes adversaries that sample group elements obliviously (e.g. by hashing to the curve)."
+refs = ["FKL18"]
+
+[ggm_idealized]
+title = "Generic group model: lower bounds, not reductions"
+severity = "caution"
+category = "idealization"
+text = "Generic group proofs bound only attacks that ignore the representation of group elements. They give strong evidence for specific groups, but GGM-secure schemes can be insecure for every concrete group in contrived cases."
+refs = ["Sho97b", "Mau05"]
+
+[shor]
+title = "{0} is broken by quantum computers"
+severity = "warning"
+category = "quantum"
+text = "Security relies on {0}, which Shor's algorithm breaks in quantum polynomial time. The result offers no post-quantum security; see the suggested lattice or hash-based alternatives."
+refs = ["Sho97"]
+
+[shor_construction]
+title = "{0} is not post-quantum secure"
+severity = "warning"
+category = "quantum"
+text = "The paper builds on {0}, whose security ultimately relies on an assumption broken by Shor's algorithm."
+refs = ["Sho97"]
+
+[pq_alternative]
+title = "Post-quantum alternative: {0} → {1}"
+severity = "suggestion"
+category = "direction"
+text = "Replacing {0} by {1} is a natural way to extend the result to the post-quantum setting. Expect different efficiency trade-offs and check which proof techniques must change (rewinding, random-oracle programming, algebraic structure)."
+refs = []
+
+[broken_assumption]
+title = "{0} has been broken"
+severity = "critical"
+category = "soundness"
+text = "The assumption {0} admits an efficient classical attack. Any security claim resting solely on it is void."
+refs = ["CD23"]
+
+[bb_conflict]
+title = "Claimed black-box construction of {1} from {0} contradicts a known separation"
+severity = "critical"
+category = "soundness"
+text = "The paper advertises a black-box construction of {1} from assumptions that all follow from {0}, but a fully black-box construction of {1} from {0} is ruled out. Either the construction is non-black-box (e.g. it uses the code of a primitive or relies on extra structure), an additional assumption is hidden, or the proof has a gap. Open the certificate to see the separation chain."
+refs = ["IR89", "Sim98", "GKMRV00"]
+
+[bb_separation_note]
+title = "{1} from {0} requires non-black-box techniques"
+severity = "warning"
+category = "soundness"
+text = "Every assumption of this claim follows from {0}, and there is no fully black-box construction of {1} from {0}. Make sure the construction exploits structure beyond black-box access (as with iO-based or algebraic constructions), or identify the stronger assumption it actually uses."
+refs = ["IR89", "Sim98", "GKMRV00"]
+
+[gw11_barrier]
+title = "Gentry-Wichs barrier for SNARGs"
+severity = "caution"
+category = "barrier"
+text = "Adaptive soundness of SNARGs for NP cannot be proven via a black-box reduction to a falsifiable assumption. Results that get around it use non-adaptive soundness, restricted languages (SNARGs for P, batch arguments), idealised models, knowledge assumptions, or the iO-based route of Waters and Wu with sub-exponential hardness."
+refs = ["GW11", "WW24a", "WW24b", "CJJ21"]
+
+[knowledge_nonfalsifiable]
+title = "Knowledge soundness in the standard model needs knowledge assumptions"
+severity = "caution"
+category = "barrier"
+text = "Non-interactive knowledge soundness for NP in the standard model is known only from non-falsifiable (extractability) assumptions, and SNARKs essentially imply extractable collision-resistant hashing. Expect either such an assumption or an idealised model in the proof."
+refs = ["BCCT12", "GW11", "Nao03"]
+
+[knowledge_assumption]
+title = "{0} is a non-falsifiable knowledge assumption"
+severity = "caution"
+category = "idealization"
+text = "No efficient challenger can verify a break of {0}. Consider whether the result can be recast in the AGM (reducing to a concrete assumption) or whether the knowledge property is genuinely needed."
+refs = ["Nao03", "GW11"]
+
+[q_type_loss]
+title = "{0} weakens as q grows"
+severity = "suggestion"
+category = "tightness"
+text = "{0} is a q-type assumption whose hardness decreases with the number of published powers; Cheon's attack recovers the secret noticeably faster for large q. Choose group sizes with the largest q of the deployment in mind."
+refs = ["Che06", "BB04"]
+
+[fs_multiround]
+title = "Fiat-Shamir for multi-round protocols"
+severity = "caution"
+category = "soundness"
+text = "Applying Fiat-Shamir to a multi-round protocol (or an IOP) is sound in the ROM only with an appropriate notion such as round-by-round or state-restoration soundness; otherwise the loss can be exponential in the number of rounds. State which notion the analysis establishes."
+refs = ["BCS16", "CCHLRRW19"]
+
+[fs_strong]
+title = "Use strong Fiat-Shamir"
+severity = "caution"
+category = "soundness"
+text = "Hash the full statement (and all public parameters and prior messages), not only the prover's commitment. Weak Fiat-Shamir is insecure against adaptive provers and has caused real vulnerabilities in deployed proof systems."
+refs = ["BPW12"]
+
+[recursion_heuristic]
+title = "Recursion through a hash is heuristic in the plain ROM"
+severity = "caution"
+category = "idealization"
+text = "IVC/PCD verifies hash-based Fiat-Shamir challenges inside a circuit, so the random oracle must be instantiated by a concrete hash in the recursive step. Relativized succinct arguments do not exist in the ROM; low-degree or arithmetized oracle models give principled alternatives."
+refs = ["CCS22", "BCG24", "KST22"]
+
+[proximity_regime]
+title = "Check the proximity-gap regime of {0}"
+severity = "suggestion"
+category = "soundness"
+text = "Soundness of {0} is provable up to the Johnson bound; aggressive parameter choices beyond it rely on conjectured proximity gaps or list-decoding behaviour. State which regime the parameters use and consult the latest results on these conjectures."
+refs = ["BCIKS20", "ACFY24a", "ACFY25"]
+
+[trusted_setup]
+title = "{0} needs a circuit-specific trusted setup"
+severity = "info"
+category = "direction"
+text = "{0} requires a per-circuit structured reference string. Universal and updatable setups (Sonic, Marlin, PLONK) or transparent systems (STARKs, Spartan, Brakedown) remove or amortise this requirement."
+refs = ["MBKM19", "GWC19", "BBHR18b"]
+
+[barrier]
+title = "Barrier: {0}"
+severity = "warning"
+category = "barrier"
+text = "Progress on {1} is constrained by the {0}. Any argument must step outside the class of techniques it rules out; check the certificate for the precise statement."
+refs = []
+
+[circumvention]
+title = "Known way around the {0}"
+severity = "info"
+category = "direction"
+text = "For {1}, the {0} has been circumvented by {2}."
+refs = []
+
+[reuse_formalization]
+title = "{0} has been formalised in {1}"
+severity = "info"
+category = "formalization"
+text = "There is an existing machine-checked development of {0} in {1}. Reusing its definitions saves effort and makes your formalisation comparable; Kurt can generate a skeleton for {1} from the Formalize tab."
+refs = []
+
+[uc_needs_setup]
+title = "UC commitments are impossible without setup"
+severity = "warning"
+category = "barrier"
+text = "Universally composable commitments (and most two-party functionalities) cannot be realised in the plain model; a CRS or another setup assumption is required."
+refs = ["CF01", "CKL03"]
+
+[zk_black_box_limits]
+title = "Limits of black-box zero knowledge"
+severity = "info"
+category = "barrier"
+text = "Black-box simulation cannot give constant-round public-coin zero knowledge (or three-round zero knowledge) beyond BPP. If round complexity matters, Barak's non-black-box simulation is the known way out."
+refs = ["GK96", "Bar01"]
+
+[meta_complexity_route]
+title = "A meta-complexity route to one-way functions"
+severity = "suggestion"
+category = "direction"
+text = "One-way functions exist exactly when time-bounded Kolmogorov complexity is mildly hard on average (Liu-Pass). Results on OWFs can often be rephrased, and sometimes strengthened, through this characterisation; non-black-box worst-to-average reductions (Hirahara) point to further routes."
+refs = ["LP20", "Hir18"]
+
+[circular_security_needed]
+title = "Unbounded FHE needs circular security"
+severity = "info"
+category = "idealization"
+text = "Bootstrapping to unbounded depth assumes circular (key-dependent message) security, which is not known to follow from LWE. Leveled FHE follows from LWE alone."
+refs = ["Gen09", "BV11"]
+
+[ddh_vs_pairing]
+title = "DDH fails in groups with a symmetric pairing"
+severity = "caution"
+category = "soundness"
+text = "The paper uses DDH and bilinear maps. In groups with a symmetric pairing DDH is easy; make sure DDH is assumed only in source groups of an asymmetric (type-3) pairing, i.e. SXDH-style."
+refs = ["BF01", "BS23"]

@@ -1,0 +1,90 @@
+% ============================================================================
+% Bridges between cryptography and complexity theory; quantum attacks;
+% Impagliazzo's worlds.
+% ============================================================================
+
+% ------------------------------------------------- cryptography needs hardness
+@id(owf_np_hard) @cite("Gol01") @status(folklore)
+@note("If NP ⊆ BPP one can invert any efficiently computable function (search-to-decision over the NP relation y = f(x)).")
+not_subset(np, bpp) :- holds(owf).
+
+@id(owf_needs_np_hard) @cite("Gol01") @status(folklore)
+fails(owf) :- subset(np, bpp).
+
+@id(avg_to_worst) @cite("Imp95") @status(folklore)
+@note("Average-case hardness over a samplable distribution implies worst-case hardness.")
+not_subset(np, bpp) :- holds(distnp_hard).
+
+@id(easy_np_easy_avg) @cite("Imp95") @status(folklore)
+fails(distnp_hard) :- subset(np, bpp).
+
+@id(ladner) @cite("Lad75")
+@note("If P ≠ NP there are NP problems that are neither in P nor NP-complete.")
+np_intermediate_exists :- not_subset(np, p).
+
+@id(cls_from_fs) @cite("CHKPRR19")
+tfnp_hard(cls) :- holds(fs_sound_sumcheck).
+
+@id(ppad_from_io) @cite("BPR15")
+@note("See the paper for the exact hardness (polynomial versus sub-exponential) required.")
+tfnp_hard(ppad) :- holds(io), holds(owf).
+
+% ------------------------------------------------------------- quantum attacks
+@cite("Sho97") broken_by_quantum(factoring).
+@cite("Sho97") broken_by_quantum(dl).
+
+@id(quantum_propagates) @status(folklore)
+@note("If B is easy for quantum algorithms and hardness of A implies hardness of B, then A is easy too.")
+broken_by_quantum(A) :- implies(A, B), broken_by_quantum(B), kind(A, assumption).
+
+@id(quantum_fails) @status(folklore)
+@note("Against quantum adversaries the broken assumptions fail; enable with the hypothesis quantum_adversary.")
+fails(A) :- quantum_adversary, broken_by_quantum(A).
+
+@cite("CD23") broken_classically(sidh).
+
+@id(classical_fails) @status(folklore)
+fails(A) :- broken_classically(A).
+
+@id(construction_quantum_vulnerable) @status(folklore)
+quantum_vulnerable(C) :- relies_on(C, A), broken_by_quantum(A).
+
+% ---------------------------------------------------------- Impagliazzo's worlds
+@id(world_algorithmica_excluded) @cite("Imp95")
+excluded(algorithmica) :- not_subset(np, bpp).
+
+@id(world_heuristica_excluded_avg) @cite("Imp95")
+excluded(heuristica) :- holds(distnp_hard).
+
+@id(world_heuristica_excluded_easy) @cite("Imp95")
+excluded(heuristica) :- subset(np, bpp).
+
+@id(world_pessiland_excluded_owf) @cite("Imp95")
+excluded(pessiland) :- holds(owf).
+
+@id(world_pessiland_excluded_easy) @cite("Imp95")
+excluded(pessiland) :- fails(distnp_hard).
+
+@id(world_minicrypt_excluded_ka) @cite("Imp95")
+excluded(minicrypt) :- holds(key_agreement).
+
+@id(world_minicrypt_excluded_owf) @cite("Imp95")
+excluded(minicrypt) :- fails(owf).
+
+@id(world_cryptomania_excluded) @cite("Imp95")
+excluded(cryptomania) :- fails(key_agreement).
+
+@id(world_obfustopia_excluded_io) @cite("JLS21")
+excluded(obfustopia) :- fails(io).
+
+@id(world_obfustopia_excluded_owf) @cite("SW14")
+excluded(obfustopia) :- fails(owf).
+
+@id(world_at_least_minicrypt) @cite("Imp95")
+at_least(minicrypt) :- holds(owf).
+
+@id(world_at_least_cryptomania) @cite("Imp95")
+at_least(cryptomania) :- holds(key_agreement).
+
+@id(world_at_least_obfustopia) @cite("SW14", "JLS21")
+at_least(obfustopia) :- holds(io), holds(owf).

@@ -1,0 +1,315 @@
+//! Knowledge-base critique of a paper: facts, claim checks, advice and
+//! research directions. Everything returned here is either a kernel-checked
+//! derivation or explicitly marked as unknown to the knowledge base.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kurt_kb::reason::{Proof, decide, prove};
+use kurt_kb::{AdviceTemplate, Kind, KnowledgeBase, Severity};
+use kurt_kernel::Term;
+use kurt_logic::Model;
+use serde::Serialize;
+
+use crate::claims::{Claim, claim_sources};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    /// The knowledge base derives the implication.
+    Known,
+    /// A black-box separation rules it out (non-black-box techniques needed).
+    Separated,
+    /// The knowledge base can neither derive nor refute it.
+    Open,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ClaimCheck {
+    pub source: String,
+    pub target: String,
+    pub status: CheckStatus,
+    pub severity: Severity,
+    pub note: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proof: Option<Proof>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ClaimReport {
+    pub claim: Claim,
+    pub sources: Vec<String>,
+    pub checks: Vec<ClaimCheck>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CitedRef {
+    pub key: String,
+    pub citation: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AdviceItem {
+    pub key: String,
+    pub title: String,
+    pub severity: Severity,
+    pub category: String,
+    pub text: String,
+    pub term: String,
+    pub refs: Vec<CitedRef>,
+    pub proof: Proof,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Direction {
+    pub kind: String,
+    pub title: String,
+    pub text: String,
+    pub concepts: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proof: Option<Proof>,
+}
+
+/// A symbol for a claim id such as `theorem-3.1` → `theorem_3_1`.
+pub fn claim_symbol(element: &str) -> String {
+    let mut s: String =
+        element.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    if !s.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+        s.insert_str(0, "claim_");
+    }
+    s
+}
+
+fn atom(p: &str, args: &[&str]) -> Term {
+    Term::app(p, args.iter().map(|a| Term::sym(a)).collect())
+}
+
+fn atom_str(p: &str, args: &[&str]) -> String {
+    format!("{p}({})", args.join(", "))
+}
+
+pub fn check_claim(kb: &KnowledgeBase, claim: &Claim) -> ClaimReport {
+    let sources = claim_sources(kb, &claim.assumptions, &claim.models);
+    let mut checks = Vec::new();
+    for z in &sources {
+        for p in &claim.achieves {
+            if z == p {
+                continue;
+            }
+            let base = kb.base();
+            let sep = decide(kb, base, &atom("bb_separated", &[z, p]));
+            let imp = decide(kb, base, &atom("implies", &[z, p]));
+            let (status, severity, note, proof) = if sep.holds {
+                let bb = claim.black_box == Some(true);
+                (
+                    CheckStatus::Separated,
+                    if bb { Severity::Critical } else { Severity::Warning },
+                    if bb {
+                        format!(
+                            "The claim advertises a black-box construction of {} from {}, but no such construction exists.",
+                            kb.display(&Term::sym(p)),
+                            kb.display(&Term::sym(z))
+                        )
+                    } else {
+                        format!(
+                            "There is no black-box construction of {} from {}; the proof must be non-black-box or use more than it states.",
+                            kb.display(&Term::sym(p)),
+                            kb.display(&Term::sym(z))
+                        )
+                    },
+                    sep.proof,
+                )
+            } else if imp.holds {
+                (
+                    CheckStatus::Known,
+                    Severity::Info,
+                    format!(
+                        "Consistent with known results: {} already yields {}.",
+                        kb.display(&Term::sym(z)),
+                        kb.display(&Term::sym(p))
+                    ),
+                    imp.proof,
+                )
+            } else {
+                (
+                    CheckStatus::Open,
+                    Severity::Suggestion,
+                    format!(
+                        "The knowledge base neither derives nor refutes {} from {}: a new implication, or one Kurt does not know yet.",
+                        kb.display(&Term::sym(p)),
+                        kb.display(&Term::sym(z))
+                    ),
+                    None,
+                )
+            };
+            checks.push(ClaimCheck { source: z.clone(), target: p.clone(), status, severity, note, proof });
+        }
+    }
+    ClaimReport { claim: claim.clone(), sources, checks }
+}
+
+/// Renders every `advise(T)` fact of `model` with its template.
+pub fn advice(kb: &KnowledgeBase, model: &Model) -> Vec<AdviceItem> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (id, e) in model.entries().iter().enumerate() {
+        let Some(("advise", 1)) = e.atom.functor() else { continue };
+        let t = &e.atom.args()[0];
+        if !seen.insert(t.clone()) {
+            continue;
+        }
+        let Some((key, _)) = t.functor() else { continue };
+        let Some(tpl) = kb.advice_templates().get(key) else { continue };
+        let args: Vec<String> = t.args().iter().map(|a| kb.display(a)).collect();
+        let refs = tpl
+            .refs
+            .iter()
+            .filter_map(|r| kb.reference(r).map(|x| CitedRef { key: r.clone(), citation: x.citation() }))
+            .collect();
+        out.push(AdviceItem {
+            key: key.to_string(),
+            title: AdviceTemplate::fill(&tpl.title, &args),
+            severity: tpl.severity,
+            category: tpl.category.clone(),
+            text: AdviceTemplate::fill(&tpl.text, &args),
+            term: t.pretty(),
+            refs,
+            proof: prove(kb, model, id),
+        });
+    }
+    out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.title.cmp(&b.title)));
+    out
+}
+
+/// Research directions suggested by the claims and the concepts mentioned.
+pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[String]) -> Vec<Direction> {
+    let base = kb.base();
+    let mut out = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let name = |id: &str| kb.display(&Term::sym(id));
+
+    for r in claims {
+        for a in &r.claim.assumptions {
+            if kb.concept(a).is_none_or(|c| c.kind != Kind::Assumption) {
+                continue;
+            }
+            for t in base.facts_of("implies", 2) {
+                let (Term::Sym(x), Term::Sym(b)) = (&t.args()[0], &t.args()[1]) else { continue };
+                if x.as_ref() != a.as_str() || kb.concept(b).is_none_or(|c| c.kind != Kind::Assumption) {
+                    continue;
+                }
+                for p in &r.claim.achieves {
+                    let key = format!("weaker:{b}:{p}");
+                    if !seen.insert(key) {
+                        continue;
+                    }
+                    let known = base.holds(&atom("implies", &[b, p]));
+                    let sep = base.holds(&atom("bb_separated", &[b, p]));
+                    let verdict = if known {
+                        "already known"
+                    } else if sep {
+                        "ruled out for black-box constructions"
+                    } else {
+                        "not known to Kurt: a candidate research question"
+                    };
+                    out.push(Direction {
+                        kind: "weaker_assumption".into(),
+                        title: format!("{} from the weaker {}?", name(p), name(b)),
+                        text: format!(
+                            "{} implies {}, so basing {} on {} would strengthen the result ({verdict}).",
+                            name(a),
+                            name(b),
+                            name(p),
+                            name(b)
+                        ),
+                        concepts: vec![b.to_string(), p.clone()],
+                        proof: None,
+                    });
+                }
+            }
+        }
+        for n in &r.claim.notions {
+            for t in base.facts_of("notion_implies", 2) {
+                let (Term::Sym(m), Term::Sym(x)) = (&t.args()[0], &t.args()[1]) else { continue };
+                if x.as_ref() != n.as_str() || r.claim.notions.iter().any(|k| k == m.as_ref()) {
+                    continue;
+                }
+                let key = format!("notion:{m}");
+                if !seen.insert(key) {
+                    continue;
+                }
+                out.push(Direction {
+                    kind: "stronger_notion".into(),
+                    title: format!("Strengthen {} to {}?", name(n), name(m)),
+                    text: format!(
+                        "{} implies {}; achieving the stronger notion would subsume the result.",
+                        name(m),
+                        name(n)
+                    ),
+                    concepts: vec![m.to_string(), n.clone()],
+                    proof: None,
+                });
+            }
+        }
+        for p in &r.claim.achieves {
+            let owf_sep = base.holds(&atom("bb_separated", &["owf", p]));
+            let owf_known = base.holds(&atom("implies", &["owf", p]));
+            let key = format!("minimal:{p}");
+            if owf_sep || owf_known || !seen.insert(key) {
+                continue;
+            }
+            out.push(Direction {
+                kind: "minimal_assumption".into(),
+                title: format!("Is {} in Minicrypt?", name(p)),
+                text: format!(
+                    "Kurt knows neither a construction of {} from one-way functions nor a black-box separation. Settling this places the primitive in Impagliazzo's map.",
+                    name(p)
+                ),
+                concepts: vec!["owf".into(), p.clone()],
+                proof: None,
+            });
+        }
+        for p in &r.claim.achieves {
+            for t in base.facts_of("achieves", 2) {
+                let (Term::Sym(c), Term::Sym(x)) = (&t.args()[0], &t.args()[1]) else { continue };
+                if x.as_ref() != p.as_str() || mentioned.iter().any(|m| m == c.as_ref()) {
+                    continue;
+                }
+                let key = format!("related:{c}");
+                if !seen.insert(key) {
+                    continue;
+                }
+                out.push(Direction {
+                    kind: "related_construction".into(),
+                    title: format!("Compare with {}", name(c)),
+                    text: format!("{} is another known instance of {}.", name(c), name(p)),
+                    concepts: vec![c.to_string(), p.clone()],
+                    proof: base.lookup(t).map(|id| prove(kb, base, id)),
+                });
+            }
+        }
+    }
+
+    let mentioned_set: BTreeSet<&String> = mentioned.iter().collect();
+    let mut questions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for t in base.facts_of("concerns", 2) {
+        let (Term::Sym(q), Term::Sym(c)) = (&t.args()[0], &t.args()[1]) else { continue };
+        if mentioned_set.contains(&c.to_string()) {
+            questions.entry(q.to_string()).or_default().push(c.to_string());
+        }
+    }
+    for (q, cs) in questions {
+        let Some(concept) = kb.concept(&q) else { continue };
+        out.push(Direction {
+            kind: "open_question".into(),
+            title: concept.name.clone(),
+            text: concept.summary.clone(),
+            concepts: std::iter::once(q.clone()).chain(cs).collect(),
+            proof: None,
+        });
+    }
+    out
+}
+
+pub(crate) fn hypothesis_strings(facts: &[(String, Vec<String>)]) -> Vec<String> {
+    facts.iter().map(|(p, args)| atom_str(p, &args.iter().map(String::as_str).collect::<Vec<_>>())).collect()
+}

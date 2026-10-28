@@ -1,0 +1,21 @@
+# ElGamal encryption is IND-CPA secure under the DDH assumption.
+# Check with:  kurt games examples/games/elgamal.hop
+
+proof elgamal_ind_cpa {
+  title "ElGamal is IND-CPA secure under DDH"
+  adversary A
+  assume DDH
+
+  game G0 "IND-CPA: pk = g^x, challenge (g^y, g^(xy) · m_b) for a uniform bit b"
+  game G1 "replace g^(xy) by g^z for a uniform z"
+  game G2 "g^z · m_b is a uniform group element, independent of b"
+
+  hop G0 -> G1 : reduction DDH by B "B embeds its DDH tuple (g^x, g^y, T) and outputs 1 iff A guesses b"
+  hop G1 -> G2 : identical "multiplication by a uniform g^z is a bijection"
+
+  final G2 = 1/2
+  advantage = |Pr[G0] - 1/2|
+  claim Adv[DDH](B)
+
+  concrete Adv[DDH] = 2^-128
+}

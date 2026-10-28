@@ -1,0 +1,257 @@
+# Computational hardness assumptions.
+#
+# An edge implies(A, B) between assumptions reads "if A is hard then B is
+# hard"; equivalently, an algorithm breaking B breaks A. So DDH implies CDH
+# implies DL.
+
+[[concept]]
+id = "factoring"
+name = "Factoring"
+kind = "assumption"
+aliases = ["factoring assumption", "hardness of factoring", "integer factorization", "factoring RSA moduli", "factoring Blum integers"]
+summary = "No PPT algorithm factors N = pq for random equal-length primes p, q with non-negligible probability. Broken by Shor's algorithm on a quantum computer."
+refs = ["Rab79", "Sho97"]
+tags = ["number-theory", "pre-quantum"]
+
+[[concept]]
+id = "rsa"
+name = "RSA assumption"
+kind = "assumption"
+aliases = ["RSA assumption", "RSA problem", "RSA function", "RSA trapdoor permutation"]
+summary = "Given N, e and y = x^e mod N for random x, computing x is hard. Implies factoring is hard (but the converse is open)."
+refs = ["RSA78"]
+tags = ["number-theory", "pre-quantum"]
+
+[[concept]]
+id = "qr"
+name = "Quadratic residuosity"
+kind = "assumption"
+aliases = ["quadratic residuosity", "quadratic residuosity assumption"]
+acronyms = ["QR", "QRA"]
+summary = "Distinguishing quadratic residues from non-residues with Jacobi symbol 1 modulo N = pq is hard. Basis of Goldwasser-Micali encryption."
+refs = ["GM84"]
+tags = ["number-theory", "pre-quantum"]
+
+[[concept]]
+id = "dcr"
+name = "Decisional composite residuosity"
+kind = "assumption"
+aliases = ["decisional composite residuosity", "composite residuosity assumption", "Paillier assumption"]
+acronyms = ["DCR", "DCRA"]
+summary = "Distinguishing N-th residues modulo N^2 from random elements is hard. Basis of Paillier encryption."
+refs = ["Pai99"]
+tags = ["number-theory", "pre-quantum"]
+
+[[concept]]
+id = "dl"
+name = "Discrete logarithm"
+kind = "assumption"
+aliases = ["discrete logarithm", "discrete logarithm assumption", "discrete log assumption", "discrete-log assumption", "discrete logarithm problem"]
+acronyms = ["DL", "DLOG", "DLP"]
+summary = "Given g and g^x in a cyclic group of prime order p, computing x is hard. Generic algorithms need Ω(√p) group operations (Shoup); broken by Shor's algorithm."
+refs = ["DH76", "Sho97b", "Sho97"]
+tags = ["group", "pre-quantum"]
+
+[[concept]]
+id = "cdh"
+name = "Computational Diffie-Hellman"
+kind = "assumption"
+aliases = ["computational Diffie-Hellman", "computational Diffie–Hellman", "CDH assumption"]
+acronyms = ["CDH"]
+summary = "Given g, g^a, g^b, computing g^(ab) is hard."
+refs = ["DH76"]
+tags = ["group", "pre-quantum"]
+
+[[concept]]
+id = "ddh"
+name = "Decisional Diffie-Hellman"
+kind = "assumption"
+aliases = ["decisional Diffie-Hellman", "decisional Diffie–Hellman", "DDH assumption"]
+acronyms = ["DDH"]
+summary = "(g, g^a, g^b, g^(ab)) is computationally indistinguishable from (g, g^a, g^b, g^c). Randomly self-reducible, which enables tight multi-instance reductions. False in groups with a symmetric pairing."
+refs = ["DH76", "CS98", "BS23"]
+tags = ["group", "pre-quantum"]
+
+[[concept]]
+id = "dlin"
+name = "Decision linear"
+kind = "assumption"
+aliases = ["decision linear", "decisional linear", "decision linear assumption", "DLIN assumption"]
+acronyms = ["DLIN"]
+summary = "A decisional assumption in groups with pairings that remains plausible when DDH is easy; used by Groth-Sahai proofs and in the Jain-Lin-Sahai iO construction (as SXDH/DLIN-style assumptions)."
+refs = ["GS08", "JLS21"]
+tags = ["pairing", "pre-quantum"]
+
+[[concept]]
+id = "sxdh"
+name = "Symmetric external Diffie-Hellman"
+kind = "assumption"
+aliases = ["symmetric external Diffie-Hellman", "SXDH assumption"]
+acronyms = ["SXDH"]
+summary = "DDH holds in both source groups of an asymmetric (type-3) pairing."
+refs = ["GS08", "JLS21"]
+tags = ["pairing", "pre-quantum"]
+
+[[concept]]
+id = "q_sdh"
+name = "q-Strong Diffie-Hellman"
+kind = "assumption"
+aliases = ["q-strong Diffie-Hellman", "q-SDH assumption", "strong Diffie-Hellman assumption", "q-SBDH"]
+acronyms = ["q-SDH", "SDH"]
+summary = "Given g, g^τ, ..., g^(τ^q), outputting (c, g^(1/(τ+c))) is hard. A q-type assumption underlying evaluation binding of KZG commitments and Boneh-Boyen signatures."
+refs = ["BB04", "KZG10"]
+tags = ["pairing", "q-type", "pre-quantum"]
+
+[[concept]]
+id = "q_dlog"
+name = "q-DLOG"
+kind = "assumption"
+aliases = ["q-DLOG assumption", "q-discrete logarithm", "power discrete logarithm"]
+acronyms = ["q-DLOG"]
+summary = "Given g, g^τ, ..., g^(τ^q), computing τ is hard. The assumption to which Groth16 and PLONK knowledge soundness reduce in the algebraic group model."
+refs = ["FKL18", "GWC19"]
+tags = ["pairing", "q-type", "pre-quantum"]
+
+[[concept]]
+id = "kea"
+name = "Knowledge-of-exponent assumption"
+kind = "assumption"
+aliases = ["knowledge of exponent assumption", "knowledge-of-exponent assumption", "knowledge of exponent", "power knowledge of exponent", "PKE assumption"]
+acronyms = ["KEA"]
+summary = "Any algorithm that maps (g, g^α) to (h, h^α) 'knows' log_g h, formalised by an extractor. Non-falsifiable; used by early pairing-based SNARKs (GGPR, Pinocchio)."
+refs = ["GGPR13", "PHGR13", "Nao03"]
+tags = ["knowledge", "non-falsifiable"]
+
+[[concept]]
+id = "lwe"
+name = "Learning with errors"
+kind = "assumption"
+aliases = ["learning with errors", "learning-with-errors", "LWE assumption", "learning with errors problem"]
+acronyms = ["LWE"]
+summary = "Distinguishing (A, As + e) from (A, u) for random A over Z_q and short error e is hard. As hard as worst-case approximate lattice problems (quantumly, Regev; classically for some parameters, Peikert and BLPRS). Believed post-quantum secure."
+refs = ["Reg05", "Pei09", "BLPRS13"]
+tags = ["lattice", "post-quantum"]
+
+[[concept]]
+id = "rlwe"
+name = "Ring / module LWE"
+kind = "assumption"
+aliases = ["ring learning with errors", "ring-LWE", "module-LWE", "module learning with errors", "Ring-LWE", "Module-LWE"]
+acronyms = ["RLWE", "MLWE"]
+summary = "LWE over polynomial rings (or modules over them), giving compact keys. Reductions from worst-case problems on ideal or module lattices. Underlies ML-KEM (Kyber) and ML-DSA (Dilithium)."
+refs = ["LPR10"]
+tags = ["lattice", "post-quantum"]
+
+[[concept]]
+id = "sis"
+name = "Short integer solution"
+kind = "assumption"
+aliases = ["short integer solution", "SIS assumption", "Module-SIS", "module SIS", "Ring-SIS", "ring SIS"]
+acronyms = ["SIS", "MSIS", "RSIS"]
+summary = "Given random A over Z_q, finding a short nonzero z with Az = 0 is hard. Ajtai's worst-case to average-case reduction; yields collision-resistant hashing and lattice signatures."
+refs = ["Ajt96", "GPV08"]
+tags = ["lattice", "post-quantum"]
+
+[[concept]]
+id = "worst_case_lattice"
+name = "Worst-case lattice problems"
+kind = "assumption"
+aliases = ["shortest vector problem", "GapSVP", "SIVP", "worst-case lattice problems", "approximate SVP"]
+acronyms = ["SVP", "SIVP", "GapSVP"]
+summary = "Approximating short vectors in arbitrary lattices to within polynomial factors is hard (even for quantum algorithms). LWE and SIS are at least as hard on average."
+refs = ["Ajt96", "Reg05", "Pei09"]
+tags = ["lattice", "post-quantum"]
+
+[[concept]]
+id = "ntru"
+name = "NTRU"
+kind = "assumption"
+aliases = ["NTRU assumption", "NTRU problem", "NTRU lattices"]
+acronyms = ["NTRU"]
+summary = "Distinguishing ratios f/g of short ring elements from uniform. Underlies NTRU encryption and Falcon signatures."
+refs = ["BS23"]
+tags = ["lattice", "post-quantum"]
+
+[[concept]]
+id = "lpn"
+name = "Learning parity with noise"
+kind = "assumption"
+aliases = ["learning parity with noise", "learning parities with noise", "LPN assumption"]
+acronyms = ["LPN"]
+summary = "Like LWE over F_2 with Bernoulli noise. Over large fields (LPN over F_p) it is one of the Jain-Lin-Sahai iO assumptions."
+refs = ["JLS21", "BS23"]
+tags = ["code", "post-quantum"]
+
+[[concept]]
+id = "prg_nc0"
+name = "PRG in NC0 with polynomial stretch"
+kind = "assumption"
+aliases = ["PRG in NC0", "PRGs in NC0", "local PRG", "local PRGs", "Goldreich's PRG"]
+summary = "Existence of pseudorandom generators where each output bit depends on O(1) input bits, with polynomial stretch. One of the Jain-Lin-Sahai iO assumptions."
+refs = ["JLS21"]
+tags = ["local"]
+
+[[concept]]
+id = "circular_security"
+name = "Circular security"
+kind = "assumption"
+aliases = ["circular security", "circular-security", "key-dependent message security", "KDM security"]
+acronyms = ["KDM"]
+summary = "Security of encrypting the scheme's own secret key. Assumed (not proven from LWE) for bootstrapping unbounded-depth FHE."
+refs = ["Gen09", "BV11"]
+tags = ["lattice"]
+
+[[concept]]
+id = "sidh"
+name = "SIDH / SIKE"
+kind = "assumption"
+aliases = ["supersingular isogeny Diffie-Hellman", "SIDH", "SIKE"]
+summary = "Isogeny-based key exchange with auxiliary torsion point images. Broken classically in polynomial time by Castryck and Decru (2022); CSIDH-style group actions are unaffected by that attack."
+refs = ["CD23"]
+tags = ["isogeny", "broken"]
+
+[[concept]]
+id = "distnp_hard"
+name = "Average-case hardness of NP"
+kind = "assumption"
+aliases = ["average-case hardness of NP", "hard on average", "average-case hard", "DistNP hard", "DistNP is hard"]
+summary = "Some NP problem is hard on average over an efficiently samplable distribution (DistNP ⊄ AvgBPP). Separates Pessiland and above from Heuristica and Algorithmica."
+refs = ["Imp95", "BT06"]
+tags = ["complexity", "average-case"]
+
+[[concept]]
+id = "kt_hard"
+name = "Mild average-case hardness of time-bounded Kolmogorov complexity"
+kind = "assumption"
+aliases = ["time-bounded Kolmogorov complexity", "Kolmogorov complexity", "meta-complexity", "MINKT"]
+summary = "For a polynomial t(n) ≥ (1+ε)n, no PPT algorithm computes K^t correctly on more than a 1-1/p(n) fraction of n-bit strings. Liu and Pass show this is equivalent to the existence of one-way functions."
+refs = ["LP20", "Hir18"]
+tags = ["complexity", "meta-complexity"]
+
+[[concept]]
+id = "np_not_in_iobpp"
+name = "NP ⊄ ioBPP"
+kind = "assumption"
+aliases = ["NP is not in ioBPP", "NP not in io-BPP"]
+summary = "No BPP algorithm decides an NP-complete language correctly even on infinitely many input lengths. Together with iO it yields one-way functions (Komargodski et al.)."
+refs = ["KMNPRY14"]
+tags = ["complexity"]
+
+[[concept]]
+id = "e_circuit_lb"
+name = "E requires exponential-size circuits"
+kind = "assumption"
+aliases = ["E requires exponential-size circuits", "exponential circuit lower bound for E", "E requires circuits of size 2^"]
+summary = "Some language in E = DTIME(2^O(n)) needs circuits of size 2^(εn). Implies P = BPP by Impagliazzo-Wigderson."
+refs = ["IW97"]
+tags = ["complexity", "derandomization"]
+
+[[concept]]
+id = "eth"
+name = "Exponential time hypothesis"
+kind = "assumption"
+aliases = ["exponential time hypothesis", "strong exponential time hypothesis"]
+acronyms = ["ETH", "SETH"]
+summary = "3-SAT has no 2^(o(n))-time algorithm (ETH); for every ε > 0 some k-SAT needs time 2^((1-ε)n) (SETH). The base of fine-grained complexity and fine-grained cryptography."
+refs = ["AB09"]
+tags = ["complexity", "fine-grained"]

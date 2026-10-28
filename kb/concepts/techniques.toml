@@ -1,0 +1,242 @@
+# Proof techniques. `loss` describes the typical concrete-security cost.
+
+[[concept]]
+id = "hybrid_argument"
+name = "Hybrid argument"
+kind = "technique"
+aliases = ["hybrid argument", "hybrid arguments", "sequence of hybrids", "hybrid experiment", "hybrid experiments", "hybrid distribution", "hybrid distributions"]
+summary = "Interpolate between two distributions through a chain H_0, ..., H_k of neighbouring hybrids; by the triangle inequality the total distinguishing advantage is at most the sum of neighbouring advantages, i.e. a loss of a factor k when one reduction guesses the step."
+refs = ["GM84", "Gol01"]
+tags = ["games"]
+loss = "factor k for k hybrids when a single reduction embeds its challenge at a random position"
+
+[[concept]]
+id = "game_hopping"
+name = "Game hopping"
+kind = "technique"
+aliases = ["game hopping", "game-hopping", "sequence of games", "game-based proof", "game-playing proof", "code-based game-playing"]
+summary = "Restructure a security proof as a sequence of games whose transitions are each justified by a reduction, a bad-event (identical-until-bad) argument, or a bridging step; the methodology mechanised by EasyCrypt, CryptoVerif and SSProve."
+refs = ["Sho04", "BR06", "Hal05"]
+tags = ["games"]
+
+[[concept]]
+id = "identical_until_bad"
+name = "Identical-until-bad"
+kind = "technique"
+aliases = ["identical until bad", "identical-until-bad", "fundamental lemma of game playing", "bad event", "bad flag"]
+summary = "If two games are identical until a flag 'bad' is set, then |Pr[G_0 ⇒ 1] - Pr[G_1 ⇒ 1]| ≤ Pr[G_1 sets bad] (the fundamental lemma of game playing)."
+refs = ["BR06"]
+tags = ["games"]
+
+[[concept]]
+id = "reduction"
+name = "Security reduction"
+kind = "technique"
+aliases = ["security reduction", "reduction to", "we construct an adversary", "we build an adversary", "black-box reduction", "black box reduction"]
+summary = "Turn any adversary against the scheme into an algorithm against an assumption with related success probability and running time."
+refs = ["Gol01", "BS23"]
+tags = ["games"]
+
+[[concept]]
+id = "rewinding"
+name = "Rewinding"
+kind = "technique"
+aliases = ["rewinding", "rewind", "rewinds the adversary", "rewinding the prover"]
+summary = "Run an adversary or prover again from an intermediate state with fresh randomness, e.g. to extract witnesses from special-sound protocols or to simulate zero knowledge. Problematic for concurrent composition and against quantum adversaries (no-cloning); quantum rewinding needs special techniques (Watrous, Unruh)."
+refs = ["GMW91", "Wat09", "Unr12"]
+tags = ["extraction", "quantum-sensitive"]
+loss = "polynomial, often quadratic, in success probability"
+
+[[concept]]
+id = "forking_lemma"
+name = "Forking lemma"
+kind = "technique"
+aliases = ["forking lemma", "general forking lemma", "forking argument", "fork the adversary"]
+summary = "Rewind an adversary that makes q random-oracle queries to a random query point and reprogram the answer, obtaining two related forgeries; succeeds with probability ≈ ε²/q."
+refs = ["PS00", "BN06"]
+tags = ["extraction", "rom", "quantum-sensitive"]
+loss = "ε to ε²/q, i.e. quadratic and query-dependent"
+
+[[concept]]
+id = "ro_programming"
+name = "Random-oracle programming"
+kind = "technique"
+aliases = ["program the random oracle", "programs the random oracle", "programming the random oracle", "reprogram the random oracle", "observe the random oracle queries", "random oracle programming"]
+summary = "The reduction answers random-oracle queries itself, embedding challenges or extracting from observed queries. Not available for real hash functions; in the QROM requires techniques such as the compressed oracle or measure-and-reprogram."
+refs = ["BR93", "Zha19", "DFMS19"]
+tags = ["rom", "quantum-sensitive"]
+
+[[concept]]
+id = "simulation"
+name = "Simulation"
+kind = "technique"
+aliases = ["simulator", "simulation-based", "ideal-world simulator", "simulation paradigm", "simulate the view"]
+summary = "Show that whatever an adversary sees can be produced by a simulator with less information (no witness, only the ideal functionality), the basis of zero knowledge and of simulation-based security definitions."
+refs = ["GMR89", "Can01"]
+tags = ["zk"]
+
+[[concept]]
+id = "extraction"
+name = "Knowledge extraction"
+kind = "technique"
+aliases = ["knowledge extractor", "extractor", "straight-line extraction", "straight-line extractor", "online extraction", "online extractor"]
+summary = "Construct an extractor that outputs a witness from a successful prover, by rewinding, by observing random-oracle queries (straight-line, Fischlin), by trapdoors in the CRS, or by a knowledge assumption."
+refs = ["GMR89", "Fis05", "BCCT12"]
+tags = ["extraction"]
+
+[[concept]]
+id = "guessing"
+name = "Guessing argument"
+kind = "technique"
+aliases = ["guessing argument", "guesses the index", "guess the index", "guesses in advance", "guess the target"]
+summary = "The reduction guesses which query or session the adversary will attack and aborts otherwise, losing a factor equal to the number of choices."
+refs = ["BS23"]
+tags = ["games"]
+loss = "factor q (number of queries or sessions)"
+
+[[concept]]
+id = "union_bound"
+name = "Union bound"
+kind = "technique"
+aliases = ["union bound", "Boole's inequality"]
+summary = "Pr[∪ E_i] ≤ Σ Pr[E_i]."
+refs = ["BS23"]
+tags = ["probability"]
+
+[[concept]]
+id = "birthday_bound"
+name = "Birthday bound"
+kind = "technique"
+aliases = ["birthday bound", "birthday paradox", "birthday attack", "birthday problem"]
+summary = "Among q uniform samples from a set of size N a collision occurs with probability at most q(q-1)/(2N), and with probability Ω(q²/N) for q ≤ √N."
+refs = ["BS23", "BR06"]
+tags = ["probability"]
+loss = "q²/2^n terms in symmetric-key bounds"
+
+[[concept]]
+id = "schwartz_zippel"
+name = "Schwartz-Zippel lemma"
+kind = "technique"
+aliases = ["Schwartz-Zippel", "Schwartz–Zippel", "Schwartz-Zippel lemma", "DeMillo-Lipton-Schwartz-Zippel", "polynomial identity testing"]
+summary = "A nonzero polynomial of total degree d vanishes at a uniformly random point of S^n with probability at most d/|S|; the probabilistic engine of every algebraic IOP."
+refs = ["Sch80", "Zip79"]
+tags = ["probability", "algebraic"]
+
+[[concept]]
+id = "leftover_hash_lemma"
+name = "Leftover hash lemma"
+kind = "technique"
+aliases = ["leftover hash lemma", "leftover hash", "randomness extractor", "randomness extraction"]
+acronyms = ["LHL"]
+summary = "Universal hashing extracts nearly uniform bits from any source with enough min-entropy; used for LWE-based encryption and for privacy amplification."
+refs = ["HILL99", "Reg05"]
+tags = ["probability"]
+
+[[concept]]
+id = "goldreich_levin"
+name = "Goldreich-Levin theorem"
+kind = "technique"
+aliases = ["Goldreich-Levin", "Goldreich–Levin", "Goldreich-Levin theorem", "list decoding the Hadamard code"]
+summary = "Every one-way function has a hard-core predicate ⟨x, r⟩ for its padded variant; the proof is a local list-decoding algorithm for the Hadamard code."
+refs = ["GL89"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "complexity_leveraging"
+name = "Complexity leveraging"
+kind = "technique"
+aliases = ["complexity leveraging", "complexity-leveraging", "guess the challenge in advance"]
+summary = "Guess an n-bit selective choice in advance, losing a 2^n factor that is absorbed by assuming sub-exponential hardness."
+refs = ["CHK04", "WW24a"]
+tags = ["games"]
+loss = "factor 2^n, requires sub-exponential hardness"
+
+[[concept]]
+id = "lossy_mode"
+name = "Lossy / dual-mode argument"
+kind = "technique"
+aliases = ["lossy mode", "lossy keys", "lossy key", "dual-mode", "dual mode", "injective mode"]
+summary = "Switch public parameters to an indistinguishable mode in which the challenge carries no information (or extraction becomes possible), then argue statistically."
+refs = ["PW08", "PS19"]
+tags = ["games"]
+
+[[concept]]
+id = "random_self_reducibility"
+name = "Random self-reducibility"
+kind = "technique"
+aliases = ["random self-reducibility", "random self-reducible", "random self-reduction", "rerandomization", "re-randomization"]
+summary = "Map any instance to a uniformly random one (as for DDH, DL and LWE), allowing one challenge to be embedded into many and enabling tight multi-instance reductions."
+refs = ["BS23", "CS98"]
+tags = ["games", "tightness"]
+
+[[concept]]
+id = "punctured_programming"
+name = "Punctured programming"
+kind = "technique"
+aliases = ["punctured programming", "puncturing argument", "puncture the key"]
+summary = "Use iO and puncturable PRFs to replace a program by one that hard-codes the challenge point, then argue pseudorandomness at that point (Sahai-Waters)."
+refs = ["SW14"]
+tags = ["obfuscation"]
+
+[[concept]]
+id = "compressed_oracle"
+name = "Compressed oracle"
+kind = "technique"
+aliases = ["compressed oracle", "compressed random oracle", "record quantum queries", "recording quantum queries", "measure-and-reprogram"]
+summary = "Zhandry's purification of a quantum random oracle that lets proofs 'record' superposition queries; the standard tool for QROM proofs, together with measure-and-reprogram for Fiat-Shamir."
+refs = ["Zha19", "DFMS19"]
+tags = ["quantum", "rom"]
+
+[[concept]]
+id = "diagonalization"
+name = "Diagonalization"
+kind = "technique"
+aliases = ["diagonalization", "diagonal argument", "diagonalisation", "Gödel's diagonal lemma", "self-reference"]
+summary = "Construct an object that differs from every member of an enumerated family; behind Gödel's incompleteness, Turing's halting problem and the hierarchy theorems. Relativizes, hence cannot settle P vs NP alone (Baker-Gill-Solovay)."
+refs = ["HS65", "BGS75"]
+tags = ["complexity", "barrier"]
+
+[[concept]]
+id = "arithmetization"
+name = "Arithmetization"
+kind = "technique"
+aliases = ["arithmetization", "arithmetisation", "low-degree extension", "low degree extension", "multilinear extension", "multilinear extensions"]
+summary = "Encode Boolean computations as low-degree polynomials over a field so that algebraic tests (sumcheck, low-degree tests) apply; non-relativizing but algebrizing."
+refs = ["LFKN92", "Sha92", "AW09"]
+tags = ["complexity", "algebraic"]
+
+[[concept]]
+id = "low_degree_testing"
+name = "Low-degree / proximity testing"
+kind = "technique"
+aliases = ["low-degree test", "low-degree testing", "low degree test", "proximity test", "proximity testing", "IOP of proximity", "IOPP", "IOPPs"]
+summary = "Check with few queries that an oracle is close to a codeword of a low-degree (Reed-Muller, Reed-Solomon) code."
+refs = ["BBHR18", "AS98"]
+tags = ["algebraic", "coding"]
+
+[[concept]]
+id = "proximity_gaps"
+name = "Proximity gaps"
+kind = "technique"
+aliases = ["proximity gap", "proximity gaps", "correlated agreement", "mutual correlated agreement"]
+summary = "If a random linear combination of words is close to a code then, except with small probability, all words are close with correlated agreement. Proven up to the Johnson bound for Reed-Solomon codes; conjectured beyond it, and those conjectures are used to set aggressive FRI/STIR/WHIR parameters."
+refs = ["BCIKS20", "ACFY25"]
+tags = ["coding", "snark"]
+
+[[concept]]
+id = "list_decoding"
+name = "List decoding"
+kind = "technique"
+aliases = ["list decoding", "list-decoding", "Johnson bound", "list-decodable"]
+summary = "Output all codewords within a radius beyond half the minimum distance; Reed-Solomon codes are list decodable up to the Johnson bound, which governs provable FRI soundness."
+refs = ["BCIKS20", "GL89"]
+tags = ["coding"]
+
+[[concept]]
+id = "concentration"
+name = "Concentration bounds"
+kind = "technique"
+aliases = ["Chernoff bound", "Chernoff bounds", "Hoeffding bound", "Hoeffding's inequality", "Markov's inequality", "Chebyshev's inequality", "averaging argument"]
+summary = "Tail inequalities (Markov, Chebyshev, Chernoff, Hoeffding) and averaging arguments used for amplification and for analysing extractors and reductions."
+refs = ["AB09"]
+tags = ["probability"]

@@ -1,0 +1,26 @@
+# Soundness of the Fiat-Shamir transformed sumcheck protocol in the random
+# oracle model, via state-restoration soundness: a cheating prover making q
+# random-oracle queries convinces the verifier of a false sum with
+# probability at most (q + 1) · v · d / |F|, for v variables of individual
+# degree d over a field of size |F| = 2^f.
+#
+# The concrete numbers show why 64-bit fields are far too small and why even
+# a 128-bit field leaves only about 57 bits against 2^64 hash queries.
+
+proof fs_sumcheck_soundness {
+  title "Fiat-Shamir sumcheck: state-restoration soundness"
+  adversary P
+  poly q, v, d
+  bits f
+
+  game G0 "FS-sumcheck with a random oracle; P outputs a proof of a false claim"
+  game G1 "every random-oracle answer avoids the roots of the relevant difference polynomial"
+
+  hop G0 -> G1 : bad (q + 1) * v * d / 2^f "Schwartz-Zippel per query, union bound over the q + 1 queries"
+
+  final G1 = 0
+  advantage = Pr[G0]
+  claim (q + 1) * v * d / 2^f
+
+  concrete q = 2^64, v = 30, d = 3, f = 128
+}

@@ -1,0 +1,147 @@
+% ============================================================================
+% Concrete hardness assumptions: how they relate and what they give.
+% implies(A, B) between assumptions: if A is hard then B is hard.
+% ============================================================================
+
+% ------------------------------------------------------------- group-based
+@status(folklore) @cite("BS23")
+@note("Computing g^ab from g^a, g^b solves the decision problem.")
+implies(ddh, cdh).
+
+@status(folklore) @cite("DH76", "BS23")
+implies(cdh, dl).
+
+@status(folklore) @cite("BS23")
+@note("x ↦ g^x is one-way when discrete logarithms are hard.")
+implies_bb(dl, owf).
+
+@status(definition) @cite("GS08")
+@note("SXDH asserts DDH in both source groups.")
+implies(sxdh, ddh).
+
+@status(folklore) @cite("GS08")
+implies(dlin, dl).
+
+@status(folklore) @cite("BB04")
+implies(q_sdh, dl).
+
+@status(folklore) @cite("FKL18")
+implies(q_dlog, dl).
+
+@cite("Elg85")
+implies_bb(ddh, pke).
+
+@cite("CS98")
+implies_bb(ddh, pke_cca).
+
+@cite("PW08")
+implies_bb(ddh, lossy_tdf).
+
+@cite("CvHP91")
+@note("h(x, y) = g^x h^y is collision resistant if discrete logarithms are hard.")
+implies_bb(dl, crhf).
+
+@cite("GOS06", "GS08")
+@note("Pairing-based NIZK for circuit satisfiability.")
+implies_bb(dlin, nizk_np).
+
+% ----------------------------------------------------------- factoring-based
+@status(folklore) @cite("RSA78")
+@note("Factoring N reveals φ(N) and hence the RSA trapdoor.")
+implies(rsa, factoring).
+
+@status(folklore) @cite("GM84")
+implies(qr, factoring).
+
+@status(folklore) @cite("Pai99")
+implies(dcr, factoring).
+
+@status(folklore) @cite("Rab79")
+implies_bb(factoring, owf).
+
+@cite("RSA78", "Gol04")
+@note("RSA permutations are (doubly) enhanced trapdoor permutations.")
+implies_bb(rsa, etdp).
+
+@cite("Rab79", "Gol04")
+@note("Rabin's function on quadratic residues modulo Blum integers is a trapdoor permutation as hard to invert as factoring.")
+implies_bb(factoring, etdp).
+
+@cite("GMR88", "Dam87")
+@note("Claw-free permutations from factoring give collision-resistant hashing.")
+implies_bb(factoring, crhf).
+
+@cite("GM84")
+implies_bb(qr, pke).
+
+@cite("Pai99")
+implies_bb(dcr, pke).
+
+% --------------------------------------------------------------- lattice-based
+@cite("Reg05", "Pei09", "BLPRS13")
+@note("Regev's (quantum) reduction from worst-case GapSVP/SIVP to LWE; classical reductions for some parameters.")
+implies(worst_case_lattice, lwe).
+
+@cite("Ajt96")
+implies(worst_case_lattice, sis).
+
+@cite("Reg05")
+implies_bb(lwe, pke).
+
+@cite("PW08")
+implies_bb(lwe, lossy_tdf).
+
+@cite("BV11", "BGV12", "GSW13")
+implies_bb(lwe, leveled_fhe).
+
+@cite("PS19", "CCHLRRW19")
+@note("Correlation-intractable hashing from LWE instantiates Fiat-Shamir for a trapdoor Σ-protocol.")
+implies_bb(lwe, nizk_np).
+
+@cite("GPV08", "CHKP10", "ABB10")
+@note("GPV in the ROM; CHKP and ABB in the standard model.")
+implies_bb(lwe, ibe).
+
+@cite("Ajt96", "GGH96")
+implies_bb(sis, crhf).
+
+@cite("LPR10")
+implies_bb(rlwe, pke).
+
+@status(folklore) @cite("BS23")
+implies_bb(lpn, owf).
+
+% ------------------------------------------------------- equivalences and links
+@cite("LP20")
+@note("For every polynomial t(n) ≥ (1+ε)n: one-way functions exist iff K^t is mildly hard on average.")
+implies(owf, kt_hard).
+
+@cite("LP20")
+implies(kt_hard, owf).
+
+@cite("Ost91")
+implies(szk_hard, owf).
+
+@cite("Imp95") @status(folklore)
+@note("Inverting a one-way function on random images is a hard-on-average NP search problem.")
+implies(owf, distnp_hard).
+
+% ---------------------------------------------------------------- properties
+@cite("BS23") random_self_reducible(ddh).
+@cite("BS23") random_self_reducible(cdh).
+@cite("BS23") random_self_reducible(dl).
+@cite("Reg05") random_self_reducible(lwe).
+
+@cite("Nao03", "GW11") non_falsifiable(kea).
+@cite("BCCT12") non_falsifiable(ecrh).
+
+@cite("BB04", "Che06") q_type(q_sdh).
+@cite("FKL18", "Che06") q_type(q_dlog).
+
+@cite("Nao03") falsifiable(ddh).
+@cite("Nao03") falsifiable(cdh).
+@cite("Nao03") falsifiable(dl).
+@cite("Nao03") falsifiable(lwe).
+@cite("Nao03") falsifiable(sis).
+@cite("Nao03") falsifiable(factoring).
+@cite("Nao03") falsifiable(rsa).

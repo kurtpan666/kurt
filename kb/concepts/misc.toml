@@ -1,0 +1,257 @@
+# Open questions, proof barriers, structures and real-world protocols.
+
+# ------------------------------------------------------------------ structures
+[[concept]]
+id = "bilinear_map"
+name = "Bilinear map (pairing)"
+kind = "primitive"
+aliases = ["bilinear map", "bilinear maps", "bilinear pairing", "bilinear pairings", "bilinear group", "bilinear groups", "pairing-friendly curve", "pairing-friendly curves", "pairing-based"]
+summary = "An efficiently computable non-degenerate bilinear map e: G1 × G2 → GT. Enables IBE, short signatures and constant-size SNARKs; makes DDH easy in G when G1 = G2 (symmetric pairings)."
+refs = ["BF01", "BS23"]
+tags = ["pairing"]
+
+[[concept]]
+id = "szk_hard"
+name = "Average-case hardness in SZK"
+kind = "assumption"
+aliases = ["hard-on-average problem in SZK", "average-case hard problem in SZK"]
+summary = "Some promise problem in SZK is hard on average over a samplable distribution; implies one-way functions (Ostrovsky)."
+refs = ["Ost91", "Vad99"]
+tags = ["complexity", "zk"]
+
+[[concept]]
+id = "fs_sound_sumcheck"
+name = "Sound Fiat-Shamir for sumcheck"
+kind = "assumption"
+aliases = ["Fiat-Shamir for the sumcheck protocol", "Fiat-Shamir for sumcheck"]
+summary = "Some explicit hash family makes the Fiat-Shamir transform of the sumcheck protocol (over a large field) sound. Implies hardness of CLS ⊆ PPAD (Choudhuri et al.); true in the ROM and under strong FHE assumptions via correlation intractability."
+refs = ["CHKPRR19", "CCHLRRW19"]
+tags = ["fiat-shamir", "tfnp"]
+
+# ------------------------------------------------------------------ questions
+[[concept]]
+id = "p_vs_np"
+name = "P versus NP"
+kind = "question"
+aliases = ["P versus NP", "P vs NP", "P vs. NP", "P = NP", "P ≠ NP", "P != NP", "P=NP"]
+summary = "Is every efficiently verifiable problem efficiently solvable? Any resolution must be non-relativizing, non-naturalizing (if strong one-way functions exist) and non-algebrizing."
+refs = ["Coo71", "BGS75", "RR97", "AW09"]
+tags = ["complexity", "open"]
+
+[[concept]]
+id = "np_vs_ppoly"
+name = "NP versus P/poly"
+kind = "question"
+aliases = ["NP ⊄ P/poly", "super-polynomial circuit lower bounds", "circuit lower bounds"]
+summary = "Does SAT require super-polynomial circuits? Natural proofs cannot show it if sub-exponentially hard one-way functions exist."
+refs = ["KL80", "RR97"]
+tags = ["complexity", "open"]
+
+[[concept]]
+id = "bpp_vs_p"
+name = "BPP versus P"
+kind = "question"
+aliases = ["BPP = P", "derandomization", "derandomisation"]
+summary = "Can randomness be eliminated from efficient algorithms? Conjectured yes; follows from exponential circuit lower bounds for E (Impagliazzo-Wigderson), and derandomising PIT implies circuit lower bounds (Kabanets-Impagliazzo)."
+refs = ["IW97", "KI04"]
+tags = ["complexity", "open", "derandomization"]
+
+[[concept]]
+id = "np_vs_conp"
+name = "NP versus coNP"
+kind = "question"
+aliases = ["NP = coNP", "NP ≠ coNP", "short proofs of unsatisfiability"]
+summary = "Do tautologies have short proofs? NP = coNP would collapse PH to NP."
+refs = ["Sto76", "AB09"]
+tags = ["complexity", "open"]
+
+[[concept]]
+id = "owf_from_np_hardness"
+name = "One-way functions from NP-hardness"
+kind = "question"
+aliases = ["worst-case to average-case reduction", "worst-case to average-case reductions", "basing cryptography on NP-hardness", "base one-way functions on NP-hardness"]
+summary = "Can one-way functions be based on P ≠ NP? Non-adaptive worst-case to average-case reductions for NP would collapse the polynomial hierarchy (Bogdanov-Trevisan); meta-complexity gives non-black-box routes (Hirahara, Liu-Pass)."
+refs = ["BT06", "Hir18", "LP20", "Imp95"]
+tags = ["complexity", "open", "meta-complexity"]
+
+[[concept]]
+id = "cca_from_cpa"
+name = "CCA security from CPA security"
+kind = "question"
+aliases = ["CCA from CPA", "CCA-secure encryption from CPA-secure encryption"]
+summary = "Does IND-CPA public-key encryption imply IND-CCA2 public-key encryption? Known with additional ingredients (NIZK, IBE, lossy TDFs) but open in general."
+refs = ["NY90", "DDN00", "CHK04", "PW08"]
+tags = ["open", "encryption"]
+
+[[concept]]
+id = "pq_io"
+name = "Post-quantum indistinguishability obfuscation"
+kind = "question"
+aliases = ["post-quantum iO", "lattice-based iO", "iO from LWE", "post-quantum indistinguishability obfuscation"]
+summary = "Indistinguishability obfuscation from well-founded post-quantum assumptions is open; the Jain-Lin-Sahai constructions use pairings."
+refs = ["JLS21", "JLS22"]
+tags = ["open", "obfuscation", "post-quantum"]
+
+[[concept]]
+id = "snark_from_falsifiable"
+name = "SNARKs from falsifiable assumptions"
+kind = "question"
+aliases = ["SNARKs from standard assumptions", "SNARKs from falsifiable assumptions", "SNARGs from standard assumptions"]
+summary = "Publicly verifiable SNARGs/SNARKs for NP from standard falsifiable assumptions: adaptive SNARGs now follow from sub-exponentially secure iO and OWFs, while knowledge soundness in the standard model still needs non-falsifiable assumptions."
+refs = ["GW11", "BCCT12", "WW24a", "WW24b"]
+tags = ["open", "snark"]
+
+[[concept]]
+id = "fs_standard_model"
+name = "Fiat-Shamir in the standard model"
+kind = "question"
+aliases = ["Fiat-Shamir in the standard model", "instantiating Fiat-Shamir", "sound Fiat-Shamir"]
+summary = "For which protocols can Fiat-Shamir be soundly instantiated with an explicit hash family? Impossible in general (Goldwasser-Kalai); possible for some protocols via correlation intractability from LWE."
+refs = ["GK03", "CCHLRRW19", "PS19"]
+tags = ["open", "fiat-shamir"]
+
+[[concept]]
+id = "proximity_beyond_johnson"
+name = "Proximity gaps beyond the Johnson bound"
+kind = "question"
+aliases = ["proximity gaps conjecture", "up to capacity", "list-decoding capacity", "beyond the Johnson bound"]
+summary = "Do Reed-Solomon codes have proximity gaps (and suitable list sizes) between the Johnson bound and capacity? Conjectured and used to choose parameters for FRI, STIR and WHIR; the provable regime stops at the Johnson bound. Check recent literature before relying on the conjectured regime."
+refs = ["BCIKS20", "ACFY24a", "ACFY25"]
+tags = ["open", "coding", "snark"]
+
+[[concept]]
+id = "zk_constant_round"
+name = "Constant-round public-coin zero knowledge"
+kind = "question"
+aliases = ["constant-round zero knowledge", "constant-round public-coin zero knowledge", "constant-round ZK"]
+summary = "Constant-round public-coin zero-knowledge arguments for NP require non-black-box simulation (Goldreich-Krawczyk); Barak achieved them from collision-resistant hashing."
+refs = ["GK96", "Bar01"]
+tags = ["zk"]
+
+[[concept]]
+id = "relativized_recursion"
+name = "Recursion relative to an oracle"
+kind = "question"
+aliases = ["relativized recursion", "recursion in the random oracle model", "IVC in the random oracle model"]
+summary = "Can recursive SNARKs (IVC/PCD) be proven secure relative to an idealised hash? Relativized succinct arguments do not exist in the plain ROM; low-degree or arithmetized oracle models restore relativized constructions."
+refs = ["CCS22", "BCG24"]
+tags = ["snark", "recursion"]
+
+# -------------------------------------------------------------------- barriers
+[[concept]]
+id = "relativization_barrier"
+name = "Relativization barrier"
+kind = "barrier"
+aliases = ["relativization", "relativizing", "relativize", "oracle separation", "oracle separations"]
+summary = "There are oracles A, B with P^A = NP^A and P^B ≠ NP^B, so no relativizing technique (e.g. pure diagonalization or simulation) can settle P vs NP."
+refs = ["BGS75"]
+tags = ["complexity", "barrier"]
+
+[[concept]]
+id = "natural_proofs_barrier"
+name = "Natural proofs barrier"
+kind = "barrier"
+aliases = ["natural proofs", "natural proof", "naturalizing"]
+summary = "If sub-exponentially hard one-way functions (hence PRFs in P/poly) exist, no natural property useful against P/poly exists; most known circuit lower-bound arguments are natural."
+refs = ["RR97"]
+tags = ["complexity", "barrier"]
+
+[[concept]]
+id = "algebrization_barrier"
+name = "Algebrization barrier"
+kind = "barrier"
+aliases = ["algebrization", "algebrizing", "algebrizes"]
+summary = "Arithmetization-based techniques (as in IP = PSPACE) algebrize, and algebrizing techniques cannot resolve P vs NP and related questions."
+refs = ["AW09"]
+tags = ["complexity", "barrier"]
+
+[[concept]]
+id = "bb_falsifiable_barrier"
+name = "Black-box reductions to falsifiable assumptions"
+kind = "barrier"
+aliases = ["black-box reduction to a falsifiable assumption", "black-box reductions to falsifiable assumptions"]
+summary = "Gentry-Wichs: adaptive soundness of SNARGs for NP (with sub-exponentially hard subset membership) cannot be proven by a black-box reduction to any falsifiable assumption."
+refs = ["GW11"]
+tags = ["snark", "barrier"]
+
+[[concept]]
+id = "bb_simulation_barrier"
+name = "Black-box simulation barrier"
+kind = "barrier"
+aliases = ["black-box simulation", "black-box simulator", "black-box zero knowledge"]
+summary = "Only BPP languages have constant-round public-coin (or three-round) black-box zero-knowledge proofs or arguments (Goldreich-Krawczyk)."
+refs = ["GK96"]
+tags = ["zk", "barrier"]
+
+[[concept]]
+id = "nonadaptive_reduction_barrier"
+name = "Non-adaptive worst-to-average reductions"
+kind = "barrier"
+aliases = ["non-adaptive reduction", "non-adaptive reductions", "nonadaptive reductions"]
+summary = "Bogdanov-Trevisan: a non-adaptive worst-case to average-case reduction for an NP-complete problem implies coNP ⊆ NP/poly, collapsing PH."
+refs = ["BT06"]
+tags = ["complexity", "barrier", "average-case"]
+
+[[concept]]
+id = "relativized_rom_barrier"
+name = "Relativized succinct arguments in the ROM"
+kind = "barrier"
+aliases = ["relativized succinct arguments"]
+summary = "Succinct arguments whose security holds relative to the random oracle while the verifier is itself proven relative to it (as needed for recursion) do not exist in the ROM (Barbara-Chiesa-Guan)."
+refs = ["BCG24"]
+tags = ["snark", "barrier", "recursion"]
+
+[[concept]]
+id = "black_box_separation"
+name = "Black-box separation"
+kind = "barrier"
+aliases = ["black-box separation", "black-box separations", "fully black-box construction", "fully black-box constructions", "black-box construction", "black-box constructions", "impossibility of black-box"]
+summary = "An oracle relative to which primitive X exists but Y does not rules out fully black-box constructions of Y from X (Impagliazzo-Rudich, Reingold-Trevisan-Vadhan style frameworks)."
+refs = ["IR89", "Sim98", "GKMRV00"]
+tags = ["barrier"]
+
+# -------------------------------------------------------------------- protocols
+[[concept]]
+id = "tls13"
+name = "TLS 1.3"
+kind = "protocol"
+aliases = ["TLS 1.3", "TLS1.3", "Transport Layer Security 1.3"]
+summary = "The IETF transport security protocol; analysed symbolically in Tamarin and ProVerif and computationally in CryptoVerif."
+refs = ["CHSV16", "BBK17"]
+tags = ["protocol"]
+
+[[concept]]
+id = "signal_protocol"
+name = "Signal protocol"
+kind = "protocol"
+aliases = ["Signal protocol", "X3DH", "double ratchet", "Double Ratchet"]
+summary = "End-to-end encrypted messaging (X3DH key agreement and the Double Ratchet); analysed in ProVerif and CryptoVerif."
+refs = ["KBB17"]
+tags = ["protocol"]
+
+[[concept]]
+id = "wireguard"
+name = "WireGuard"
+kind = "protocol"
+aliases = ["WireGuard"]
+summary = "A Noise-based VPN protocol with a mechanised computational proof in CryptoVerif."
+refs = ["LBB19"]
+tags = ["protocol"]
+
+[[concept]]
+id = "fiveg_aka"
+name = "5G AKA"
+kind = "protocol"
+aliases = ["5G AKA", "5G authentication", "5G-AKA"]
+summary = "The 5G authentication and key agreement protocol; formally analysed in Tamarin."
+refs = ["BDHRSS18"]
+tags = ["protocol"]
+
+[[concept]]
+id = "emv"
+name = "EMV"
+kind = "protocol"
+aliases = ["EMV", "EMV contactless", "chip-and-PIN"]
+summary = "The EMV payment card standard; Tamarin analysis found practical attacks and verified fixes."
+refs = ["BST21"]
+tags = ["protocol"]

@@ -1,0 +1,179 @@
+% ============================================================================
+% Minicrypt: one-way functions and everything equivalent to or built from them.
+% ============================================================================
+
+% ------------------------------------------------------- definitional edges
+@status(definition) @cite("Gol01")
+@note("A one-way permutation is in particular a one-way function.")
+implies_bb(owp, owf).
+
+@status(definition) @cite("Gol01")
+implies_bb(subexp_owf, owf).
+
+@status(definition) @cite("Gol01")
+implies_bb(commitment_sb, commitment).
+
+@status(definition) @cite("Gol01")
+implies_bb(commitment_sh, commitment).
+
+@status(definition) @cite("BN00")
+@note("Authenticated encryption is in particular IND-CPA symmetric encryption.")
+implies_bb(ae, ske).
+
+@status(definition) @cite("SW14")
+implies_bb(puncturable_prf, prf).
+
+% --------------------------------------------------------- constructions
+@cite("HILL99")
+@note("Every one-way function yields a pseudorandom generator.")
+implies_bb(owf, prg).
+
+@cite("BM84", "Yao82")
+@note("The simpler Blum-Micali-Yao construction via hard-core predicates.")
+implies_bb(owp, prg).
+
+@cite("GL89")
+@note("Inner product with a random string is hard-core for g(x, r) = (f(x), r).")
+implies_bb(owf, hardcore_predicate).
+
+@cite("GGM86")
+implies_bb(prg, prf).
+
+@cite("GGM86", "SW14")
+@note("The GGM tree PRF is puncturable.")
+implies_bb(prg, puncturable_prf).
+
+@cite("LR88")
+@note("Three (four) Feistel rounds with independent PRF keys give a (strong) PRP.")
+implies_bb(prf, prp).
+
+@cite("BR06")
+@status(folklore)
+@note("PRP/PRF switching lemma: a PRP over a large domain is a PRF up to q^2/2^n.")
+implies_bb(prp, prf).
+
+@status(folklore) @cite("Gol01")
+@note("Evaluate the PRF at fixed distinct points.")
+implies_bb(prf, prg).
+
+@cite("Gol04", "KL20")
+@note("Enc_k(m) = (r, F_k(r) xor m).")
+implies_bb(prf, ske).
+
+@cite("Gol04", "KL20")
+@note("A PRF with super-logarithmic output length is a MAC.")
+implies_bb(prf, mac).
+
+@cite("BN00")
+@note("Encrypt-then-MAC with PRF-based encryption and a PRF-based (strongly unforgeable) MAC.")
+implies_bb(prf, ae).
+
+@cite("NY89")
+implies_bb(owp, uowhf).
+
+@cite("Rom90")
+implies_bb(owf, uowhf).
+
+@cite("Lam79")
+implies_bb(owf, ots).
+
+@cite("NY89", "Rom90")
+@note("Hash-and-sign with a UOWHF and tree-based one-time signatures.")
+implies_bb(uowhf, signature).
+
+@cite("Rom90")
+@note("One-way functions are necessary and sufficient for secure signatures.")
+implies_bb(owf, signature).
+
+@cite("Nao91")
+implies_bb(prg, commitment_sb).
+
+@cite("HNORV09")
+implies_bb(owf, commitment_sh).
+
+@cite("HM96")
+@note("Constant-round statistically hiding commitments from collision-resistant hashing.")
+implies_bb(crhf, commitment_sh).
+
+@cite("GMW91")
+@note("Graph 3-colouring with commitments; zero knowledge for all of NP.")
+implies_bb(commitment, zk_np).
+
+@cite("Gol04")
+@note("Blum's coin flipping by telephone.")
+implies_bb(commitment, coin_flipping).
+
+@cite("Kil92")
+@note("Kilian: PCP plus Merkle tree over a CRHF gives four-message succinct arguments for NP.")
+implies_bb(crhf, succinct_argument).
+
+@cite("Mer78", "Kil92")
+implies_bb(crhf, vector_commitment).
+
+% ---------------------------------------------------- necessity of one-way functions
+@cite("IL89")
+@note("Signatures, secure symmetric encryption, MACs and commitments each imply one-way functions.")
+implies_bb(signature, owf).
+
+@cite("IL89")
+implies_bb(ske, owf).
+
+@cite("IL89")
+implies_bb(mac, owf).
+
+@cite("IL89")
+implies_bb(commitment, owf).
+
+@cite("IL89", "Gol01") @status(folklore)
+implies_bb(prg, owf).
+
+@cite("IL89") @status(folklore)
+implies_bb(uowhf, owf).
+
+@cite("IL89") @status(folklore)
+implies_bb(ots, owf).
+
+@cite("IL89") @status(folklore)
+implies_bb(coin_flipping, owf).
+
+@cite("Dam87", "Gol01") @status(folklore)
+@note("A compressing collision-resistant family is one-way.")
+implies_bb(crhf, owf).
+
+@cite("OW93")
+@note("Zero knowledge for a language that is hard on average implies one-way functions.")
+joint_implies(and(zk_np, distnp_hard), owf).
+
+% ----------------------------------------------------------- random oracles
+@cite("BR93", "IR89") @status(folklore)
+@note("A random function is one-way with overwhelming probability.")
+implies_bb(random_oracle, owf).
+
+@cite("BR93") @status(folklore)
+@note("A random function with super-logarithmic output is collision resistant against efficient query-bounded adversaries.")
+implies_bb(random_oracle, crhf).
+
+@cite("Mic00", "Val08", "BCS16")
+@note("CS proofs and the BCS transformation: SNARKs (with knowledge soundness) relative to a random oracle.")
+implies_bb(random_oracle, snark).
+
+% ------------------------------------------------------------- separations
+@cite("Rud88", "KSS00")
+@note("No fully black-box construction of one-way permutations from one-way functions.")
+bb_separated(owf, owp).
+
+@cite("Sim98")
+@note("Relative to Simon's oracle one-way permutations exist but collision-resistant hashing does not.")
+bb_separated(owp, crhf).
+
+@cite("IR89")
+@note("Relative to a random permutation (plus a PSPACE oracle) key agreement is impossible; a relativizing construction would imply P ≠ NP.")
+bb_separated(owp, key_agreement).
+
+@cite("IR89", "BM09")
+@note("Every key agreement relative to a random oracle is broken with O(n^2) queries (Merkle puzzles are optimal).")
+bb_separated(random_oracle, key_agreement).
+
+@cite("AS15")
+@note("Shown for iO for oracle-aided circuits together with one-way permutations; a fortiori for iO alone.")
+bb_separated(io, crhf).

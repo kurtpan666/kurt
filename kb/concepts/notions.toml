@@ -1,0 +1,258 @@
+# Security notions and properties. notion_implies(A, B) in the rules means
+# every A-secure scheme is B-secure.
+
+[[concept]]
+id = "ind_cpa"
+name = "IND-CPA"
+kind = "notion"
+aliases = ["indistinguishability under chosen-plaintext attack", "chosen-plaintext attack", "chosen plaintext security", "semantic security", "semantically secure", "CPA-secure", "CPA secure"]
+acronyms = ["IND-CPA"]
+summary = "No PPT adversary with an encryption oracle (implicit for PKE) distinguishes encryptions of two chosen messages. Equivalent to semantic security (Goldwasser-Micali)."
+refs = ["GM84", "BDPR98"]
+tags = ["encryption"]
+
+[[concept]]
+id = "ind_cca1"
+name = "IND-CCA1"
+kind = "notion"
+aliases = ["non-adaptive chosen-ciphertext attack", "lunchtime attack", "CCA1-secure"]
+acronyms = ["IND-CCA1"]
+summary = "IND-CPA where the adversary may additionally use a decryption oracle before receiving the challenge."
+refs = ["NY90", "BDPR98"]
+tags = ["encryption"]
+
+[[concept]]
+id = "ind_cca2"
+name = "IND-CCA2"
+kind = "notion"
+aliases = ["adaptive chosen-ciphertext attack", "chosen-ciphertext attack", "chosen ciphertext security", "CCA-secure", "CCA secure", "CCA2-secure", "CCA2 secure"]
+acronyms = ["IND-CCA2", "IND-CCA"]
+summary = "IND-CPA where a decryption oracle is available before and after the challenge, except on the challenge ciphertext. Equivalent to NM-CCA2 (Bellare, Desai, Pointcheval, Rogaway)."
+refs = ["DDN00", "BDPR98", "CS98"]
+tags = ["encryption"]
+
+[[concept]]
+id = "nm_cpa"
+name = "NM-CPA"
+kind = "notion"
+aliases = ["non-malleability", "non-malleable encryption", "non-malleable"]
+acronyms = ["NM-CPA"]
+summary = "An adversary cannot turn a challenge ciphertext into one of a meaningfully related plaintext. Strictly stronger than IND-CPA."
+refs = ["DDN00", "BDPR98"]
+tags = ["encryption"]
+
+[[concept]]
+id = "nm_cca2"
+name = "NM-CCA2"
+kind = "notion"
+acronyms = ["NM-CCA2"]
+aliases = ["non-malleability under adaptive chosen-ciphertext attack"]
+summary = "Non-malleability with an adaptive decryption oracle; equivalent to IND-CCA2."
+refs = ["DDN00", "BDPR98"]
+tags = ["encryption"]
+
+[[concept]]
+id = "int_ctxt"
+name = "INT-CTXT"
+kind = "notion"
+aliases = ["ciphertext integrity", "integrity of ciphertexts"]
+acronyms = ["INT-CTXT", "INT-PTXT"]
+summary = "The adversary cannot produce a new valid ciphertext. With IND-CPA it implies IND-CCA (Bellare-Namprempre)."
+refs = ["BN00"]
+tags = ["encryption", "symmetric"]
+
+[[concept]]
+id = "euf_cma"
+name = "EUF-CMA"
+kind = "notion"
+aliases = ["existential unforgeability", "existentially unforgeable", "unforgeability under chosen-message attack", "chosen-message attack", "chosen message attack"]
+acronyms = ["EUF-CMA", "UF-CMA"]
+summary = "No PPT adversary with a signing (tagging) oracle outputs a valid signature on a message it never queried."
+refs = ["GMR88"]
+tags = ["signature"]
+
+[[concept]]
+id = "suf_cma"
+name = "SUF-CMA"
+kind = "notion"
+aliases = ["strong unforgeability", "strongly unforgeable"]
+acronyms = ["SUF-CMA", "sEUF-CMA"]
+summary = "Unforgeability where even a new signature on a queried message counts as a forgery. Needed e.g. for the MAC in Encrypt-then-MAC and in CHK-style transforms."
+refs = ["BN00", "CHK04"]
+tags = ["signature"]
+
+[[concept]]
+id = "soundness"
+name = "Soundness"
+kind = "notion"
+aliases = ["soundness", "soundness error", "computational soundness", "statistical soundness"]
+summary = "A verifier rejects false statements except with small probability, against all (proofs) or all efficient (arguments) provers."
+refs = ["GMR89", "Gol01"]
+tags = ["proof-system"]
+
+[[concept]]
+id = "adaptive_soundness"
+name = "Adaptive soundness"
+kind = "notion"
+aliases = ["adaptive soundness", "adaptively sound"]
+summary = "Soundness against provers that choose the statement after seeing the CRS. For SNARGs for NP, black-box reductions to falsifiable assumptions cannot establish it (Gentry-Wichs)."
+refs = ["GW11", "WW24a"]
+tags = ["proof-system", "snark"]
+
+[[concept]]
+id = "knowledge_soundness"
+name = "Knowledge soundness"
+kind = "notion"
+aliases = ["knowledge soundness", "knowledge-soundness", "proof of knowledge", "proofs of knowledge", "argument of knowledge", "arguments of knowledge", "witness extraction", "knowledge error"]
+summary = "For every prover that convinces the verifier there is an efficient extractor that outputs a witness. Implies soundness for NP relations. In the non-interactive standard-model setting it requires non-falsifiable (knowledge) assumptions."
+refs = ["GMR89", "BCCT12", "Gol01"]
+tags = ["proof-system", "snark"]
+
+[[concept]]
+id = "special_soundness"
+name = "Special soundness"
+kind = "notion"
+aliases = ["special soundness", "special-soundness", "k-special soundness", "(k1,...,kμ)-special soundness"]
+summary = "From accepting transcripts with distinct challenges for the same first message one can compute a witness. Implies knowledge soundness with knowledge error ≈ 1/|C| via rewinding."
+refs = ["CDS94", "Sch91"]
+tags = ["proof-system", "zk"]
+
+[[concept]]
+id = "rbr_soundness"
+name = "Round-by-round soundness"
+kind = "notion"
+aliases = ["round-by-round soundness", "round by round soundness", "state-restoration soundness", "state restoration soundness"]
+summary = "Soundness notions for multi-round public-coin protocols that make Fiat-Shamir (and BCS) sound in the ROM without exponential loss in the number of rounds; round-by-round soundness also enables correlation-intractable instantiations."
+refs = ["BCS16", "CCHLRRW19"]
+tags = ["proof-system", "fiat-shamir"]
+
+[[concept]]
+id = "zero_knowledge"
+name = "Zero knowledge"
+kind = "notion"
+aliases = ["zero knowledge", "zero-knowledge", "perfect zero knowledge", "statistical zero knowledge", "computational zero knowledge", "zero-knowledge property"]
+acronyms = ["ZK"]
+summary = "Every (efficient) verifier's view can be simulated without the witness; perfect, statistical or computational according to the closeness of the simulation."
+refs = ["GMR89", "GMW91", "Gol01"]
+tags = ["zk"]
+
+[[concept]]
+id = "hvzk"
+name = "Honest-verifier zero knowledge"
+kind = "notion"
+aliases = ["honest-verifier zero knowledge", "honest verifier zero knowledge", "special honest-verifier zero knowledge"]
+acronyms = ["HVZK", "SHVZK"]
+summary = "Zero knowledge only against the honest verifier; for public-coin protocols this is exactly what Fiat-Shamir needs."
+refs = ["CDS94", "Gol01"]
+tags = ["zk"]
+
+[[concept]]
+id = "witness_indistinguishability"
+name = "Witness indistinguishability"
+kind = "notion"
+aliases = ["witness indistinguishability", "witness-indistinguishable", "witness indistinguishable"]
+acronyms = ["WI", "NIWI"]
+summary = "The verifier cannot tell which of two witnesses was used. Closed under parallel composition, unlike zero knowledge."
+refs = ["CDS94", "Gol01"]
+tags = ["zk"]
+
+[[concept]]
+id = "simulation_extractability"
+name = "Simulation extractability"
+kind = "notion"
+aliases = ["simulation extractability", "simulation-extractability", "simulation-extractable", "simulation extractable", "simulation soundness", "non-malleable proofs"]
+acronyms = ["SE", "SE-NIZK"]
+summary = "Knowledge soundness that holds even after the adversary sees simulated proofs; the notion needed for composable use of NIZKs and SNARKs (e.g. as signatures of knowledge)."
+refs = ["DDN00", "Gro16"]
+tags = ["zk", "snark"]
+
+[[concept]]
+id = "succinctness"
+name = "Succinctness"
+kind = "notion"
+aliases = ["succinctness", "succinct proof", "succinct proofs", "polylogarithmic proof size", "constant-size proofs"]
+summary = "Proof size and verification time polylogarithmic (or independent of) the size of the computation or witness."
+refs = ["Kil92", "Mic00", "Tha22"]
+tags = ["snark"]
+
+[[concept]]
+id = "binding"
+name = "Binding"
+kind = "notion"
+aliases = ["binding", "computationally binding", "evaluation binding", "position binding"]
+summary = "A commitment cannot be opened to two different values (for polynomial commitments, two different evaluations at a point)."
+refs = ["Gol01", "KZG10"]
+tags = ["commitment"]
+
+[[concept]]
+id = "hiding"
+name = "Hiding"
+kind = "notion"
+aliases = ["hiding", "computationally hiding", "hiding property"]
+summary = "A commitment reveals nothing about the committed value."
+refs = ["Gol01"]
+tags = ["commitment"]
+
+[[concept]]
+id = "correlation_intractability"
+name = "Correlation intractability"
+kind = "notion"
+aliases = ["correlation intractability", "correlation-intractable", "correlation intractable hash", "correlation-intractable hash functions"]
+acronyms = ["CI"]
+summary = "For a relation R, it is hard to find x with (x, h(x)) ∈ R. CI for efficiently searchable relations, achievable from LWE, instantiates Fiat-Shamir soundly for certain protocols."
+refs = ["CGH04", "CCHLRRW19", "PS19"]
+tags = ["fiat-shamir", "hash"]
+
+[[concept]]
+id = "collision_resistance"
+name = "Collision resistance"
+kind = "notion"
+aliases = ["collision resistance", "collision-resistance", "collision resistant", "collision-resistant"]
+summary = "Finding x ≠ x' with h(x) = h(x') is hard."
+refs = ["Dam87"]
+tags = ["hash"]
+
+[[concept]]
+id = "pseudorandomness"
+name = "Pseudorandomness"
+kind = "notion"
+aliases = ["pseudorandomness", "pseudorandom", "computationally indistinguishable from uniform"]
+summary = "Computational indistinguishability from the uniform distribution."
+refs = ["Yao82", "BM84"]
+tags = ["symmetric"]
+
+[[concept]]
+id = "adaptive_security"
+name = "Adaptive versus selective security"
+kind = "notion"
+aliases = ["adaptive security", "adaptively secure", "selective security", "selectively secure", "selective-id", "selective-ID"]
+summary = "Selective security fixes the challenge (identity, attribute, statement) before setup; adaptive security lets the adversary choose it later. Complexity leveraging converts one into the other at a loss exponential in the challenge length."
+refs = ["CHK04", "BS23"]
+tags = []
+
+[[concept]]
+id = "tightness"
+name = "Tight security reduction"
+kind = "notion"
+aliases = ["tight reduction", "tightly secure", "tight security", "security loss", "non-tight", "tightness"]
+summary = "A reduction whose success probability and running time are close to the adversary's; non-tight reductions force larger parameters for the same concrete security."
+refs = ["BS23"]
+tags = ["concrete-security"]
+
+[[concept]]
+id = "post_quantum_security"
+name = "Post-quantum security"
+kind = "notion"
+aliases = ["post-quantum security", "post-quantum secure", "quantum-secure", "quantum adversaries", "quantum adversary", "post-quantum"]
+summary = "Security against adversaries with quantum computers, which requires both quantum-hard assumptions and proof techniques that survive quantum adversaries (no naive rewinding or recording of oracle queries)."
+refs = ["Sho97", "Wat09", "Unr12", "Zha19"]
+tags = ["quantum"]
+
+[[concept]]
+id = "falsifiability"
+name = "Falsifiable assumption"
+kind = "notion"
+aliases = ["falsifiable assumption", "falsifiable assumptions", "non-falsifiable", "non-falsifiable assumption", "knowledge assumption", "knowledge assumptions"]
+summary = "An assumption phrased as a game with an efficient challenger that can recognise a win (Naor; Gentry-Wichs). Knowledge assumptions such as KEA are not falsifiable in this sense."
+refs = ["Nao03", "GW11"]
+tags = ["methodology"]

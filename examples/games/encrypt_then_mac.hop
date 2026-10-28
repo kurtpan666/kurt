@@ -1,0 +1,20 @@
+# Encrypt-then-MAC is IND-CCA secure (Bellare-Namprempre), assuming an
+# IND-CPA encryption scheme and a strongly unforgeable MAC.
+
+proof encrypt_then_mac_ind_cca {
+  title "Encrypt-then-MAC is IND-CCA"
+  assume IND-CPA, SUF-CMA
+
+  game G0 "IND-CCA game for Encrypt-then-MAC"
+  game G1 "the decryption oracle rejects every ciphertext not produced by the encryption oracle"
+  game G2 "the IND-CPA game for the encryption scheme, with decryption simulated by rejection"
+
+  hop G0 -> G1 : reduction SUF-CMA by B1 "a valid new ciphertext is a strong MAC forgery"
+  hop G1 -> G2 : identical "with all decryption queries rejected, the MAC key is only used to tag"
+  hop G2 -> G3 : reduction IND-CPA by B2 "B2 runs A with its own MAC key"
+  game G3 "the challenge encrypts a message independent of b"
+
+  final G3 = 1/2
+  advantage = |Pr[G0] - 1/2|
+  claim Adv[SUF-CMA](B1) + Adv[IND-CPA](B2)
+}

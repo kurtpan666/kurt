@@ -1,0 +1,90 @@
+# Idealized models, setup models and composition frameworks.
+
+[[concept]]
+id = "rom"
+name = "Random oracle model"
+kind = "model"
+aliases = ["random oracle model", "random-oracle model", "programmable random oracle"]
+acronyms = ["ROM"]
+summary = "All parties, including the adversary, access a public truly random function; proofs may observe and program its answers. Uninstantiable in general (Canetti, Goldreich, Halevi), yet a widely used heuristic, e.g. for Fiat-Shamir and the BCS transformation."
+refs = ["BR93", "CGH04"]
+tags = ["idealized"]
+
+[[concept]]
+id = "qrom"
+name = "Quantum random oracle model"
+kind = "model"
+aliases = ["quantum random oracle model", "quantum random-oracle model"]
+acronyms = ["QROM"]
+summary = "The random oracle model where adversaries may query the oracle in superposition, the right model for post-quantum security of hash-based constructions. Classical proof techniques (recording queries, programming, rewinding) need quantum replacements such as Zhandry's compressed oracle."
+refs = ["BDFLSZ11", "Zha19", "DFMS19"]
+tags = ["idealized", "quantum"]
+
+[[concept]]
+id = "ggm"
+name = "Generic group model"
+kind = "model"
+aliases = ["generic group model", "generic-group model", "generic bilinear group model"]
+acronyms = ["GGM"]
+summary = "Adversaries access group elements only through opaque handles and the group operation (Shoup's random-encoding model, Maurer's type-safe model). Gives unconditional lower bounds such as Ω(√p) for discrete log, but is uninstantiable in general."
+refs = ["Sho97b", "Mau05"]
+tags = ["idealized"]
+
+[[concept]]
+id = "agm"
+name = "Algebraic group model"
+kind = "model"
+aliases = ["algebraic group model", "algebraic adversary", "algebraic adversaries"]
+acronyms = ["AGM"]
+summary = "Adversaries must accompany every output group element with its representation in terms of received elements. Lies between the GGM and the standard model; reductions are to concrete assumptions such as q-DLOG. Used for Groth16, PLONK, Marlin and KZG extractability."
+refs = ["FKL18"]
+tags = ["idealized"]
+
+[[concept]]
+id = "icm"
+name = "Ideal cipher model"
+kind = "model"
+aliases = ["ideal cipher model", "ideal-cipher model", "ideal permutation model", "random permutation model"]
+acronyms = ["ICM"]
+summary = "A family of independent random permutations available as oracles, used to analyse block-cipher and permutation-based (sponge) constructions."
+refs = ["BS23"]
+tags = ["idealized"]
+
+[[concept]]
+id = "crs_model"
+name = "Common reference string model"
+kind = "model"
+aliases = ["common reference string", "common random string", "CRS model", "structured reference string", "trusted setup", "powers of tau", "updatable SRS", "universal SRS"]
+acronyms = ["CRS", "SRS"]
+summary = "A trusted string sampled from a fixed distribution is available to all parties. Needed for NIZK beyond BPP; structured reference strings (powers of τ) require a trusted or updatable setup ceremony."
+refs = ["FLS99", "MBKM19", "GO94"]
+tags = ["setup"]
+
+[[concept]]
+id = "standard_model"
+name = "Standard model"
+kind = "model"
+aliases = ["standard model", "plain model", "without random oracles"]
+summary = "Security is proven by a reduction to a hardness assumption without idealized oracles or idealized adversaries."
+refs = ["CGH04"]
+tags = []
+
+[[concept]]
+id = "uc"
+name = "Universal composability"
+kind = "model"
+aliases = ["universal composability", "universally composable", "UC framework", "UC-secure", "UC security"]
+acronyms = ["UC"]
+summary = "Simulation-based security that is preserved under arbitrary concurrent composition (Canetti). Most interesting functionalities, e.g. commitments, are impossible to UC-realise without setup."
+refs = ["Can01", "CF01", "CKL03"]
+tags = ["composition"]
+
+[[concept]]
+id = "arom"
+name = "Arithmetized / low-degree random oracle models"
+kind = "model"
+aliases = ["arithmetized random oracle model", "low-degree random oracle", "low-degree random oracle model", "relativized SNARK", "relativized SNARKs"]
+acronyms = ["AROM"]
+summary = "Oracle models designed so that recursion over a hash oracle is sound relative to the oracle (Chen, Chiesa, Spooner and follow-ups); motivated by the fact that IVC/PCD must evaluate the oracle inside a circuit, which plain ROM proofs do not cover, and relativized succinct arguments in the plain ROM do not exist."
+refs = ["CCS22", "BCG24"]
+tags = ["idealized", "recursion"]

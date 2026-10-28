@@ -1,0 +1,586 @@
+# Cryptographic primitives. `world` places a primitive in Impagliazzo's worlds
+# (extended with Obfustopia). Aliases are matched case-insensitively on word
+# boundaries; acronyms are matched case-sensitively.
+
+# ------------------------------------------------------------------ Minicrypt
+[[concept]]
+id = "owf"
+name = "One-way function"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["one-way function", "one-way functions", "one way function", "one way functions", "oneway function"]
+acronyms = ["OWF", "OWFs"]
+summary = "A polynomial-time computable f such that for every PPT adversary A, Pr[f(A(f(x))) = f(x)] is negligible over a uniformly random input x. The minimal assumption of complexity-based cryptography: almost every primitive with computational security implies it."
+refs = ["DH76", "Yao82", "IL89", "Gol01"]
+tags = ["minicrypt", "symmetric"]
+
+[[concept]]
+id = "owp"
+name = "One-way permutation"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["one-way permutation", "one-way permutations", "one way permutation"]
+acronyms = ["OWP", "OWPs"]
+summary = "A one-way function that is a length-preserving bijection. Not known to follow from one-way functions; there is no black-box construction of a one-way permutation from a one-way function."
+refs = ["Rud88", "KSS00", "Gol01"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "subexp_owf"
+name = "Sub-exponentially secure one-way function"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["sub-exponentially secure one-way function", "subexponentially secure one-way function", "sub-exponentially hard one-way function", "subexponentially hard one-way functions"]
+summary = "A one-way function that no algorithm of size 2^(n^ε) inverts with probability better than 2^(-n^ε), for some constant ε > 0. Needed for complexity leveraging and for the Razborov-Rudich natural-proofs barrier."
+refs = ["RR97", "Gol01"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "hardcore_predicate"
+name = "Hard-core predicate"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["hard-core predicate", "hardcore predicate", "hard-core bit", "hardcore bit", "hard-core bits"]
+summary = "A predicate b such that b(x) is pseudorandom given f(x). Goldreich and Levin showed that the inner product <x, r> is hard-core for g(x, r) = (f(x), r) for every one-way f."
+refs = ["GL89", "Gol01"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "prg"
+name = "Pseudorandom generator"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["pseudorandom generator", "pseudorandom generators", "pseudo-random generator", "pseudo-random generators"]
+acronyms = ["PRG", "PRGs"]
+summary = "A deterministic polynomial-time G: {0,1}^n -> {0,1}^l(n) with l(n) > n whose output on a uniform seed is computationally indistinguishable from uniform. Equivalent to one-way functions by Håstad, Impagliazzo, Levin and Luby."
+refs = ["BM84", "Yao82", "HILL99"]
+tags = ["minicrypt", "symmetric"]
+
+[[concept]]
+id = "prf"
+name = "Pseudorandom function"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["pseudorandom function", "pseudorandom functions", "pseudo-random function", "pseudorandom function family"]
+acronyms = ["PRF", "PRFs"]
+summary = "A keyed function family F_k such that oracle access to F_k for a random key is indistinguishable from oracle access to a uniformly random function. Built from any PRG by the GGM tree construction."
+refs = ["GGM86", "Gol01"]
+tags = ["minicrypt", "symmetric"]
+
+[[concept]]
+id = "puncturable_prf"
+name = "Puncturable PRF"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["puncturable PRF", "puncturable pseudorandom function", "puncturable PRFs", "punctured key", "punctured keys"]
+summary = "A PRF whose key can be punctured at a point x*, yielding a key that evaluates everywhere else while F_k(x*) stays pseudorandom. The GGM construction is puncturable; central to punctured programming with iO."
+refs = ["SW14", "GGM86"]
+tags = ["minicrypt", "obfuscation"]
+
+[[concept]]
+id = "prp"
+name = "Pseudorandom permutation"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["pseudorandom permutation", "pseudorandom permutations", "block cipher", "block ciphers"]
+acronyms = ["PRP", "PRPs", "SPRP"]
+summary = "A keyed, efficiently invertible permutation family indistinguishable from a random permutation; strong PRPs remain so given inverse queries. Obtained from PRFs by the Luby-Rackoff (Feistel) construction."
+refs = ["LR88", "KL20"]
+tags = ["minicrypt", "symmetric"]
+
+[[concept]]
+id = "mac"
+name = "Message authentication code"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["message authentication code", "message authentication codes"]
+acronyms = ["MAC", "MACs"]
+summary = "A symmetric-key scheme (Tag, Vrfy) that is existentially unforgeable under chosen-message attack: an adversary with a tagging oracle cannot produce a valid tag on a new message. Any PRF with super-logarithmic output length is a MAC."
+refs = ["KL20", "Gol04"]
+tags = ["minicrypt", "symmetric"]
+
+[[concept]]
+id = "ske"
+name = "Symmetric encryption (IND-CPA)"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["symmetric encryption", "symmetric-key encryption", "private-key encryption", "secret-key encryption"]
+acronyms = ["SKE"]
+summary = "Private-key encryption that is indistinguishable under chosen-plaintext attack. Enc_k(m) = (r, F_k(r) xor m) from a PRF is the textbook construction."
+refs = ["GM84", "KL20", "Gol04"]
+tags = ["minicrypt", "symmetric"]
+
+[[concept]]
+id = "ae"
+name = "Authenticated encryption"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["authenticated encryption", "IND-CCA symmetric encryption", "encrypt-then-MAC"]
+acronyms = ["AEAD"]
+summary = "Symmetric encryption that is IND-CPA and INT-CTXT, hence IND-CCA. Encrypt-then-MAC with an IND-CPA scheme and a strongly unforgeable MAC achieves it generically."
+refs = ["BN00", "KL20"]
+tags = ["minicrypt", "symmetric"]
+
+[[concept]]
+id = "uowhf"
+name = "Universal one-way hash function"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["universal one-way hash function", "universal one-way hash functions", "target collision resistant hash", "target collision-resistant hash function"]
+acronyms = ["UOWHF", "UOWHFs", "TCR"]
+summary = "A keyed compressing family where, for an x chosen before the key, finding x' != x with h_k(x') = h_k(x) is hard. Naor and Yung built it from one-way permutations; Rompel from any one-way function."
+refs = ["NY89", "Rom90"]
+tags = ["minicrypt", "hash"]
+
+[[concept]]
+id = "ots"
+name = "One-time signature"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["one-time signature", "one-time signatures", "Lamport signature", "Lamport signatures"]
+acronyms = ["OTS"]
+summary = "A signature scheme secure when each key signs a single message. Lamport's scheme uses only a one-way function."
+refs = ["Lam79"]
+tags = ["minicrypt", "signature"]
+
+[[concept]]
+id = "signature"
+name = "Digital signature (EUF-CMA)"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["digital signature", "digital signatures", "signature scheme", "signature schemes"]
+summary = "A public-key scheme (Gen, Sign, Vrfy) that is existentially unforgeable under adaptive chosen-message attack. Exists if and only if one-way functions exist (Rompel), so signatures live in Minicrypt despite being public-key."
+refs = ["GMR88", "NY89", "Rom90"]
+tags = ["minicrypt", "signature", "public-key"]
+
+[[concept]]
+id = "commitment"
+name = "Commitment scheme"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["commitment scheme", "commitment schemes", "bit commitment", "bit commitments"]
+summary = "A two-phase protocol (commit, open) that is hiding (the commitment reveals nothing about the value) and binding (it cannot be opened to two values). At least one of the two properties must be computational."
+refs = ["Nao91", "Gol01"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "commitment_sb"
+name = "Statistically binding commitment"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["statistically binding commitment", "statistically binding commitments", "perfectly binding commitment", "perfectly binding commitments"]
+summary = "A commitment that is binding against unbounded senders and computationally hiding. Naor's two-round scheme builds it from any PRG."
+refs = ["Nao91"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "commitment_sh"
+name = "Statistically hiding commitment"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["statistically hiding commitment", "statistically hiding commitments", "perfectly hiding commitment", "perfectly hiding commitments"]
+summary = "A commitment that hides against unbounded receivers and is computationally binding. Constructed from any one-way function by Haitner, Nguyen, Ong, Reingold and Vadhan; from collision-resistant hashing with constant rounds."
+refs = ["HNORV09", "HM96"]
+tags = ["minicrypt"]
+
+[[concept]]
+id = "zk_np"
+name = "Zero-knowledge proofs for NP"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["zero-knowledge proofs for NP", "zero-knowledge proof for NP", "zero-knowledge proofs for all of NP", "computational zero-knowledge proofs for NP"]
+summary = "Interactive proofs with computational zero knowledge for every NP language. GMW obtain them from any commitment scheme, hence from one-way functions; conversely, non-trivial zero knowledge requires one-way functions (Ostrovsky-Wigderson)."
+refs = ["GMW91", "OW93"]
+tags = ["minicrypt", "zk"]
+
+[[concept]]
+id = "coin_flipping"
+name = "Coin flipping"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["coin flipping", "coin-flipping", "coin tossing", "coin-tossing protocol"]
+summary = "A two-party protocol producing an unbiased common random bit. Follows from commitments."
+refs = ["Gol04"]
+tags = ["minicrypt", "protocol"]
+
+[[concept]]
+id = "crhf"
+name = "Collision-resistant hash function"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["collision-resistant hash function", "collision-resistant hash functions", "collision resistant hash", "collision-resistant hashing", "collision-free hash"]
+acronyms = ["CRHF", "CRHFs", "CRH"]
+summary = "A keyed compressing family in which finding any collision is hard for a PPT adversary given the key. Implies one-way functions, but there is no black-box construction from one-way functions or permutations (Simon). Gives constant-round statistically hiding commitments and Kilian-style succinct arguments."
+refs = ["Dam87", "Sim98", "HM96"]
+tags = ["hash"]
+
+[[concept]]
+id = "random_oracle"
+name = "Random oracle"
+kind = "model"
+world = "minicrypt"
+aliases = ["random oracle", "random oracles"]
+summary = "A uniformly random function available to all parties as an oracle. As a 'primitive' it is in Minicrypt: relative to a random oracle every key agreement can be broken with O(n^2) queries (Impagliazzo-Rudich, Barak-Mahmoody)."
+refs = ["BR93", "IR89", "BM09"]
+tags = ["idealized"]
+
+# --------------------------------------------------------------- Cryptomania
+[[concept]]
+id = "key_agreement"
+name = "Key agreement"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["key agreement", "key exchange", "key-exchange protocol", "key-agreement protocol"]
+acronyms = ["KA", "KEX"]
+summary = "A protocol over a public channel after which two parties share a key that is pseudorandom to an eavesdropper. Its existence separates Cryptomania from Minicrypt: it cannot be built from one-way permutations in a black-box way."
+refs = ["DH76", "IR89", "Imp95"]
+tags = ["cryptomania", "public-key"]
+
+[[concept]]
+id = "pke"
+name = "Public-key encryption (IND-CPA)"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["public-key encryption", "public key encryption", "public-key cryptosystem", "public-key encryption scheme"]
+acronyms = ["PKE"]
+summary = "Encryption with a public encryption key that is indistinguishable under chosen-plaintext attack. Equivalent to two-message key agreement."
+refs = ["DH76", "GM84", "Gol04"]
+tags = ["cryptomania", "public-key"]
+
+[[concept]]
+id = "pke_cca"
+name = "CCA-secure public-key encryption"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["CCA-secure public-key encryption", "CCA-secure encryption", "chosen-ciphertext secure encryption", "CCA2-secure encryption", "IND-CCA2 secure encryption"]
+summary = "Public-key encryption that is IND-CCA2 (equivalently NM-CCA2). Known from IND-CPA PKE plus NIZK (Naor-Yung, Dolev-Dwork-Naor), from IBE (Canetti-Halevi-Katz), from DDH (Cramer-Shoup) and from LWE (Peikert-Waters); whether IND-CPA alone suffices is open."
+refs = ["NY90", "DDN00", "CS98", "CHK04", "PW08"]
+tags = ["cryptomania", "public-key"]
+refines = { base = "pke", notion = "ind_cca2" }
+
+[[concept]]
+id = "tdp"
+name = "Trapdoor permutation"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["trapdoor permutation", "trapdoor permutations", "trapdoor one-way permutation"]
+acronyms = ["TDP", "TDPs"]
+summary = "A one-way permutation family that is easy to invert given a trapdoor. Implies IND-CPA public-key encryption via hard-core predicates. Neither public-key encryption nor oblivious transfer imply it in a black-box way."
+refs = ["Yao82", "GKMRV00", "Gol01"]
+tags = ["cryptomania", "public-key"]
+
+[[concept]]
+id = "etdp"
+name = "Enhanced trapdoor permutation"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["enhanced trapdoor permutation", "enhanced trapdoor permutations", "doubly enhanced trapdoor permutation"]
+summary = "A trapdoor permutation whose domain can be sampled obliviously (the permutation stays hard to invert given the sampling coins). The assumption used by the EGL oblivious transfer and FLS NIZK constructions."
+refs = ["EGL85", "Gol04", "FLS99"]
+tags = ["cryptomania"]
+
+[[concept]]
+id = "tdf"
+name = "Injective trapdoor function"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["trapdoor function", "trapdoor functions", "injective trapdoor function", "injective trapdoor functions"]
+acronyms = ["TDF", "TDFs"]
+summary = "An injective one-way function family invertible with a trapdoor. Gertner, Malkin and Reingold showed it does not follow from public-key encryption (trapdoor predicates) in a black-box way."
+refs = ["Yao82", "GMR01"]
+tags = ["cryptomania"]
+
+[[concept]]
+id = "lossy_tdf"
+name = "Lossy trapdoor function"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["lossy trapdoor function", "lossy trapdoor functions", "lossy function", "lossy functions"]
+summary = "A family with indistinguishable injective (trapdoor) and lossy modes. Yields injective trapdoor functions, CCA-secure encryption and collision-resistant hashing; constructed from DDH and LWE."
+refs = ["PW08"]
+tags = ["cryptomania", "lattice"]
+
+[[concept]]
+id = "ot"
+name = "Oblivious transfer"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["oblivious transfer", "1-out-of-2 oblivious transfer"]
+acronyms = ["OT"]
+summary = "A two-party protocol in which a receiver learns exactly one of the sender's two messages and the sender learns nothing about which. Complete for secure computation (Kilian). Incomparable with public-key encryption under black-box reductions."
+refs = ["EGL85", "Kil88", "GKMRV00"]
+tags = ["cryptomania", "mpc"]
+
+[[concept]]
+id = "mpc"
+name = "Secure multiparty computation"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["secure multiparty computation", "secure multi-party computation", "secure two-party computation", "secure computation", "garbled circuits", "garbled circuit"]
+acronyms = ["MPC", "2PC"]
+summary = "Protocols that compute any function of private inputs revealing only the output. Possible for every functionality given oblivious transfer (Yao, GMW, Kilian)."
+refs = ["Yao86", "GMW87", "Kil88"]
+tags = ["cryptomania", "mpc"]
+
+[[concept]]
+id = "pir"
+name = "Computational private information retrieval"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["private information retrieval", "single-server PIR", "single-database PIR"]
+acronyms = ["PIR"]
+summary = "A protocol letting a client retrieve the i-th entry of a server's database with communication sublinear in its size, without revealing i. Single-server PIR implies oblivious transfer."
+refs = ["DMO00"]
+tags = ["cryptomania"]
+
+[[concept]]
+id = "nizk_np"
+name = "NIZK for NP"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["non-interactive zero-knowledge", "non-interactive zero knowledge", "NIZK proof", "NIZK proofs", "NIZK argument", "NIZK arguments"]
+acronyms = ["NIZK", "NIZKs"]
+summary = "Single-message zero-knowledge proofs for NP in the common reference string model. Known from enhanced trapdoor permutations (FLS), pairings (GOS), LWE (Peikert-Shiehian, via correlation intractability) and iO plus OWF; impossible in the plain model for languages outside BPP."
+refs = ["FLS99", "GOS06", "PS19", "SW14", "GO94"]
+tags = ["cryptomania", "zk"]
+
+[[concept]]
+id = "ibe"
+name = "Identity-based encryption"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["identity-based encryption", "identity based encryption"]
+acronyms = ["IBE"]
+summary = "Public-key encryption where any string serves as a public key, with secret keys issued by an authority. From pairings (Boneh-Franklin) and lattices (GPV). Implies CCA-secure PKE (Canetti-Halevi-Katz)."
+refs = ["BF01", "GPV08", "CHK04"]
+tags = ["cryptomania", "pairing", "lattice"]
+
+[[concept]]
+id = "fhe"
+name = "Fully homomorphic encryption"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["fully homomorphic encryption", "fully-homomorphic encryption", "homomorphic encryption"]
+acronyms = ["FHE"]
+summary = "Public-key encryption supporting evaluation of arbitrary circuits on ciphertexts. Leveled FHE follows from LWE; unbounded-depth FHE via bootstrapping additionally assumes circular security."
+refs = ["Gen09", "BV11", "BGV12", "GSW13"]
+tags = ["cryptomania", "lattice"]
+
+[[concept]]
+id = "leveled_fhe"
+name = "Leveled fully homomorphic encryption"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["leveled fully homomorphic encryption", "leveled FHE", "levelled FHE"]
+summary = "Homomorphic encryption for circuits of a depth bound fixed at key generation. Follows from LWE alone."
+refs = ["BV11", "BGV12"]
+tags = ["cryptomania", "lattice"]
+
+[[concept]]
+id = "fe"
+name = "Functional encryption"
+kind = "primitive"
+world = "obfustopia"
+aliases = ["functional encryption"]
+acronyms = ["FE"]
+summary = "Encryption where a key sk_f reveals exactly f(m) from an encryption of m. General (collusion-resistant, compact) FE for circuits is equivalent to iO up to sub-exponential losses."
+refs = ["GGHRSW13"]
+tags = ["obfuscation"]
+
+[[concept]]
+id = "witness_encryption"
+name = "Witness encryption"
+kind = "primitive"
+world = "obfustopia"
+aliases = ["witness encryption"]
+acronyms = ["WE"]
+summary = "Encryption to an NP statement x so that anyone holding a witness for x can decrypt, while for false statements the message stays hidden. Implied by iO."
+refs = ["GGHRSW13"]
+tags = ["obfuscation"]
+
+# --------------------------------------------------------------- Obfustopia
+[[concept]]
+id = "io"
+name = "Indistinguishability obfuscation"
+kind = "primitive"
+world = "obfustopia"
+aliases = ["indistinguishability obfuscation", "indistinguishability obfuscator", "indistinguishability obfuscators"]
+acronyms = ["iO"]
+summary = "An efficient compiler such that obfuscations of functionally equivalent circuits of the same size are indistinguishable. Constructed from well-founded assumptions (LPN over F_p, DLIN, PRGs in NC0, SXDH) by Jain, Lin and Sahai. With one-way functions it yields most of cryptography (Sahai-Waters)."
+refs = ["BGIRSVY12", "GGHRSW13", "SW14", "JLS21"]
+tags = ["obfustopia", "obfuscation"]
+
+[[concept]]
+id = "subexp_io"
+name = "Sub-exponentially secure iO"
+kind = "primitive"
+world = "obfustopia"
+aliases = ["sub-exponentially secure iO", "subexponentially secure iO", "sub-exponentially secure indistinguishability obfuscation", "sub-exponentially hard indistinguishability obfuscation"]
+summary = "Indistinguishability obfuscation with distinguishing advantage 2^(-λ^ε) against sub-exponential adversaries; required by complexity-leveraging arguments such as the adaptively sound SNARGs of Waters and Wu."
+refs = ["WW24a", "JLS21"]
+tags = ["obfustopia", "obfuscation"]
+
+[[concept]]
+id = "vbb_obfuscation"
+name = "Virtual black-box obfuscation"
+kind = "primitive"
+world = "obfustopia"
+aliases = ["virtual black-box obfuscation", "virtual black box obfuscation", "VBB obfuscation", "black-box obfuscation"]
+acronyms = ["VBB"]
+summary = "An obfuscator whose output leaks nothing beyond oracle access to the function. Impossible for general circuit families (Barak et al.), which motivated iO."
+refs = ["BGIRSVY12"]
+tags = ["obfuscation"]
+
+# ------------------------------------------------------- arguments and proofs
+[[concept]]
+id = "succinct_argument"
+name = "Succinct interactive argument for NP"
+kind = "primitive"
+aliases = ["succinct argument", "succinct arguments", "succinct interactive argument", "Kilian's protocol", "Kilian protocol"]
+summary = "An interactive argument for NP with communication polylogarithmic in the witness length. Kilian combines a PCP with a Merkle tree over a collision-resistant hash in four messages."
+refs = ["Kil92", "Tha22"]
+tags = ["snark", "succinct"]
+
+[[concept]]
+id = "snarg"
+name = "SNARG"
+kind = "primitive"
+aliases = ["succinct non-interactive argument", "succinct non-interactive arguments", "succinct non-interactive argument system"]
+acronyms = ["SNARG", "SNARGs"]
+summary = "A succinct non-interactive argument: a single short, quickly verifiable proof that x is in L, sound against efficient provers. In the ROM from PCPs or IOPs (Micali, BCS); in the standard model, black-box proofs from falsifiable assumptions are ruled out for adaptive soundness (Gentry-Wichs)."
+refs = ["Mic00", "BCS16", "GW11"]
+tags = ["snark", "succinct"]
+
+[[concept]]
+id = "snarg_adaptive_np"
+name = "Adaptively sound SNARG for NP"
+kind = "primitive"
+aliases = ["adaptively sound SNARG", "adaptively-sound SNARG", "adaptively sound SNARGs", "adaptively-sound SNARGs", "adaptive soundness for SNARGs"]
+summary = "A SNARG for NP that remains sound when the prover chooses the false statement after seeing the CRS. Gentry and Wichs rule out black-box reductions to falsifiable assumptions; Waters and Wu construct one from sub-exponentially secure iO and one-way functions."
+refs = ["GW11", "WW24a", "WW24b", "WZ24"]
+tags = ["snark", "succinct"]
+
+[[concept]]
+id = "snarg_p"
+name = "SNARG for P"
+kind = "primitive"
+aliases = ["SNARG for P", "SNARGs for P", "delegation for P", "non-interactive delegation"]
+summary = "Succinct non-interactive arguments for deterministic polynomial-time computations. Constructed from LWE by Choudhuri, Jain and Jin (via batch arguments for NP)."
+refs = ["CJJ21", "KRR14"]
+tags = ["snark", "succinct", "lattice"]
+
+[[concept]]
+id = "batch_argument"
+name = "Batch argument for NP"
+kind = "primitive"
+aliases = ["batch argument", "batch arguments", "non-interactive batch argument", "batch NP arguments"]
+acronyms = ["BARG", "BARGs"]
+summary = "A non-interactive argument for k NP statements whose length grows sublinearly (ideally polylogarithmically) in k. From LWE (Choudhuri-Jain-Jin) and from bilinear maps; the main stepping stone to SNARGs for P."
+refs = ["CJJ21"]
+tags = ["snark", "succinct", "lattice"]
+
+[[concept]]
+id = "snark"
+name = "SNARK"
+kind = "primitive"
+aliases = ["succinct non-interactive argument of knowledge", "succinct non-interactive arguments of knowledge"]
+acronyms = ["SNARK", "SNARKs"]
+summary = "A SNARG with knowledge soundness: an extractor recovers a witness from any convincing prover. Exists in the ROM (Micali, Valiant, BCS) and from knowledge-type assumptions; knowledge soundness is inherently non-falsifiable in the standard model."
+refs = ["Mic00", "Val08", "BCCT12", "BCS16"]
+tags = ["snark", "succinct"]
+
+[[concept]]
+id = "zk_snark"
+name = "zkSNARK"
+kind = "primitive"
+aliases = ["zero-knowledge SNARK", "zero-knowledge SNARKs", "zk-SNARK", "zk-SNARKs", "preprocessing zkSNARK"]
+acronyms = ["zkSNARK", "zkSNARKs"]
+summary = "A SNARK that is also zero knowledge. Groth16, PLONK and Marlin are the canonical pairing-based examples; transparent ones come from IOPs compiled with BCS."
+refs = ["Gro16", "GWC19", "CHMMVW20", "BCS16"]
+tags = ["snark", "zk", "succinct"]
+
+[[concept]]
+id = "ecrh"
+name = "Extractable collision-resistant hash"
+kind = "primitive"
+aliases = ["extractable collision-resistant hash", "extractable collision resistant hash", "extractable collision-resistant hash functions"]
+acronyms = ["ECRH", "ECRHs"]
+summary = "A collision-resistant hash family with a knowledge property: any efficient algorithm that outputs a valid image 'knows' a preimage. Bitansky, Canetti, Chiesa and Tromer obtain SNARKs from it and show SNARKs essentially imply it."
+refs = ["BCCT12"]
+tags = ["snark", "knowledge"]
+
+[[concept]]
+id = "pcs"
+name = "Polynomial commitment scheme"
+kind = "primitive"
+aliases = ["polynomial commitment", "polynomial commitments", "polynomial commitment scheme", "polynomial commitment schemes", "multilinear polynomial commitment"]
+acronyms = ["PCS", "PCSs"]
+summary = "A commitment to a polynomial with succinct evaluation proofs, binding the committer to one polynomial. Compiles polynomial IOPs into SNARKs; instantiated by KZG (pairings), IPA (discrete log), FRI/STIR/WHIR/Brakedown/Basefold (hashing) and Greyhound (lattices)."
+refs = ["KZG10", "BCCGP16", "BBHR18", "NS24"]
+tags = ["snark"]
+
+[[concept]]
+id = "vector_commitment"
+name = "Vector commitment"
+kind = "primitive"
+aliases = ["vector commitment", "vector commitments", "Merkle tree", "Merkle trees", "Merkle commitment"]
+summary = "A commitment to a vector with short openings of individual positions. Merkle trees over a collision-resistant hash are the standard instance used in Kilian and BCS."
+refs = ["Mer78", "Kil92", "BCS16"]
+tags = ["snark", "hash"]
+
+[[concept]]
+id = "iop"
+name = "Interactive oracle proof"
+kind = "primitive"
+aliases = ["interactive oracle proof", "interactive oracle proofs", "polynomial IOP", "polynomial IOPs", "polynomial interactive oracle proof"]
+acronyms = ["IOP", "IOPs", "PIOP", "PIOPs"]
+summary = "A multi-round interactive proof in which the verifier has oracle access to prover messages. Generalizes PCPs and interactive proofs; compiled to SNARGs in the ROM by the BCS transformation when round-by-round (state-restoration) sound."
+refs = ["BCS16", "RRR16"]
+tags = ["snark", "information-theoretic"]
+
+[[concept]]
+id = "pcp"
+name = "Probabilistically checkable proof"
+kind = "primitive"
+aliases = ["probabilistically checkable proof", "probabilistically checkable proofs", "PCP theorem"]
+acronyms = ["PCP", "PCPs"]
+summary = "A proof string from which a verifier reads O(1) symbols using O(log n) random bits. NP = PCP[O(log n), O(1)] (the PCP theorem). Basis of Kilian and Micali arguments."
+refs = ["AS98", "ALMSS98", "Din07"]
+tags = ["snark", "information-theoretic", "complexity"]
+
+[[concept]]
+id = "ivc"
+name = "Incrementally verifiable computation"
+kind = "primitive"
+aliases = ["incrementally verifiable computation", "proof-carrying data", "recursive proof composition", "recursive SNARKs", "recursive arguments"]
+acronyms = ["IVC", "PCD"]
+summary = "Proofs for long computations that are updated step by step with constant verification cost; PCD generalizes to DAGs. Built from SNARKs with knowledge soundness, accumulation schemes or folding schemes; in practice the random oracle is instantiated inside the recursion circuit."
+refs = ["Val08", "BCMS20", "KST22"]
+tags = ["snark", "recursion"]
+
+[[concept]]
+id = "folding_scheme"
+name = "Folding scheme"
+kind = "primitive"
+aliases = ["folding scheme", "folding schemes", "accumulation scheme", "accumulation schemes", "split accumulation"]
+summary = "A protocol reducing the task of checking two instances of a relation to checking one, with a cheap verifier; the core of Nova-style IVC and of accumulation-based PCD."
+refs = ["KST22", "BCMS20", "BC23"]
+tags = ["snark", "recursion"]
+
+[[concept]]
+id = "lookup_argument"
+name = "Lookup argument"
+kind = "primitive"
+aliases = ["lookup argument", "lookup arguments", "lookup table", "lookup tables", "lookup singularity"]
+summary = "An argument that every entry of a committed vector lies in a (possibly huge, structured) table. Plookup, Caulk, LogUp and Lasso are representative."
+refs = ["GW20", "ZBKMNS22", "Hab22", "STW24"]
+tags = ["snark"]
+
+[[concept]]
+id = "sigma_protocol"
+name = "Sigma protocol"
+kind = "primitive"
+aliases = ["sigma protocol", "sigma protocols", "Σ-protocol", "Σ-protocols", "three-move protocol", "3-move protocol"]
+summary = "A three-message public-coin proof (commitment, challenge, response) with special soundness and honest-verifier zero knowledge. Schnorr's protocol is the archetype; OR-composition gives witness indistinguishability."
+refs = ["Sch91", "CDS94"]
+tags = ["zk"]

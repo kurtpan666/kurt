@@ -1,0 +1,56 @@
+% ============================================================================
+% Relations among security notions, and open questions with the concepts they
+% concern (used by the research assistant to propose extensions).
+% ============================================================================
+
+% ------------------------------------------------------------- encryption
+@cite("BDPR98") notion_implies(ind_cca2, ind_cca1).
+@cite("BDPR98") notion_implies(ind_cca1, ind_cpa).
+@cite("BDPR98") notion_implies(nm_cca2, ind_cca2).
+@cite("BDPR98") @note("IND-CCA2 and NM-CCA2 are equivalent.") notion_implies(ind_cca2, nm_cca2).
+@cite("BDPR98") notion_implies(nm_cpa, ind_cpa).
+@cite("BDPR98") notion_implies(nm_cca2, nm_cpa).
+@cite("BDPR98") @note("Assuming IND-CPA schemes exist, some are malleable.") notion_separated(ind_cpa, nm_cpa).
+@cite("BDPR98") notion_separated(nm_cpa, ind_cca1).
+@cite("BDPR98") notion_separated(ind_cca1, nm_cpa).
+
+@id(bn00_composition) @cite("BN00")
+@note("IND-CPA together with integrity of ciphertexts gives IND-CCA.")
+has_notion(S, ind_cca2) :- has_notion(S, ind_cpa), has_notion(S, int_ctxt).
+
+% ------------------------------------------------------------- signatures
+@status(definition) @cite("BN00") notion_implies(suf_cma, euf_cma).
+
+% ---------------------------------------------------------- proof systems
+@status(definition) @cite("GMR89") notion_implies(knowledge_soundness, soundness).
+@status(definition) @cite("GW11") notion_implies(adaptive_soundness, soundness).
+@cite("CDS94") @note("Via rewinding, with knowledge error about 1/|challenge space|.") notion_implies(special_soundness, knowledge_soundness).
+@status(definition) @cite("DDN00") notion_implies(simulation_extractability, knowledge_soundness).
+@status(definition) @cite("Gol01") notion_implies(zero_knowledge, hvzk).
+@cite("Gol01") notion_implies(zero_knowledge, witness_indistinguishability).
+@cite("BCS16") notion_implies(rbr_soundness, soundness).
+
+% --------------------------------------------------------- open questions
+@status(definition) concerns(p_vs_np, np).
+@status(definition) concerns(p_vs_np, p).
+@status(definition) concerns(np_vs_ppoly, ppoly).
+@status(definition) concerns(bpp_vs_p, bpp).
+@status(definition) concerns(np_vs_conp, conp).
+@status(definition) concerns(owf_from_np_hardness, owf).
+@status(definition) concerns(owf_from_np_hardness, distnp_hard).
+@status(definition) concerns(cca_from_cpa, pke_cca).
+@status(definition) concerns(cca_from_cpa, pke).
+@status(definition) concerns(pq_io, io).
+@status(definition) concerns(pq_io, lwe).
+@status(definition) concerns(snark_from_falsifiable, snark).
+@status(definition) concerns(snark_from_falsifiable, snarg).
+@status(definition) concerns(snark_from_falsifiable, snarg_adaptive_np).
+@status(definition) concerns(fs_standard_model, fiat_shamir).
+@status(definition) concerns(fs_standard_model, correlation_intractability).
+@status(definition) concerns(proximity_beyond_johnson, fri).
+@status(definition) concerns(proximity_beyond_johnson, stir).
+@status(definition) concerns(proximity_beyond_johnson, whir).
+@status(definition) concerns(proximity_beyond_johnson, proximity_gaps).
+@status(definition) concerns(zk_constant_round, zk_np).
+@status(definition) concerns(relativized_recursion, ivc).
+@status(definition) concerns(relativized_recursion, folding_scheme).

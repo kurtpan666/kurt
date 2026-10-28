@@ -1,0 +1,22 @@
+# Randomized counter-style encryption Enc_k(m) = (r, F_k(r) xor m) from a PRF,
+# IND-CPA secure up to a birthday term in the nonce length n.
+
+proof prf_encryption_ind_cpa {
+  title "PRF-based encryption is IND-CPA up to the birthday bound"
+  poly q          # number of encryption queries
+  bits n          # nonce length, Theta(lambda)
+  assume PRF
+
+  game G0 "IND-CPA game with F_k for a uniform key k"
+  game G1 "F_k replaced by a truly random function"
+  game G2 "the challenge pad is fresh and uniform"
+
+  hop G0 -> G1 : reduction PRF by B "B answers encryption queries with its PRF oracle"
+  hop G1 -> G2 : bad q*(q-1)/2^(n+1) "the challenge nonce collides with an earlier nonce"
+
+  final G2 = 1/2
+  advantage = 2 * |Pr[G0] - 1/2|
+  claim 2*Adv[PRF](B) + q^2/2^n
+
+  concrete q = 2^32, n = 128, Adv[PRF] = 2^-100
+}
