@@ -1,6 +1,16 @@
 [package]
 name = "kurt-oracle"
-version = "0.1.0"
-edition = "2024"
+description = "Optional language-model oracle for Kurt: proposes hypotheses and queries, never trusted."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

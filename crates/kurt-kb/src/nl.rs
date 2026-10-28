@@ -18,6 +18,11 @@ pub enum Intent {
         from: String,
         to: String,
     },
+    /// Do X and Y together yield Z?
+    Joint {
+        from: Vec<String>,
+        to: String,
+    },
     /// What follows from X?
     Consequences {
         of: String,
@@ -113,6 +118,31 @@ pub fn interpret(kb: &KnowledgeBase, question: &str) -> Interpretation {
     } else if has(&["barrier", "obstacle", "why is it hard", "why hard"]) && first.is_some() {
         let x = first.clone().unwrap_or_default();
         (Intent::Barriers { of: x.clone() }, Some(format!("barrier(B, {x})")))
+    } else if let Some((from, to)) = joint_sources(kb, &concepts, &main_lower)
+        && has(&[
+            " imply",
+            " implies",
+            "yield",
+            " give",
+            " get",
+            " from ",
+            "build",
+            "construct",
+            "obtain",
+            "→",
+            "=>",
+            "->",
+            "⇒",
+        ])
+    {
+        for f in &from {
+            let h = format!("holds({f})");
+            if !hypotheses.contains(&h) {
+                hypotheses.push(h);
+            }
+        }
+        let q = format!("holds({to})");
+        (Intent::Joint { from, to }, Some(q))
     } else if let (Some(a), Some(b)) = (&first, &second)
         && (has(&[" imply", " implies", "yield", " give", " from ", "build", "construct", "→", "=>", "->", "⇒"]))
         && !has(&["what does", "what can", "consequence"])
@@ -169,6 +199,30 @@ pub fn interpret(kb: &KnowledgeBase, question: &str) -> Interpretation {
     concepts.dedup();
     let reading = describe(kb, &intent, &hypotheses);
     Interpretation { intent, query, hypotheses, concepts, reading }
+}
+
+/// "A plus B gives C", "C from A and B": several sources joined by a
+/// conjunction and one target. Returns (sources, target).
+fn joint_sources(kb: &KnowledgeBase, concepts: &[String], lower: &str) -> Option<(Vec<String>, String)> {
+    if concepts.len() < 3 {
+        return None;
+    }
+    let joined =
+        [" plus ", " and ", " together with ", " combined with ", " + ", " with "].iter().any(|w| lower.contains(w));
+    if !joined {
+        return None;
+    }
+    let usable =
+        |c: &String| kb.concept(c).is_some_and(|k| matches!(k.kind, Kind::Primitive | Kind::Assumption | Kind::Model));
+    let target_first =
+        lower.contains(" from ") && ["build", "construct", "get", "obtain"].iter().any(|w| lower.contains(w));
+    let (target, sources): (String, Vec<String>) = if target_first {
+        (concepts[0].clone(), concepts[1..].to_vec())
+    } else {
+        (concepts[concepts.len() - 1].clone(), concepts[..concepts.len() - 1].to_vec())
+    };
+    let sources: Vec<String> = sources.into_iter().filter(|c| usable(c) && *c != target).collect();
+    (sources.len() >= 2 && kb.concept(&target).is_some()).then_some((sources, target))
 }
 
 fn looks_like_query(q: &str) -> bool {
@@ -418,6 +472,9 @@ fn describe(kb: &KnowledgeBase, intent: &Intent, hyps: &[String]) -> String {
     let n = |id: &str| kb.display(&Term::sym(id));
     let mut s = match intent {
         Intent::Implies { from, to } => format!("Does {} yield {}?", n(from), n(to)),
+        Intent::Joint { from, to } => {
+            format!("Do {} together yield {}?", from.iter().map(|f| n(f)).collect::<Vec<_>>().join(" and "), n(to))
+        }
         Intent::Consequences { of } => format!("What follows from {}?", n(of)),
         Intent::Constructions { of } => format!("What yields {}?", n(of)),
         Intent::Holds { of } => format!("Does {} follow from the hypotheses?", n(of)),
@@ -453,6 +510,13 @@ mod tests {
 
         let i = interpret(&kb, "Can we build public-key encryption from one-way functions?");
         assert_eq!(i.intent, Intent::Implies { from: "owf".into(), to: "pke".into() });
+
+        let i = interpret(&kb, "Does iO plus one-way functions give public-key encryption?");
+        assert_eq!(i.intent, Intent::Joint { from: vec!["io".into(), "owf".into()], to: "pke".into() });
+        assert_eq!(i.query.as_deref(), Some("holds(pke)"));
+        assert_eq!(i.hypotheses, vec!["holds(io)", "holds(owf)"]);
+        let i = interpret(&kb, "Can we build PKE from iO and one-way functions?");
+        assert_eq!(i.intent, Intent::Joint { from: vec!["io".into(), "owf".into()], to: "pke".into() });
 
         let i = interpret(&kb, "What does a PRG give?");
         assert_eq!(i.intent, Intent::Consequences { of: "prg".into() });

@@ -1,6 +1,34 @@
 [package]
 name = "kurt"
-version = "0.1.0"
-edition = "2024"
+description = "Kurt, a cryptographic research assistant: verifiable reasoning about provable cryptography and complexity theory, paper analysis, and formal tools."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+default-run = "kurt"
+
+[[bin]]
+name = "kurt"
+path = "src/main.rs"
 
 [dependencies]
+kurt-kernel.workspace = true
+kurt-logic.workspace = true
+kurt-kb.workspace = true
+kurt-games.workspace = true
+kurt-paper.workspace = true
+kurt-formal.workspace = true
+kurt-corpus.workspace = true
+kurt-server.workspace = true
+kurt-oracle.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

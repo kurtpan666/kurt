@@ -27,9 +27,60 @@ pub struct Proof {
     pub conditional: bool,
     pub citations: Vec<String>,
     pub text: String,
+    /// The certificate's lines in readable form.
+    pub steps: Vec<ProofStep>,
     /// Independent derivations of the same goal (each kernel-checked).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<Proof>,
+}
+
+/// One line of a certificate, for display.
+#[derive(Clone, Debug, Serialize)]
+pub struct ProofStep {
+    /// The atom in Kurt Logic syntax.
+    pub atom: String,
+    /// A sentence with concept names.
+    pub text: String,
+    /// `axiom`, `hypothesis`, `builtin` or `rule`.
+    pub by: &'static str,
+    /// The fact or rule used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Lines (0-based) discharging the rule's premises.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub from: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cite: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// Readable steps of a certificate.
+pub fn steps_of(kb: &KnowledgeBase, cert: &Certificate) -> Vec<ProofStep> {
+    cert.lines
+        .iter()
+        .map(|l| {
+            let (by, name, from, meta) = match &l.by {
+                Justification::Axiom { fact } => {
+                    ("axiom", Some(fact.clone()), Vec::new(), kb.theory().fact(fact).map(|f| &f.meta))
+                }
+                Justification::Hypothesis => ("hypothesis", None, Vec::new(), None),
+                Justification::Builtin => ("builtin", None, Vec::new(), None),
+                Justification::Rule { rule, from, .. } => {
+                    ("rule", Some(rule.clone()), from.clone(), kb.theory().rule(rule).map(|r| &r.meta))
+                }
+            };
+            ProofStep {
+                atom: l.atom.pretty(),
+                text: crate::maps::render_fact(kb, &l.atom),
+                by,
+                name,
+                from,
+                cite: meta.map(|m| m.cite.clone()).unwrap_or_default(),
+                note: meta.and_then(|m| m.note.clone()),
+            }
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -144,6 +195,7 @@ fn wrap(kb: &KnowledgeBase, model: &Model, id: FactId, cert: Certificate) -> Pro
     let checked = kb.check(&cert);
     let citations = citations_of(kb, &cert);
     let text = cert.render_text();
+    let steps = steps_of(kb, &cert);
     match checked {
         Ok(ok) => Proof {
             pretty: goal.pretty(),
@@ -155,6 +207,7 @@ fn wrap(kb: &KnowledgeBase, model: &Model, id: FactId, cert: Certificate) -> Pro
             certificate: cert,
             citations,
             text,
+            steps: steps.clone(),
             alternatives: Vec::new(),
         },
         Err(e) => Proof {
@@ -167,6 +220,7 @@ fn wrap(kb: &KnowledgeBase, model: &Model, id: FactId, cert: Certificate) -> Pro
             certificate: cert,
             citations,
             text,
+            steps: steps.clone(),
             alternatives: Vec::new(),
         },
     }

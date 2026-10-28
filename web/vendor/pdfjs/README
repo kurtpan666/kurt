@@ -1,0 +1,7 @@
+PDF.js (pdfjs-dist 6.4.299), https://mozilla.github.io/pdf.js/
+Copied unmodified from the npm package: build/pdf.min.mjs, build/pdf.worker.min.mjs
+and standard_fonts/. Licensed under the Apache License 2.0 (see LICENSE);
+the fonts carry their own licenses in standard_fonts/.
+polyfill.mjs and worker.mjs are Kurt's own: they add built-ins PDF.js 6
+expects (Map.prototype.getOrInsertComputed, Math.sumPrecise, ...) for
+browsers that do not have them yet.
