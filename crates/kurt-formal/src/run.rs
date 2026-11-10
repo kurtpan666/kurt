@@ -37,8 +37,22 @@ fn drain(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> 
 /// Runs `program args...` in `cwd`, killing the whole process group after
 /// `timeout` (tools such as Tamarin spawn helper processes).
 pub fn run_command(program: &Path, args: &[String], cwd: Option<&Path>, timeout: Duration) -> std::io::Result<Output> {
+    run_command_env(program, args, cwd, timeout, &[])
+}
+
+/// [`run_command`] with extra environment variables.
+pub fn run_command_env(
+    program: &Path,
+    args: &[String],
+    cwd: Option<&Path>,
+    timeout: Duration,
+    env: &[(&str, &str)],
+) -> std::io::Result<Output> {
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
     if let Some(d) = cwd {
         cmd.current_dir(d);
     }

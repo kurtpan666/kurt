@@ -1,0 +1,19 @@
+# The original Needham-Schroeder public-key protocol (1978). An honest A that
+# starts a session with a dishonest agent M lets M impersonate A to B (Lowe
+# 1995): ProVerif and Tamarin report that nb is not secret in B's sessions
+# and that B's agreement with A fails. Compare needham_schroeder_lowe.anb.
+
+protocol NS {
+  title "Needham-Schroeder public-key protocol"
+  roles A, B
+  A knows skA, pk(skB)
+  B knows skB, pk(skA)
+
+  A -> B : aenc(<na, A>, pk(skB))
+  B -> A : aenc(<na, nb>, pk(skA))
+  A -> B : aenc(nb, pk(skB))
+
+  secret nb of A, B
+  authenticate A -> B on na
+  authenticate B -> A on nb
+}

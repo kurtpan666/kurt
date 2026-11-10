@@ -1,0 +1,21 @@
+[package]
+name = "kurt-tex"
+description = "LaTeX for Kurt: a tolerant structural reader (sections, statements, proofs, labels, macros), conversion to plain text, BibTeX, log diagnostics, and compilation with SyncTeX."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+kurt-formal.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

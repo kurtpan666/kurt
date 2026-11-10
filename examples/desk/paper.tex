@@ -1,0 +1,168 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1.15in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=blue!55!black,citecolor=green!35!black]{hyperref}
+\usepackage[capitalise]{cleveref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{construction}[theorem]{Construction}
+
+% Notation.
+\newcommand{\bits}{\{0,1\}}
+\newcommand{\secpar}{\lambda}
+\newcommand{\negl}{\mathsf{negl}}
+\newcommand{\Adv}[2]{\mathsf{Adv}^{\mathsf{#1}}_{#2}}
+\newcommand{\G}{\mathsf{G}}
+\newcommand{\Gm}[1]{\mathsf{G}_{#1}}
+\newcommand{\adv}{\mathcal{A}}
+\newcommand{\dist}{\mathcal{D}}
+\DeclareMathOperator{\Com}{Commit}
+
+\title{Commitments from Pseudorandomness,\\ and a Suspicious Encryption Scheme}
+\author{Ada Example \and Bertrand Placeholder}
+\date{Kurt Demonstration Institute}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This synthetic paper exercises Kurt. We recall one-way functions,
+pseudorandom generators and commitment schemes, prove that Naor's commitment
+scheme is statistically binding and computationally hiding by a sequence of
+games, and state a Fiat-Shamir signature in the random oracle model whose
+proof uses the forking lemma. Finally, we claim a black-box construction of
+public-key encryption from any one-way function. Kurt should object to the
+last claim: it contradicts the Impagliazzo--Rudich separation.
+\end{abstract}
+
+\section{Introduction}
+
+Pseudorandom generators (PRGs) can be built from any one-way function (OWF)
+by the construction of H\aa stad, Impagliazzo, Levin and Luby~\cite{HILL99}.
+Naor~\cite{Nao91} showed that a PRG yields a statistically binding commitment
+scheme, which in turn gives zero-knowledge proofs for all of
+NP~\cite{GMW91}. Our results are \cref{thm:naor}, \cref{thm:schnorr} and
+\cref{thm:pke}. The last of these is deliberately false; see
+\cref{sec:suspicious}.
+
+\section{Preliminaries}
+
+We write $\secpar$ for the security parameter, $x \gets S$ for sampling $x$
+uniformly from a finite set $S$, and $\negl(\secpar)$ for a negligible
+function. Adversaries are probabilistic polynomial-time (PPT) algorithms.
+
+\begin{definition}[One-way function]\label{def:owf}
+A polynomial-time computable function $f\colon \bits^* \to \bits^*$ is
+\emph{one-way} if for every PPT adversary $\adv$,
+\[
+  \Pr_{x \gets \bits^n}\bigl[\, f(\adv(1^n, f(x))) = f(x) \,\bigr] \le \negl(n).
+\]
+\end{definition}
+
+\begin{definition}[Pseudorandom generator]\label{def:prg}
+A deterministic polynomial-time $\G\colon \bits^n \to \bits^{\ell(n)}$ with
+$\ell(n) > n$ is a \emph{pseudorandom generator} if for every PPT
+distinguisher $\dist$ the advantage
+\begin{equation}\label{eq:prg}
+  \Adv{prg}{\G}(\dist) =
+  \Bigl|\, \Pr_{s \gets \bits^n}[\dist(\G(s)) = 1]
+        - \Pr_{u \gets \bits^{\ell(n)}}[\dist(u) = 1] \,\Bigr|
+\end{equation}
+is negligible in $n$.
+\end{definition}
+
+\begin{definition}[Commitment scheme]\label{def:com}
+A \emph{commitment scheme} is a pair of protocols $(\Com, \mathsf{Open})$
+that is \emph{hiding} and \emph{binding}. It is \emph{statistically binding}
+if binding holds against computationally unbounded senders.
+\end{definition}
+
+\begin{lemma}\label{lem:stretch}
+If one-way functions exist, then pseudorandom generators with stretch
+$\ell(n) = 3n$ exist.
+\end{lemma}
+\begin{proof}
+By~\cite{HILL99} a one-way function yields a pseudorandom generator in the
+sense of \cref{def:prg}; iterating it stretches the output to any polynomial
+length.
+\end{proof}
+
+\section{Naor's Commitment}
+
+\begin{construction}\label{con:naor}
+Let $\G\colon \bits^n \to \bits^{3n}$ be a pseudorandom generator.
+\begin{enumerate}
+  \item The receiver sends a uniform string $r \gets \bits^{3n}$.
+  \item To commit to a bit $b$, the sender samples a seed $s \gets \bits^n$
+        and sends $c = \G(s) \oplus b \cdot r$.
+  \item To open, the sender reveals $(b, s)$.
+\end{enumerate}
+\end{construction}
+
+\begin{theorem}\label{thm:naor}
+Assuming the existence of pseudorandom generators, \cref{con:naor} is a
+statistically binding and computationally hiding commitment scheme. More
+precisely, binding fails with probability at most $2^{-n}$ over the choice
+of $r$, and for every PPT receiver $\adv$ there are distinguishers
+$\dist_1, \dist_2$ with
+\[
+  \Adv{hide}{}(\adv) \le \Adv{prg}{\G}(\dist_1) + \Adv{prg}{\G}(\dist_2).
+\]
+\end{theorem}
+\begin{proof}
+\emph{Binding.} A commitment $c$ can be opened to both bits only if
+$\G(s_0) \oplus \G(s_1) = r$ for some seeds $s_0, s_1$. There are $2^{2n}$
+pairs of seeds and $2^{3n}$ strings $r$, so by the union bound this happens
+with probability at most $2^{2n}/2^{3n} = 2^{-n}$.
+
+\emph{Hiding.} We use a sequence of games. Game $\Gm{0}$ is a commitment
+to $b = 0$, that is $c = \G(s)$. In Game $\Gm{1}$ we replace $\G(s)$ by a
+uniform string $u$; by \cref{lem:stretch} and \cref{def:prg},
+$|\Pr[\Gm{0}] - \Pr[\Gm{1}]| \le \Adv{prg}{\G}(\dist_1)$. In Game
+$\Gm{2}$ the sender sends $c = u \oplus r$, which is distributed exactly
+as in $\Gm{1}$. Game $\Gm{3}$ is a commitment to $b = 1$, that is
+$c = \G(s) \oplus r$, and
+$|\Pr[\Gm{2}] - \Pr[\Gm{3}]| \le \Adv{prg}{\G}(\dist_2)$. The claim
+follows by the triangle inequality.
+\end{proof}
+
+\begin{theorem}\label{thm:schnorr}
+In the random oracle model, the Fiat-Shamir transform of the Schnorr
+identification protocol is an EUF-CMA secure signature scheme under the
+discrete logarithm assumption.
+\end{theorem}
+\begin{proof}
+The reduction programs the random oracle to simulate signatures and then
+applies the forking lemma~\cite{PS00}: it rewinds the forger to the critical
+hash query and obtains two forgeries with distinct challenges, from which
+special soundness extracts the discrete logarithm. The reduction guesses the
+index of the critical query among $q$ hash queries, which loses a factor $q$.
+\end{proof}
+
+\section{A Suspicious Encryption Scheme}\label{sec:suspicious}
+
+\begin{theorem}\label{thm:pke}
+Assuming one-way functions exist, there is a fully black-box construction of
+public-key encryption that is IND-CPA secure.
+\end{theorem}
+\begin{proof}[Proof sketch]
+We combine the generator of \cref{lem:stretch} with the commitment of
+\cref{thm:naor} and argue security with hybrids $H_0, H_1, H_2$ in which the
+challenge ciphertext becomes independent of the message.
+\end{proof}
+
+\section{Outlook}
+
+Our signature relies on the discrete logarithm problem and is therefore not
+post-quantum secure. Polynomial commitments such as KZG, used in Groth16 and
+PLONK, are pairing-based and also succumb to quantum attacks. A lattice-based
+or hash-based variant, for instance with FRI, is left for future work.
+
+\bibliographystyle{alpha}
+\bibliography{refs}
+
+\end{document}

@@ -1101,6 +1101,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kurt-tex"
+version = "0.1.0"
+dependencies = [
+ "kurt-formal",
+ "regex",
+ "serde",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "kurt-viz"
 version = "0.1.0"
 dependencies = [

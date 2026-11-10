@@ -19,6 +19,7 @@ kurt-kb = { path = "crates/kurt-kb" }
 kurt-games = { path = "crates/kurt-games" }
 kurt-paper = { path = "crates/kurt-paper" }
 kurt-formal = { path = "crates/kurt-formal" }
+kurt-tex = { path = "crates/kurt-tex" }
 kurt-corpus = { path = "crates/kurt-corpus" }
 kurt-viz = { path = "crates/kurt-viz" }
 kurt-oracle = { path = "crates/kurt-oracle" }
