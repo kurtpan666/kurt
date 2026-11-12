@@ -20,6 +20,8 @@ There is one surface and one input. A file opens as a document, and what Kurt ca
 
 ![The atlas, focused on public-key encryption](docs/atlas.png)
 
+**Links to formal sources.** Select a sentence, an equation or a proof step in a PDF and link it to the lines of a Lean, Coq, EasyCrypt or other file that formalize it, with a status (formalized, partly, statement only, not formalized) and how closely the two match. Linked passages are underlined on the page; a click shows the formal source beside the text, and a counter says how much of the paper is covered. Links are kept next to the PDF in `paper.pdf.links.json`, and bundles in the formal-companion overlay format are read as well.
+
 **Formal tools.** Files for EasyCrypt, CryptoVerif, ProVerif, Tamarin, Verifpal, Squirrel, Coq, Lean, Isabelle, F*, Z3 and cvc5 are checked by the installed tool, with findings on the lines they concern. Protocols written in Alice-and-Bob notation (`.anb`) are drawn as a message chart and compiled to ProVerif, Tamarin and Verifpal models with dishonest participants. Game-hopping proofs export an EasyCrypt skeleton and an SMT-LIB check of the bound.
 
 **Literature.** The input also searches a corpus of papers, synced from [SNARK Express](https://news.snark.express) with its user-recorded relations (a paper breaks, fixes or supersedes another), and fetches papers by URL, ePrint number or arXiv identifier into the folder.

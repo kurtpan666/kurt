@@ -430,3 +430,25 @@ details > summary::-webkit-details-marker { display: none; }
 .toast button { font-weight: 600; text-decoration: underline; white-space: nowrap; }
 .drop-veil { position: fixed; inset: 10px; z-index: 300; display: none; place-items: center; border: 2px dashed var(--accent); border-radius: 18px; background: color-mix(in srgb, var(--accent-soft) 80%, transparent); color: var(--accent); font: 500 20px var(--serif); pointer-events: none; }
 .drop-veil.show { display: grid; }
+
+/* ------------------------------------------- links between text and formal source */
+.pdf-regions { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.hide-links .pdf-regions { display: none; }
+.pdf-region i { position: absolute; pointer-events: auto; cursor: pointer; border-radius: 2px; background: color-mix(in srgb, var(--c) 13%, transparent); box-shadow: inset 0 -1.5px 0 var(--c); transition: background .12s; }
+.pdf-region:hover i, .pdf-region.sel i { background: color-mix(in srgb, var(--c) 30%, transparent); }
+.pdf-region.formalized { --c: var(--ok); }
+.pdf-region.partial { --c: var(--warn); }
+.pdf-region.stated { --c: var(--accent); }
+.pdf-region.missing { --c: var(--bad); }
+.float-ask { gap: 0; padding: 0; overflow: hidden; }
+.float-ask button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; color: inherit; font-weight: 500; }
+.float-ask button + button { border-left: 1px solid color-mix(in srgb, var(--paper) 25%, transparent); }
+.float-ask button:hover { background: color-mix(in srgb, var(--paper) 14%, transparent); }
+.link-form { display: grid; gap: 9px; }
+.link-form label { display: grid; gap: 3px; font-size: 11.5px; color: var(--muted); }
+.link-form input, .link-form select, .link-form textarea { font: 13px var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--rule-2); border-radius: 7px; padding: 6px 8px; outline: 0; }
+.link-form input:focus, .link-form select:focus, .link-form textarea:focus { border-color: var(--accent); }
+.link-form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.link-list li { cursor: pointer; }
+.progress { height: 4px; border-radius: 2px; background: var(--rule); overflow: hidden; margin: 6px 0 12px; }
+.progress i { display: block; height: 100%; background: var(--ok); }

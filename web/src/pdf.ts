@@ -392,6 +392,49 @@ export class PdfView {
     return Math.max(0, (p.h - y) / p.h);
   }
 
+  /** The selected text as a region of its page: a box and one quad per line, in fractions of the page. */
+  selectionRegion(): { page: number; rect: number[]; quads: number[][]; text: string } | null {
+    const s = document.getSelection();
+    if (!s || s.isCollapsed || !this.root.contains(s.anchorNode)) return null;
+    const range = s.getRangeAt(0);
+    const start = (range.startContainer.nodeType === 1 ? (range.startContainer as Element) : range.startContainer.parentElement)?.closest<HTMLElement>(".pdf-page");
+    if (!start) return null;
+    const pr = start.getBoundingClientRect();
+    const f = (v: number) => Math.round(v * 1e6) / 1e6;
+    // Merge the fragments of each line into one quad.
+    const lines: { l: number; t: number; r: number; b: number }[] = [];
+    for (const r of range.getClientRects()) {
+      if (r.width < 1 || r.height < 1 || r.bottom < pr.top || r.top > pr.bottom) continue;
+      const hit = lines.find((x) => Math.abs((x.t + x.b) / 2 - (r.top + r.bottom) / 2) < r.height * 0.6);
+      if (hit) ((hit.l = Math.min(hit.l, r.left)), (hit.r = Math.max(hit.r, r.right)), (hit.t = Math.min(hit.t, r.top)), (hit.b = Math.max(hit.b, r.bottom)));
+      else lines.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+    }
+    if (!lines.length) return null;
+    const nx = (v: number) => f((v - pr.left) / pr.width);
+    const ny = (v: number) => f((v - pr.top) / pr.height);
+    const quads = lines.map((x) => [nx(x.l), ny(x.t), nx(x.r), ny(x.t), nx(x.r), ny(x.b), nx(x.l), ny(x.b)]);
+    const l = Math.min(...lines.map((x) => x.l)), t = Math.min(...lines.map((x) => x.t));
+    const r = Math.max(...lines.map((x) => x.r)), b = Math.max(...lines.map((x) => x.b));
+    return { page: Number(start.dataset.page), rect: [nx(l), ny(t), f((r - l) / pr.width), f((b - t) / pr.height)], quads, text: s.toString().replace(/\s+/g, " ").trim() };
+  }
+
+  /** Draws a clickable region over a passage: its quads when given, else its box. */
+  region(page: number, rect: number[], quads: number[][] | undefined, cls: string, title: string, onClick: () => void): void {
+    const p = this.pages[page - 1];
+    if (!p) return;
+    let layer = p.el.querySelector<HTMLElement>(".pdf-regions");
+    if (!layer) ((layer = h("div.pdf-regions")), p.el.append(layer));
+    const boxes = quads?.length ? quads.map((q) => [q[0], q[1], q[2] - q[0], q[7] - q[1]]) : [rect];
+    const group = h(`div.pdf-region.${cls}`, { title });
+    for (const [x, y, w, hh] of boxes) group.append(h("i", { style: { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${hh * 100}%` } }));
+    group.addEventListener("click", (e) => (e.stopPropagation(), onClick()));
+    layer.append(group);
+  }
+
+  clearRegions(): void {
+    this.root.querySelectorAll(".pdf-regions").forEach((x) => x.remove());
+  }
+
   /** Places an element in the margin of a page at a vertical fraction. */
   mark(page: number, y: number, el: HTMLElement): void {
     const p = this.pages[page - 1];

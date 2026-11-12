@@ -515,7 +515,9 @@ export async function openPdf(path: string): Promise<Doc> {
   const view = new PdfView();
   const spineHost = h("div.spine-host");
   const el = h("div.doc.pdfdoc", spineHost, view.root);
-  const ask = h("button.float-ask", { onmousedown: (e: Event) => e.preventDefault() }, h("span.seal-mark", "⊢"), "Ask Kurt");
+  const askBtn = h("button", h("span.seal-mark", "⊢"), "Ask Kurt");
+  const linkBtn = h("button", "Link");
+  const ask = h("div.float-ask", { onmousedown: (e: Event) => e.preventDefault() }, askBtn, linkBtn);
   document.body.append(ask);
   let selected = "";
   view.onSelect = (text, rect) => {
@@ -525,9 +527,15 @@ export async function openPdf(path: string): Promise<Doc> {
     ask.style.top = `${Math.max(8, rect.top - 40)}px`;
     ask.classList.add("show");
   };
-  ask.addEventListener("click", () => {
+  askBtn.addEventListener("click", () => {
     ask.classList.remove("show");
     void showSnippet(selected);
+  });
+  const links = new Links(path, view, el);
+  linkBtn.addEventListener("click", () => {
+    const region = view.selectionRegion();
+    ask.classList.remove("show");
+    if (region) links.create(region);
   });
   const stopHover = conceptHover(view.root);
   const summary = h("button.action.summary", { style: { display: "none" }, onclick: () => analysis && showOverview(analysis, "") }, h("span.seal-mark", "⊢"));
@@ -535,6 +543,7 @@ export async function openPdf(path: string): Promise<Doc> {
   const places = new Map<string, { page: number; y: number }>();
 
   await view.load(`/api/fs/read?${api.q({ path })}`);
+  void links.load();
   void api.post("/api/pdf/analyze", { path }).then(async (r) => {
     analysis = r.analysis;
     summary.style.display = "";
@@ -562,8 +571,9 @@ export async function openPdf(path: string): Promise<Doc> {
   const self: Doc & { gotoElement(id: string): void } = {
     el,
     path,
-    actions: h("div.actions-row", summary),
+    actions: h("div.actions-row", links.button, summary),
     commands: () => [
+      { label: "Show the links to formal sources", run: () => links.overview() },
       { label: "Show the paper at a glance", run: () => analysis && showOverview(analysis, "") },
       { label: "Fit the page width", run: () => view.fitWidth() },
     ],
@@ -579,6 +589,217 @@ export async function openPdf(path: string): Promise<Doc> {
   };
   currentDoc = self;
   return self;
+}
+
+// -------------------------------------------------------------------- links
+
+interface LinkTarget {
+  type: string;
+  /** A file of the workspace... */
+  path?: string;
+  /** ...or an address, pinned to a revision where possible. */
+  href?: string;
+  lines?: [number, number];
+  declaration?: string;
+  snippet?: string;
+}
+interface Link {
+  id: string;
+  kind: string;
+  /** `formalized`, `partial`, `stated` (statement only) or `missing`. */
+  status: string;
+  /** `exactMatch`, `closeMatch` or `broadMatch`. */
+  relation: string;
+  subject: { page: number; rect: number[]; quads?: number[][]; text: string };
+  object: LinkTarget[];
+  note?: string;
+}
+
+const STATUS_WORD: Record<string, string> = { formalized: "formalized", partial: "partly formalized", stated: "statement only", missing: "not formalized" };
+
+/**
+ * Links between passages of a PDF (a sentence, an equation, a proof step)
+ * and the formal source that corresponds to them. They live in a file next
+ * to the PDF, `paper.pdf.links.json`, so they travel with the folder.
+ * Bundles in the formal-companion overlay format are read as well.
+ */
+class Links {
+  private items: Link[] = [];
+  private file: string;
+  private version: string | undefined;
+  button: HTMLElement;
+
+  constructor(private pdfPath: string, private view: PdfView, private host: HTMLElement) {
+    this.file = `${pdfPath}.links.json`;
+    this.button = h("button.action", { style: { display: "none" }, onclick: () => this.overview() });
+  }
+
+  async load(): Promise<void> {
+    try {
+      const res = await api.raw("GET", `/api/fs/read?${api.q({ path: this.file })}`);
+      this.version = res.headers.get("x-kurt-version") ?? undefined;
+      this.items = parseLinks(await res.json());
+    } catch {
+      this.items = [];
+    }
+    this.paint();
+  }
+
+  private async save(): Promise<void> {
+    const body = JSON.stringify({ schema: "kurt/links", schema_version: 1, source: basename(this.pdfPath), annotations: this.items }, null, 1);
+    try {
+      const res = await api.raw("PUT", `/api/fs/write?${api.q({ path: this.file, base: this.version })}`, undefined, body);
+      this.version = (await res.json()).version;
+    } catch (e: any) {
+      toast(e.message, "error");
+    }
+    this.paint();
+  }
+
+  private paint(): void {
+    this.view.clearRegions();
+    for (const l of this.items) this.view.region(l.subject.page, l.subject.rect, l.subject.quads, l.status, `${STATUS_WORD[l.status] ?? l.status}${l.object[0]?.declaration ? " · " + l.object[0].declaration : ""}`, () => this.show(l));
+    const done = this.items.filter((l) => l.status === "formalized").length;
+    this.button.style.display = this.items.length ? "" : "none";
+    mount(this.button, `${done}/${this.items.length} linked`);
+  }
+
+  /** Every link, with how much of the paper is formalized; the overlay can be hidden to read. */
+  overview(): void {
+    const done = this.items.filter((l) => l.status === "formalized").length;
+    const hidden = this.host.classList.contains("hide-links");
+    const sorted = [...this.items].sort((a, b) => a.subject.page - b.subject.page || a.subject.rect[1] - b.subject.rect[1]);
+    lens.show(
+      "Links to formal sources",
+      h(
+        "div",
+        h("p.muted", this.items.length ? `${done} of ${this.items.length} passages are formalized.` : "Select a sentence, an equation or a proof step in the paper and choose Link to tie it to its formal counterpart."),
+        this.items.length > 0 && h("div.progress", h("i", { style: { width: `${(done / this.items.length) * 100}%` } })),
+        this.items.length > 0 && h("div.actions", h("button.pill", { onclick: () => (this.host.classList.toggle("hide-links"), this.overview()) }, hidden ? "Show links" : "Read without links")),
+        h("ul.verdicts.link-list", sorted.map((l) => h("li", { onclick: () => (this.view.scrollTo(l.subject.page, Math.max(0, l.subject.rect[1] - 0.05)), this.show(l)) }, h(`span.badge.${l.status === "formalized" ? "ok" : l.status === "missing" ? "bad" : "open"}`, `p. ${l.subject.page}`), l.subject.text.length > 64 ? l.subject.text.slice(0, 62) + "…" : l.subject.text))),
+      ),
+    );
+  }
+
+  private async show(l: Link): Promise<void> {
+    const targets = h("div");
+    lens.show(
+      l.kind === "proof_step" ? "Proof step" : l.kind.charAt(0).toUpperCase() + l.kind.slice(1),
+      h(
+        "div",
+        h("blockquote.serif", l.subject.text),
+        h("p", h(`span.badge.${l.status === "formalized" ? "ok" : l.status === "missing" ? "bad" : "open"}`, STATUS_WORD[l.status] ?? l.status), h("span.tag", l.relation)),
+        l.note && h("p.muted", l.note),
+        targets,
+        h("div.actions", h("button.pill", { onclick: () => this.edit(l) }, "Edit"), h("button.pill", { onclick: () => ((this.items = this.items.filter((x) => x !== l)), void this.save(), lens.close()) }, "Remove")),
+      ),
+    );
+    for (const o of l.object) {
+      const pre = h("pre.draft", o.snippet ?? "");
+      const where = o.lines ? `:${o.lines[0]}${o.lines[1] > o.lines[0] ? "–" + o.lines[1] : ""}` : "";
+      targets.append(
+        h("section", h("h5", o.declaration || o.type), pre, o.path && h("a", { onclick: () => nav.open(o.path!, o.lines?.[0]) }, `${o.path}${where}`), o.href && h("a", { href: o.href, target: "_blank", rel: "noreferrer" }, " source ", icon("ext", 12))),
+      );
+      // The file on disk is the truth; the stored snippet is a fallback.
+      if (o.path && o.lines) {
+        try {
+          const text = await (await api.raw("GET", `/api/fs/read?${api.q({ path: o.path })}`)).text();
+          pre.textContent = text.split("\n").slice(o.lines[0] - 1, o.lines[1]).join("\n");
+        } catch {
+          if (!o.snippet) pre.textContent = `${o.path} is not in the folder.`;
+        }
+      } else if (!o.snippet) pre.remove();
+    }
+  }
+
+  create(region: { page: number; rect: number[]; quads: number[][]; text: string }): void {
+    const kind = /^(Theorem|Lemma|Proposition|Corollary|Definition|Claim)\b/.exec(region.text)?.[1].toLowerCase() ?? "proof_step";
+    this.edit({ id: `link-${Date.now().toString(36)}`, kind, status: "formalized", relation: "exactMatch", subject: region, object: [{ type: "lean" }] }, true);
+  }
+
+  private async edit(l: Link, fresh = false): Promise<void> {
+    const o = l.object[0] ?? { type: "lean" };
+    const list = await api.get("/api/fs/list").catch(() => ({ entries: [] }));
+    const sources = (list.entries as any[]).filter((e) => !e.dir && kindOf(e.path) === "formal" || /\.(hop|anb)$/.test(e.path)).map((e) => e.path as string);
+    const field = (value: string, placeholder: string) => h("input", { value, placeholder, spellcheck: false }) as HTMLInputElement;
+    const select = (value: string, options: string[]) => h("select", options.map((x) => h("option", { value: x, selected: x === value }, STATUS_WORD[x] ?? x))) as HTMLSelectElement;
+    const path = field(o.path ?? o.href ?? "", "proofs/Naor.lean or https://…");
+    path.setAttribute("list", "link-sources");
+    const lines = field(o.lines ? `${o.lines[0]}-${o.lines[1]}` : "", "12-18");
+    const decl = field(o.declaration ?? "", "naor_hiding");
+    const status = select(l.status, ["formalized", "partial", "stated", "missing"]);
+    const relation = select(l.relation, ["exactMatch", "closeMatch", "broadMatch"]);
+    const kind = select(l.kind, ["proof_step", "theorem", "lemma", "proposition", "corollary", "definition", "claim", "equation"]);
+    const note = h("textarea", { rows: 2, placeholder: "How the formal statement differs, what is left…" }, l.note ?? "") as HTMLTextAreaElement;
+    const save = async () => {
+      const m = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(lines.value.trim());
+      const target = path.value.trim();
+      const isUrl = /^https?:/.test(target);
+      const obj: LinkTarget = { type: FORMAL[ext(target)] ?? (ext(target) || "source"), declaration: decl.value.trim() || undefined };
+      if (isUrl) obj.href = target;
+      else if (target) obj.path = target;
+      if (m) obj.lines = [Number(m[1]), Number(m[2] ?? m[1])];
+      if (obj.path && obj.lines) {
+        try {
+          const text = await (await api.raw("GET", `/api/fs/read?${api.q({ path: obj.path })}`)).text();
+          obj.snippet = text.split("\n").slice(obj.lines[0] - 1, obj.lines[1]).join("\n");
+        } catch {}
+      }
+      Object.assign(l, { status: status.value, relation: relation.value, kind: kind.value, note: note.value.trim() || undefined, object: target || obj.declaration ? [obj] : [] });
+      if (fresh) this.items.push(l);
+      await this.save();
+      void this.show(l);
+    };
+    lens.show(
+      fresh ? "New link" : "Edit link",
+      h(
+        "div.link-form",
+        h("blockquote.serif", l.subject.text.length > 300 ? l.subject.text.slice(0, 300) + "…" : l.subject.text),
+        h("label", "Formal source (a file of the folder, or an address)", path, h("datalist", { id: "link-sources" }, sources.map((x) => h("option", { value: x })))),
+        h("div.two", h("label", "Lines", lines), h("label", "Declaration", decl)),
+        h("div.two", h("label", "Status", status), h("label", "Match", relation)),
+        h("label", "Kind", kind),
+        h("label", "Note", note),
+        h("div.actions", h("button.pill", { onclick: () => void save() }, icon("check", 14), "Save")),
+      ),
+      !fresh,
+    );
+    path.focus();
+  }
+}
+
+/** Reads Kurt's own link files and formal-companion overlay bundles. */
+export function parseLinks(data: any): Link[] {
+  const raw: any[] = Array.isArray(data?.annotations) ? data.annotations : [];
+  const out: Link[] = [];
+  for (const entry of raw) {
+    const a = entry?.annotation ?? entry;
+    const subj = Array.isArray(a?.subject) ? a.subject.find((x: any) => x.type === "pdf") ?? a.subject[0] : a?.subject;
+    const loc = subj?.location ?? subj;
+    if (!loc?.page || !Array.isArray(loc.rect)) continue;
+    const objects: any[] = Array.isArray(a.object) ? a.object : a.object ? [a.object] : [];
+    out.push({
+      id: String(a.id ?? `link-${out.length}`),
+      kind: String(a.kind ?? "proof_step"),
+      status: String(a.status ?? "formalized"),
+      relation: String(a.relation ?? "exactMatch"),
+      subject: { page: Number(loc.page), rect: loc.rect.map(Number), quads: subj.quads ?? subj.extensions?.quads, text: String(subj.text ?? subj.title ?? "") },
+      object: objects.map((o) => {
+        const lines = o.lines ?? o.location?.lines;
+        const frag = /L(\d+)(?:-L(\d+))?/.exec(o.destination?.fragment ?? "");
+        return {
+          type: String(o.type ?? "source"),
+          path: o.path,
+          href: o.href ?? o.destination?.href ?? o.uri,
+          lines: Array.isArray(lines) ? [Number(lines[0]), Number(lines[1] ?? lines[0])] : frag ? [Number(frag[1]), Number(frag[2] ?? frag[1])] : undefined,
+          declaration: o.declaration?.id ?? o.declaration,
+          snippet: o.snippet?.text ?? o.snippet,
+        } as LinkTarget;
+      }),
+      note: a.note,
+    });
+  }
+  return out;
 }
 
 // ------------------------------------------------------ editor beside a pane
