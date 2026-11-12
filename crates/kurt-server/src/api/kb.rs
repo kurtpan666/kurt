@@ -18,18 +18,106 @@ pub async fn status(State(s): State<Shared>) -> ApiResult<Value> {
         let c = s.corpus.read().map_err(ApiError::internal)?;
         (c.len(), c.syncs.last().cloned())
     };
-    let tools = s.tools.lock().map_err(ApiError::internal)?.as_ref().map(|t| t.iter().filter(|x| x.available).count());
+    // Tools are probed in the background; `null` until that is done.
+    let tools: Option<Vec<String>> = s
+        .tools
+        .lock()
+        .map_err(ApiError::internal)?
+        .as_ref()
+        .map(|t| t.iter().filter(|x| x.available).map(|x| x.id.clone()).collect());
+    let engines = s.engines.get().map(|e| e.iter().map(|x| x.id).collect::<Vec<_>>());
     Ok(Json(json!({
         "name": "Kurt",
         "version": env!("CARGO_PKG_VERSION"),
         "kb": kb_stats,
+        "workspace": { "root": s.workspace.root().display().to_string(), "name": s.workspace.name() },
         "corpus": { "papers": papers, "last_sync": last_sync, "url": s.config.corpus_url },
-        "papers": s.papers.list().len(),
         "pdftotext": kurt_paper::has_pdftotext(),
-        "tools_available": tools,
+        "tools": tools,
+        "tex": engines,
         "oracle": crate::api::oracle_status(&s),
-        "data_dir": s.config.data_dir.display().to_string(),
     })))
+}
+
+/// What the interface needs to recognise concepts in text on its own: every
+/// surface form with its concept, and a line about each concept.
+pub async fn lexicon(State(s): State<Shared>) -> ApiResult<Value> {
+    let mut folded = serde_json::Map::new();
+    let mut exact = serde_json::Map::new();
+    for (text, id, case_sensitive) in s.kb.lexicon().surface_forms() {
+        if case_sensitive {
+            exact.insert(text.to_string(), json!(id));
+        } else {
+            folded.insert(text.to_string(), json!(id));
+        }
+    }
+    let concepts: serde_json::Map<String, Value> =
+        s.kb.concepts()
+            .iter()
+            .map(|c| (c.id.clone(), json!({ "name": c.name, "kind": c.kind, "summary": c.summary, "world": c.world })))
+            .collect();
+    Ok(Json(json!({ "digest": s.kb.theory().digest(), "folded": folded, "exact": exact, "concepts": concepts })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchQuery {
+    q: String,
+}
+
+/// One search over concepts, references and corpus papers, for the omnibox.
+pub async fn search(State(s): State<Shared>, Query(q): Query<SearchQuery>) -> ApiResult<Value> {
+    let needle = q.q.trim().to_lowercase();
+    if needle.is_empty() {
+        return Ok(Json(json!({ "concepts": [], "papers": [] })));
+    }
+    // Concepts: exact id or acronym first, then prefixes, then substrings.
+    let mut concepts: Vec<(u32, &kurt_kb::Concept)> =
+        s.kb.concepts()
+            .iter()
+            .filter_map(|c| {
+                let name = c.name.to_lowercase();
+                let forms = c.aliases.iter().chain(c.acronyms.iter()).map(|a| a.to_lowercase());
+                let mut score = if c.id == needle || name == needle {
+                    100
+                } else if name.starts_with(&needle) {
+                    70
+                } else if name.split([' ', '-', '(']).any(|w| w.starts_with(&needle)) {
+                    50
+                } else if name.contains(&needle) {
+                    30
+                } else {
+                    0
+                };
+                for f in forms {
+                    let sc = if f == needle {
+                        95
+                    } else if f.starts_with(&needle) {
+                        60
+                    } else if needle.len() >= 3 && f.contains(&needle) {
+                        25
+                    } else {
+                        0
+                    };
+                    score = score.max(sc);
+                }
+                (score > 0).then_some((score, c))
+            })
+            .collect();
+    concepts.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.len().cmp(&b.1.name.len())));
+    let concepts: Vec<Value> = concepts
+        .into_iter()
+        .take(7)
+        .map(|(_, c)| json!({ "id": c.id, "name": c.name, "kind": c.kind, "summary": c.summary }))
+        .collect();
+    let papers = if needle.len() >= 3 {
+        let c = s.corpus.read().map_err(ApiError::internal)?;
+        let query = kurt_corpus::SearchQuery { q: q.q.clone(), limit: Some(6), ..Default::default() };
+        let r = c.search(Some(&s.kb), &query);
+        json!(r.hits)
+    } else {
+        json!([])
+    };
+    Ok(Json(json!({ "concepts": concepts, "papers": papers })))
 }
 
 #[derive(Debug, Deserialize)]

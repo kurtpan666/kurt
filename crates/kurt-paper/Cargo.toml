@@ -16,6 +16,8 @@ pdf-extract = ["dep:pdf-extract", "dep:lopdf"]
 kurt-kernel.workspace = true
 kurt-kb.workspace = true
 kurt-logic.workspace = true
+kurt-games.workspace = true
+kurt-tex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -26,8 +28,6 @@ tempfile.workspace = true
 pdf-extract = { workspace = true, optional = true }
 lopdf = { workspace = true, optional = true }
 
-[dev-dependencies]
-kurt-games.workspace = true
 
 [lints]
 workspace = true

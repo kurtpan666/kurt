@@ -46,14 +46,12 @@ pub async fn paper(State(s): State<Shared>, Query(q): Query<IdQuery>) -> ApiResu
         .iter()
         .map(|t| json!({ "id": t, "name": s.kb.concept(t).map(|c| c.name.clone()).unwrap_or_else(|| t.clone()) }))
         .collect();
-    let analyzed = s.papers.by_corpus_id(&q.id).map(|e| e.id);
     Ok(Json(json!({
         "paper": p,
         "topics": topics,
         "related": related,
         "facts": facts,
         "reference": reference,
-        "analyzed": analyzed,
     })))
 }
 

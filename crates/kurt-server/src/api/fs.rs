@@ -1,0 +1,423 @@
+//! The files of the workspace.
+
+use axum::Json;
+use axum::body::{Body, Bytes};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::Shared;
+use crate::error::{ApiError, ApiResult, blocking};
+use crate::workspace::{self, EXAMPLE, version_of};
+
+#[derive(Debug, Deserialize)]
+pub struct PathQuery {
+    path: String,
+    /// The version the client last saw; a write is refused when the file
+    /// has changed since.
+    #[serde(default)]
+    base: Option<String>,
+}
+
+pub async fn list(State(s): State<Shared>) -> ApiResult<Value> {
+    blocking(move || {
+        let (entries, truncated) = s.workspace.list();
+        Ok(Json(json!({
+            "root": s.workspace.root().display().to_string(),
+            "name": s.workspace.name(),
+            "entries": entries,
+            "truncated": truncated,
+        })))
+    })
+    .await
+}
+
+fn content_type(path: &str) -> String {
+    let ct = mime_guess::from_path(path).first_or_octet_stream();
+    let text = matches!(
+        path.rsplit('.').next().unwrap_or(""),
+        "tex"
+            | "bib"
+            | "sty"
+            | "cls"
+            | "hop"
+            | "anb"
+            | "kl"
+            | "v"
+            | "lean"
+            | "thy"
+            | "ec"
+            | "pv"
+            | "spthy"
+            | "vp"
+            | "smt2"
+            | "fst"
+            | "ocv"
+            | "cv"
+            | "sp"
+            | "md"
+            | "txt"
+            | "toml"
+            | "json"
+            | "yaml"
+            | "yml"
+            | "bst"
+            | "tikz"
+    );
+    if text || ct.type_() == "text" { "text/plain; charset=utf-8".to_string() } else { ct.essence_str().to_string() }
+}
+
+pub async fn read(State(s): State<Shared>, Query(q): Query<PathQuery>) -> Result<Response, ApiError> {
+    let abs = s.workspace.resolve(&q.path)?;
+    let meta = tokio::fs::metadata(&abs).await.map_err(|_| ApiError::NotFound(format!("no file `{}`", q.path)))?;
+    if meta.is_dir() {
+        return Err(ApiError::BadRequest(format!("`{}` is a directory", q.path)));
+    }
+    if meta.len() > 256 << 20 {
+        return Err(ApiError::BadRequest("the file is larger than 256 MB".into()));
+    }
+    let bytes = tokio::fs::read(&abs).await.map_err(ApiError::internal)?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type(&q.path)),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::HeaderName::from_static("x-kurt-version"), version_of(&meta)),
+            (header::HeaderName::from_static("x-content-type-options"), "nosniff".to_string()),
+        ],
+        Body::from(bytes),
+    )
+        .into_response())
+}
+
+pub async fn stat(State(s): State<Shared>, Query(q): Query<PathQuery>) -> ApiResult<Value> {
+    let abs = s.workspace.resolve(&q.path)?;
+    match tokio::fs::metadata(&abs).await {
+        Ok(meta) => {
+            Ok(Json(json!({ "exists": true, "dir": meta.is_dir(), "size": meta.len(), "version": version_of(&meta) })))
+        }
+        Err(_) => Ok(Json(json!({ "exists": false }))),
+    }
+}
+
+/// `PUT /api/fs/write?path=...&base=...` with the content as the body.
+pub async fn write(State(s): State<Shared>, Query(q): Query<PathQuery>, body: Bytes) -> Result<Response, ApiError> {
+    let abs = s.workspace.resolve(&q.path)?;
+    if abs == s.workspace.root() {
+        return Err(ApiError::BadRequest("give a file path".into()));
+    }
+    blocking(move || {
+        if let (Some(base), Ok(meta)) = (&q.base, std::fs::metadata(&abs)) {
+            let current = version_of(&meta);
+            if &current != base {
+                return Ok((
+                    StatusCode::CONFLICT,
+                    Json(json!({ "error": "the file changed on disk", "version": current })),
+                )
+                    .into_response());
+            }
+        }
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+        }
+        // Write beside the file and rename, so a crash never truncates it.
+        let tmp = abs.with_file_name(format!(
+            ".{}.kurt-tmp",
+            abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        ));
+        std::fs::write(&tmp, &body).map_err(ApiError::internal)?;
+        if let Err(e) = std::fs::rename(&tmp, &abs) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(ApiError::internal(e));
+        }
+        let meta = std::fs::metadata(&abs).map_err(ApiError::internal)?;
+        Ok(Json(json!({ "version": version_of(&meta), "size": meta.len() })).into_response())
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateBody {
+    path: String,
+    #[serde(default)]
+    dir: bool,
+    /// A template name (`paper`, `hop`, `anb`); by default the extension.
+    #[serde(default)]
+    template: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+}
+
+pub async fn create(State(s): State<Shared>, Json(b): Json<CreateBody>) -> ApiResult<Value> {
+    let rel = workspace::clean(&b.path)?;
+    if rel.is_empty() {
+        return Err(ApiError::BadRequest("give a name".into()));
+    }
+    let abs = s.workspace.resolve(&rel)?;
+    blocking(move || {
+        if abs.exists() {
+            return Err(ApiError::BadRequest(format!("`{rel}` already exists")));
+        }
+        if b.dir {
+            std::fs::create_dir_all(&abs).map_err(ApiError::internal)?;
+            return Ok(Json(json!({ "path": rel, "dir": true })));
+        }
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+        }
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+        let title = stem.replace(['_', '-'], " ");
+        let content =
+            b.content.or_else(|| workspace::template(b.template.as_deref().unwrap_or(ext), &title)).unwrap_or_default();
+        std::fs::write(&abs, content).map_err(ApiError::internal)?;
+        Ok(Json(json!({ "path": rel, "dir": false })))
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RenameBody {
+    from: String,
+    to: String,
+}
+
+pub async fn rename(State(s): State<Shared>, Json(b): Json<RenameBody>) -> ApiResult<Value> {
+    let from_rel = workspace::clean(&b.from)?;
+    let to_rel = workspace::clean(&b.to)?;
+    if from_rel.is_empty() || to_rel.is_empty() {
+        return Err(ApiError::BadRequest("give both names".into()));
+    }
+    let from = s.workspace.resolve(&from_rel)?;
+    let to = s.workspace.resolve(&to_rel)?;
+    blocking(move || {
+        if !from.exists() {
+            return Err(ApiError::NotFound(format!("no `{from_rel}`")));
+        }
+        if to.exists() {
+            return Err(ApiError::BadRequest(format!("`{to_rel}` already exists")));
+        }
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+        }
+        std::fs::rename(&from, &to).map_err(ApiError::internal)?;
+        Ok(Json(json!({ "path": to_rel })))
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteBody {
+    path: String,
+}
+
+/// Moves a file to Kurt's trash.
+pub async fn delete(State(s): State<Shared>, Json(b): Json<DeleteBody>) -> ApiResult<Value> {
+    blocking(move || {
+        let to = s.workspace.trash(&b.path)?;
+        Ok(Json(json!({ "trashed": b.path, "kept_at": to.display().to_string() })))
+    })
+    .await
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UploadQuery {
+    #[serde(default)]
+    dir: String,
+}
+
+/// `POST /api/fs/upload?dir=...` with the file as the body and its
+/// (percent-encoded) name in `X-Filename`. An existing file is never
+/// replaced: the upload gets a free name.
+pub async fn upload(
+    State(s): State<Shared>,
+    Query(q): Query<UploadQuery>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Value> {
+    if body.is_empty() {
+        return Err(ApiError::BadRequest("empty upload".into()));
+    }
+    let name =
+        headers.get("x-filename").and_then(|v| v.to_str().ok()).map(percent_decode).unwrap_or_else(|| "upload".into());
+    blocking(move || {
+        // The same bytes already in the folder: open that file instead.
+        let digest = workspace::sha256_hex(&body);
+        let dir_abs = s.workspace.resolve(&q.dir)?;
+        if let Ok(rd) = std::fs::read_dir(&dir_abs) {
+            for e in rd.filter_map(Result::ok) {
+                let same_size = e.metadata().map(|m| m.is_file() && m.len() == body.len() as u64).unwrap_or(false);
+                if same_size
+                    && let Ok(existing) = std::fs::read(e.path())
+                    && workspace::sha256_hex(&existing) == digest
+                    && let Some(rel) = s.workspace.relative(&e.path())
+                {
+                    return Ok(Json(json!({ "path": rel, "existing": true })));
+                }
+            }
+        }
+        let rel = s.workspace.free_name(&q.dir, &name)?;
+        let abs = s.workspace.resolve(&rel)?;
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+        }
+        std::fs::write(&abs, &body).map_err(ApiError::internal)?;
+        Ok(Json(json!({ "path": rel, "existing": false })))
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FetchBody {
+    #[serde(default)]
+    url: Option<String>,
+    /// A corpus paper; its PDF link is used.
+    #[serde(default)]
+    corpus_id: Option<String>,
+}
+
+/// Recognises `eprint 2016/260`, `arXiv:2301.00001` and bare identifiers.
+pub fn paper_url(input: &str) -> Option<String> {
+    let t = input.trim();
+    if t.starts_with("https://") || t.starts_with("http://") {
+        // Landing pages to PDFs.
+        if let Some(rest) = t.strip_prefix("https://eprint.iacr.org/")
+            && rest.split('/').count() == 2
+            && rest.chars().all(|c| c.is_ascii_digit() || c == '/')
+        {
+            return Some(format!("https://eprint.iacr.org/{rest}.pdf"));
+        }
+        if let Some(rest) = t.strip_prefix("https://arxiv.org/abs/") {
+            return Some(format!("https://arxiv.org/pdf/{rest}"));
+        }
+        return Some(t.to_string());
+    }
+    let lower = t.to_ascii_lowercase();
+    let id = lower.strip_prefix("eprint").or_else(|| lower.strip_prefix("iacr")).map(|r| r.trim_matches([' ', ':']));
+    if let Some(id) = id
+        && let Some((y, n)) = id.split_once('/')
+        && y.len() == 4
+        && y.chars().all(|c| c.is_ascii_digit())
+        && !n.is_empty()
+        && n.chars().all(|c| c.is_ascii_digit())
+    {
+        return Some(format!("https://eprint.iacr.org/{y}/{n}.pdf"));
+    }
+    let id = lower.strip_prefix("arxiv").map(|r| r.trim_matches([' ', ':'])).unwrap_or(&lower);
+    let arxiv = id.len() >= 9
+        && id.split_once('.').is_some_and(|(a, b)| {
+            a.len() == 4
+                && a.chars().all(|c| c.is_ascii_digit())
+                && (4..=7).contains(&b.len())
+                && b.chars().all(|c| c.is_ascii_digit() || c == 'v')
+        });
+    arxiv.then(|| format!("https://arxiv.org/pdf/{id}"))
+}
+
+/// Downloads a paper into `papers/` of the workspace.
+pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResult<Value> {
+    let (url, title) = match (&b.url, &b.corpus_id) {
+        (Some(u), _) => (
+            paper_url(u)
+                .ok_or_else(|| ApiError::BadRequest("give a URL, an ePrint number or an arXiv identifier".into()))?,
+            None,
+        ),
+        (None, Some(id)) => {
+            let c = s.corpus.read().map_err(ApiError::internal)?;
+            let p = c.get(id).ok_or_else(|| ApiError::NotFound(format!("no corpus paper `{id}`")))?;
+            let url =
+                p.pdf_url.clone().ok_or_else(|| ApiError::BadRequest(format!("no PDF link is known for `{id}`")))?;
+            (url, Some(p.title.clone()))
+        }
+        _ => return Err(ApiError::BadRequest("give `url` or `corpus_id`".into())),
+    };
+    let timeout = s.config.fetch_timeout;
+    blocking(move || {
+        let f = kurt_corpus::default_fetcher(timeout);
+        let bytes = kurt_corpus::download_pdf(f.as_ref(), &url).map_err(|e| {
+            if e.host_unreachable() {
+                ApiError::Unavailable(e.to_string())
+            } else {
+                ApiError::BadRequest(e.to_string())
+            }
+        })?;
+        let name = match &title {
+            Some(t) => {
+                let short: String = t.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
+                format!("{}.pdf", short.trim())
+            }
+            None => {
+                let tail = url.trim_end_matches('/').rsplit('/').next().unwrap_or("paper");
+                if tail.ends_with(".pdf") { tail.to_string() } else { format!("{tail}.pdf") }
+            }
+        };
+        let rel = s.workspace.free_name("papers", &name)?;
+        let abs = s.workspace.resolve(&rel)?;
+        if let Some(parent) = abs.parent() {
+            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+        }
+        std::fs::write(&abs, &bytes).map_err(ApiError::internal)?;
+        Ok(Json(json!({ "path": rel, "url": url, "corpus_id": b.corpus_id })))
+    })
+    .await
+}
+
+/// Copies the bundled example into `kurt-example/`.
+pub async fn example(State(s): State<Shared>) -> ApiResult<Value> {
+    blocking(move || {
+        let dir = "kurt-example";
+        let abs = s.workspace.resolve(dir)?;
+        std::fs::create_dir_all(&abs).map_err(ApiError::internal)?;
+        for (name, bytes) in EXAMPLE {
+            let target = abs.join(name);
+            // Never overwrite what the user may have edited.
+            if !target.exists() {
+                std::fs::write(&target, bytes).map_err(ApiError::internal)?;
+            }
+        }
+        Ok(Json(json!({ "dir": dir, "open": format!("{dir}/paper.tex"), "files": EXAMPLE.map(|(n, _)| format!("{dir}/{n}")) })))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::paper_url;
+
+    #[test]
+    fn identifiers_become_urls() {
+        assert_eq!(paper_url("eprint 2016/260").as_deref(), Some("https://eprint.iacr.org/2016/260.pdf"));
+        assert_eq!(paper_url("ePrint:2019/953").as_deref(), Some("https://eprint.iacr.org/2019/953.pdf"));
+        assert_eq!(
+            paper_url("https://eprint.iacr.org/2016/260").as_deref(),
+            Some("https://eprint.iacr.org/2016/260.pdf")
+        );
+        assert_eq!(paper_url("arXiv:2301.00001").as_deref(), Some("https://arxiv.org/pdf/2301.00001"));
+        assert_eq!(paper_url("2301.00001v2").as_deref(), Some("https://arxiv.org/pdf/2301.00001v2"));
+        assert_eq!(paper_url("https://arxiv.org/abs/2301.00001").as_deref(), Some("https://arxiv.org/pdf/2301.00001"));
+        assert_eq!(paper_url("https://example.org/x.pdf").as_deref(), Some("https://example.org/x.pdf"));
+        assert_eq!(paper_url("one-way functions"), None);
+        assert_eq!(paper_url("2016/260"), None);
+    }
+}

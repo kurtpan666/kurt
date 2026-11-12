@@ -112,11 +112,25 @@ impl ElementKind {
     }
 }
 
+/// Where something is in LaTeX sources: a file (an index into the
+/// analysis' `files`) and 1-based lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Anchor {
+    pub file: u32,
+    pub line: u32,
+    pub end_line: u32,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Section {
     pub number: String,
     pub title: String,
+    /// The page in a PDF; 0 for LaTeX sources.
     pub page: usize,
+    /// 1 for sections, 2 for subsections, and so on.
+    pub level: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Anchor>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -126,6 +140,8 @@ pub struct ProofBlock {
     pub text: String,
     pub qed: bool,
     pub sketch: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Anchor>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -142,6 +158,11 @@ pub struct Element {
     pub refs: Vec<String>,
     pub section_refs: Vec<String>,
     pub citations: Vec<String>,
+    /// LaTeX sources only: where the statement is, and its `\label`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Anchor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl Element {
@@ -447,7 +468,8 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                 }
                 let label = if num.is_empty() { title.clone() } else { format!("{num} {title}") };
                 cur_section = Some(label);
-                s.sections.push(Section { number: num, title, page: *page });
+                let level = num.matches('.').count() as u8 + 1;
+                s.sections.push(Section { number: num, title, page: *page, level, anchor: None });
                 prev_boundary = true;
                 continue;
             }
@@ -529,6 +551,8 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                     refs: Vec::new(),
                     section_refs: Vec::new(),
                     citations: Vec::new(),
+                    anchor: None,
+                    label: None,
                 });
                 state = State::Statement;
                 statement_lines = 1;
@@ -555,6 +579,7 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                     text: c["rest"].trim().to_string(),
                     qed: is_qed_line(t),
                     sketch,
+                    anchor: None,
                 });
                 state = if is_qed_line(t) { State::Prose } else { State::Proof };
                 proof_lines = 1;

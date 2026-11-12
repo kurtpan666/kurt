@@ -12,23 +12,27 @@ use kurt_kb::{KnowledgeBase, reason};
 #[command(
     name = "kurt",
     version,
-    about = "Kurt, a cryptographic research assistant. Every answer comes with a certificate the kernel has checked.",
-    long_about = None
+    about = "Kurt, a workbench for reading, writing and verifying cryptography papers. Every answer comes with a certificate the kernel has checked.",
+    long_about = None,
+    args_conflicts_with_subcommands = true
 )]
 struct Cli {
     /// Extra knowledge-base files to load (a directory of `.kl` and `.toml` files).
     #[arg(long, global = true, env = "KURT_KB")]
     kb: Option<PathBuf>,
-    /// Where papers and the corpus are kept.
+    /// Where Kurt keeps builds, caches and the corpus.
     #[arg(long, global = true, env = "KURT_DATA")]
     data_dir: Option<PathBuf>,
+    /// A folder or a file to open: `kurt .`, `kurt paper.tex`. Without it,
+    /// Kurt opens its own desk folder.
+    path: Option<PathBuf>,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Start the web interface.
+    /// Open a folder or a file in the interface (the default command).
     Serve(ServeArgs),
     /// Ask a question in English or as a Kurt Logic query.
     Ask {
@@ -56,9 +60,9 @@ enum Command {
     },
     /// Re-check a certificate (JSON) with the kernel.
     Check { certificate: PathBuf },
-    /// Analyse a PDF paper.
+    /// Analyse a paper: a PDF or its LaTeX source.
     Analyze {
-        pdf: PathBuf,
+        paper: PathBuf,
         #[arg(long)]
         json: bool,
     },
@@ -103,8 +107,13 @@ enum Command {
 
 #[derive(Args, Debug)]
 struct ServeArgs {
+    /// The folder to work in, or a file to open in its folder.
+    path: Option<PathBuf>,
     #[arg(long, default_value = "127.0.0.1:7878", env = "KURT_ADDR")]
     addr: SocketAddr,
+    /// Do not open the browser.
+    #[arg(long)]
+    no_open: bool,
     /// Serve the interface from a directory (for development).
     #[arg(long)]
     web_dir: Option<PathBuf>,
@@ -199,12 +208,23 @@ fn main() -> anyhow::Result<()> {
         )
         .with_target(false)
         .init();
-    match &cli.command {
+    let command = match &cli.command {
+        Some(c) => c,
+        None => {
+            // `kurt` and `kurt PATH` are `kurt serve [PATH]`.
+            let mut args = vec!["kurt".to_string(), "serve".to_string()];
+            args.extend(cli.path.iter().map(|p| p.display().to_string()));
+            let again = Cli::parse_from(args);
+            let Some(Command::Serve(a)) = &again.command else { bail!("could not start") };
+            return serve(&cli, a);
+        }
+    };
+    match command {
         Command::Serve(a) => serve(&cli, a),
         Command::Ask { question, assume, limit, json } => ask(&cli, question, assume, *limit, *json),
         Command::Export { atom, assume, target, run } => export(&cli, atom, assume, target, *run),
         Command::Check { certificate } => check(&cli, certificate),
-        Command::Analyze { pdf, json } => analyze(&cli, pdf, *json),
+        Command::Analyze { paper, json } => analyze(&cli, paper, *json),
         Command::Games { file, json, easycrypt, smt } => games(file, *json, *easycrypt, *smt),
         Command::Protocol { file, out, run } => protocol(file, out.as_deref(), *run),
         Command::Tools { json } => tools(*json),
@@ -215,6 +235,19 @@ fn main() -> anyhow::Result<()> {
 
 fn serve(cli: &Cli, a: &ServeArgs) -> anyhow::Result<()> {
     let mut config = kurt_server::Config::new(data_dir(cli));
+    // A file opens in its folder.
+    let mut open: Option<String> = None;
+    if let Some(p) = &a.path {
+        let abs = std::path::absolute(p).with_context(|| format!("resolving {}", p.display()))?;
+        if abs.is_file() {
+            open = abs.file_name().map(|n| n.to_string_lossy().into_owned());
+            config.workspace = abs.parent().map(Path::to_path_buf).unwrap_or(abs);
+        } else if abs.is_dir() {
+            config.workspace = abs;
+        } else {
+            bail!("{} is neither a folder nor a file", p.display());
+        }
+    }
     config.addr = a.addr;
     config.web_dir = a.web_dir.clone();
     config.corpus_url = a.corpus_url.clone();
@@ -223,17 +256,42 @@ fn serve(cli: &Cli, a: &ServeArgs) -> anyhow::Result<()> {
     config.allow_remote = a.allow_remote;
     config.fetch_timeout = Duration::from_secs(a.timeout.max(1));
     let state = kurt_server::load_state(config)?;
+    let url = match &open {
+        Some(file) => format!("http://{}/#/open/{}", a.addr, file.replace(' ', "%20")),
+        None => format!("http://{}", a.addr),
+    };
     println!(
-        "Kurt {} with {} concepts, {} facts and {} rules (theory digest {}).",
+        "Kurt {}: {} concepts, {} facts, {} rules (theory {}).",
         env!("CARGO_PKG_VERSION"),
         state.kb.concepts().len(),
         state.kb.theory().facts().len(),
         state.kb.theory().rules().len(),
         &state.kb.theory().digest()[..16]
     );
-    println!("Open http://{} in a browser. Data: {}", a.addr, state.config.data_dir.display());
+    println!("Workspace: {}", state.workspace.root().display());
+    println!("Open {url}");
+    if !a.no_open && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        open_browser(&url);
+    }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(kurt_server::serve(state))
+}
+
+/// Best effort: a failure only means the user opens the address by hand.
+fn open_browser(url: &str) {
+    let (program, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
+        ("open", vec![url])
+    } else if cfg!(target_os = "windows") {
+        ("cmd", vec!["/C", "start", "", url])
+    } else {
+        ("xdg-open", vec![url])
+    };
+    let _ = std::process::Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
 }
 
 fn print_proof(p: &reason::Proof, indent: &str) {
@@ -333,24 +391,42 @@ fn check(cli: &Cli, path: &Path) -> anyhow::Result<()> {
     }
 }
 
-fn analyze(cli: &Cli, pdf: &Path, json: bool) -> anyhow::Result<()> {
+fn analyze(cli: &Cli, paper: &Path, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
-    let bytes = std::fs::read(pdf).with_context(|| format!("reading {}", pdf.display()))?;
-    let text = kurt_paper::extract(&bytes)?;
-    let a = kurt_paper::analyze(&kb, &text, &kurt_paper::paper_id(&bytes));
+    let is_tex = paper.extension().is_some_and(|e| e == "tex");
+    let a = if is_tex {
+        // Included files are looked up next to the document.
+        let dir = paper.parent().map(Path::to_path_buf).unwrap_or_default();
+        let name = paper.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let load = |p: &str| std::fs::read_to_string(dir.join(p)).ok();
+        let text = load(&name).with_context(|| format!("reading {}", paper.display()))?;
+        let doc = kurt_tex::parse(&name, &text, &load);
+        for d in &doc.diagnostics {
+            eprintln!("{}:{}: {}", doc.files[d.loc.file as usize], d.loc.line, d.message);
+        }
+        kurt_paper::analyze_tex(&kb, &doc, &kurt_paper::paper_id(text.as_bytes()))
+    } else {
+        let bytes = std::fs::read(paper).with_context(|| format!("reading {}", paper.display()))?;
+        let text = kurt_paper::extract(&bytes)?;
+        kurt_paper::analyze(&kb, &text, &kurt_paper::paper_id(&bytes))
+    };
     if json {
         println!("{}", serde_json::to_string_pretty(&a)?);
         return Ok(());
     }
-    println!("{}\n{}\n{} pages, {} words, text by {}", a.title, a.authors.join(", "), a.pages, a.words, a.extraction);
+    println!("{}\n{}", a.title, a.authors.join(", "));
+    if is_tex {
+        println!("{} words, read from the LaTeX source", a.words);
+    } else {
+        println!("{} pages, {} words, text by {}", a.pages, a.words, a.extraction);
+    }
     println!("\nStructure: {} sections, {} numbered statements", a.sections.len(), a.elements.len());
     for e in &a.elements {
-        println!(
-            "  {} (p. {}){}",
-            e.heading,
-            e.element.page,
-            if e.element.proof.is_some() { "" } else { "  [no proof found]" }
-        );
+        let place = match &e.element.anchor {
+            Some(at) => format!("line {}", at.line),
+            None => format!("p. {}", e.element.page),
+        };
+        println!("  {} ({place}){}", e.heading, if e.element.proof.is_some() { "" } else { "  [no proof found]" });
     }
     println!("\nConcepts:");
     for c in a.concepts.iter().take(25) {
@@ -362,6 +438,20 @@ fn analyze(cli: &Cli, pdf: &Path, json: bool) -> anyhow::Result<()> {
             for k in &c.checks {
                 println!("  {}: {} -> {}: {:?}. {}", c.claim.element, k.source, k.target, k.status, k.note);
             }
+        }
+    }
+    if !a.game_sketches.is_empty() {
+        println!("\nSequences of games:");
+        for g in &a.game_sketches {
+            let verdict = match &g.check {
+                Some(c) => match c.claim_holds {
+                    Some(true) => format!("the hops add up to {}, which the claimed bound covers", c.derived),
+                    Some(false) => format!("the hops add up to {}, which the claimed bound does NOT cover", c.derived),
+                    None => format!("the hops add up to {}", c.derived),
+                },
+                None => "not every hop could be read".to_string(),
+            };
+            println!("  {}: {} ({} of {} hops read); {verdict}", g.element, g.games.join(" -> "), g.hops_read, g.hops);
         }
     }
     if !a.advice.is_empty() {

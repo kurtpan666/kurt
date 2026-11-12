@@ -19,6 +19,7 @@ kurt-logic.workspace = true
 kurt-kb.workspace = true
 kurt-games.workspace = true
 kurt-paper.workspace = true
+kurt-tex.workspace = true
 kurt-formal.workspace = true
 kurt-corpus.workspace = true
 kurt-server.workspace = true

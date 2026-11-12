@@ -10,21 +10,23 @@
 pub mod claims;
 pub mod critique;
 pub mod extract;
+pub mod games;
 pub mod segment;
+pub mod tex;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::LazyLock;
 
 use kurt_kb::{Kind, KnowledgeBase, Mention};
 use kurt_kernel::Term;
-use regex::Regex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 pub use claims::{Claim, extract_claim};
 pub use critique::{AdviceItem, CheckStatus, ClaimCheck, ClaimReport, Direction};
 pub use extract::{ExtractError, ExtractedText, PdfMeta, extract, has_pdftotext};
-pub use segment::{BibEntry, Element, ElementKind, ProofBlock, Section, Structure, segment};
+pub use games::{GameSketch, SketchCheck, game_names};
+pub use segment::{Anchor, BibEntry, Element, ElementKind, ProofBlock, Section, Structure, segment};
+pub use tex::{analyze_tex, structure_of};
 
 /// A stable identifier for a paper: the first 16 hex digits of SHA-256.
 pub fn paper_id(bytes: &[u8]) -> String {
@@ -56,7 +58,11 @@ pub struct ConceptUse {
     pub name: String,
     pub kind: Kind,
     pub count: usize,
+    /// Pages of a PDF on which the concept occurs.
     pub pages: Vec<usize>,
+    /// LaTeX sources: the paragraphs in which it occurs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Anchor>,
     pub in_statements: usize,
 }
 
@@ -82,17 +88,13 @@ pub struct DepGraph {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct GameSketch {
-    pub element: String,
-    pub games: Vec<String>,
-    pub hints: Vec<String>,
-    /// A draft in the `.hop` language, to be completed in the Games view.
-    pub draft: String,
-}
-
-#[derive(Clone, Debug, Serialize)]
 pub struct PaperAnalysis {
     pub id: String,
+    /// `pdf` or `tex`.
+    pub source: &'static str,
+    /// LaTeX sources: the files of the document, the root first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     pub title: String,
     pub authors: Vec<String>,
     pub abstract_text: String,
@@ -114,14 +116,29 @@ pub struct PaperAnalysis {
     pub kb_digest: String,
 }
 
-static GAME_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:(?:Game|Hybrid|Experiment|Hyb)\s*(?P<a>[GH]?_?\d{1,2})\b|(?P<b>[GH])_?(?P<n>\d{1,2})\b)")
-        .expect("valid regex")
-});
-
 /// Runs the full pipeline on extracted text.
 pub fn analyze(kb: &KnowledgeBase, text: &ExtractedText, id: &str) -> PaperAnalysis {
     let structure = segment(&text.pages, text.meta.title.as_deref());
+    analyze_structure(kb, structure, id, Origin::Pdf { pages: text.pages.len(), method: text.method.clone() })
+}
+
+/// Where a structure came from.
+#[derive(Clone, Debug)]
+pub enum Origin {
+    Pdf {
+        pages: usize,
+        method: String,
+    },
+    /// LaTeX sources; `places[i]` anchors `structure.pages[i]`.
+    Tex {
+        files: Vec<String>,
+        places: Vec<Anchor>,
+    },
+}
+
+/// The pipeline shared by PDFs and LaTeX sources: concepts, claims, the
+/// dependency graph, advice, directions and game sequences.
+pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, origin: Origin) -> PaperAnalysis {
     let mut warnings = Vec::new();
     if structure.elements.is_empty() {
         warnings
@@ -139,11 +156,23 @@ pub fn analyze(kb: &KnowledgeBase, text: &ExtractedText, id: &str) -> PaperAnaly
                 kind: c.kind,
                 count: 0,
                 pages: Vec::new(),
+                places: Vec::new(),
                 in_statements: 0,
             });
             u.count += 1;
-            if u.pages.last() != Some(&(pi + 1)) {
-                u.pages.push(pi + 1);
+            match &origin {
+                Origin::Pdf { .. } => {
+                    if u.pages.last() != Some(&(pi + 1)) {
+                        u.pages.push(pi + 1);
+                    }
+                }
+                Origin::Tex { places, .. } => {
+                    if let Some(a) = places.get(pi)
+                        && u.places.last() != Some(a)
+                    {
+                        u.places.push(*a);
+                    }
+                }
             }
         }
     }
@@ -189,8 +218,19 @@ pub fn analyze(kb: &KnowledgeBase, text: &ExtractedText, id: &str) -> PaperAnaly
         } else {
             None
         };
-        if games.len() >= 2 {
-            sketches.push(game_sketch(e, &games));
+        if let Some(p) = &e.proof
+            && games.len() >= 2
+        {
+            let place = match (&p.anchor, e.page) {
+                (Some(a), _) => format!(" (line {})", a.line),
+                (None, page) if page > 0 => format!(" (page {page})"),
+                _ => String::new(),
+            };
+            if let Some(sk) =
+                games::sketch(&e.id, &critique::claim_symbol(&e.id), &e.heading(), &place, &e.statement, &p.text)
+            {
+                sketches.push(sk);
+            }
         }
         elements.push(ElementReport {
             heading: e.heading(),
@@ -297,13 +337,19 @@ pub fn analyze(kb: &KnowledgeBase, text: &ExtractedText, id: &str) -> PaperAnaly
     let mut concepts: Vec<ConceptUse> = uses.into_values().collect();
     concepts.sort_by(|a, b| b.in_statements.cmp(&a.in_statements).then(b.count.cmp(&a.count)));
 
+    let (source, files, pages, extraction) = match origin {
+        Origin::Pdf { pages, method } => ("pdf", Vec::new(), pages, method),
+        Origin::Tex { files, .. } => ("tex", files, 0, "LaTeX source".to_string()),
+    };
     PaperAnalysis {
         id: id.to_string(),
+        source,
+        files,
         title: structure.title.clone(),
         authors: structure.authors.clone(),
         abstract_text: structure.abstract_text.clone(),
-        pages: text.pages.len(),
-        extraction: text.method.clone(),
+        pages,
+        extraction,
         words: structure.words,
         sections: structure.sections.clone(),
         elements,
@@ -369,69 +415,9 @@ pub fn analyze_snippet(kb: &KnowledgeBase, text: &str) -> SnippetAnalysis {
     SnippetAnalysis { games: game_names(&norm), text: norm, mentions, claim, check, advice }
 }
 
-fn game_names(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for c in GAME_NAME.captures_iter(text) {
-        let name = if let Some(a) = c.name("a") {
-            let a = a.as_str().replace('_', "");
-            if a.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-                let word = c.get(0).map(|m| m.as_str()).unwrap_or("");
-                let prefix = if word.starts_with('H') { "H" } else { "G" };
-                format!("{prefix}{a}")
-            } else {
-                a
-            }
-        } else {
-            format!("{}{}", &c["b"], &c["n"])
-        };
-        if !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    out
-}
-
-fn game_sketch(e: &Element, games: &[String]) -> GameSketch {
-    let proof = e.proof.as_ref().map(|p| p.text.as_str()).unwrap_or("");
-    let hints: Vec<String> = proof
-        .split(['.', ';'])
-        .map(str::trim)
-        .filter(|s| s.contains("Adv") || s.contains('≤') || s.contains("<=") || s.to_lowercase().contains("negligible"))
-        .map(str::to_string)
-        .take(8)
-        .collect();
-    let name = critique::claim_symbol(&e.id);
-    let mut draft = format!(
-        "# Draft extracted by Kurt from {} (page {}). Replace each `identical`\n# by the actual justification, e.g. `reduction DDH by B` or `bad q^2/2^n`.\nproof {name} {{\n  title \"{}\"\n",
-        e.heading(),
-        e.page,
-        e.heading().replace('"', "'")
-    );
-    for g in games {
-        draft.push_str(&format!("  game {g} \"\"\n"));
-    }
-    for w in games.windows(2) {
-        draft.push_str(&format!("  hop {} -> {} : identical \"TODO\"\n", w[0], w[1]));
-    }
-    if let Some(last) = games.last() {
-        draft.push_str(&format!("  final {last} = 1/2\n"));
-    }
-    if let Some(first) = games.first() {
-        draft.push_str(&format!("  advantage = |Pr[{first}] - 1/2|\n"));
-    }
-    draft.push_str("}\n");
-    GameSketch { element: e.id.clone(), games: games.to_vec(), hints, draft }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn game_names_are_recognised() {
-        assert_eq!(game_names("Game 0 is real. In Game 1 we ... G2 and Hybrid H3"), vec!["G0", "G1", "G2", "H3"]);
-        assert_eq!(game_names("hybrids H0, H1, H2"), vec!["H0", "H1", "H2"]);
-    }
 
     #[test]
     fn claim_symbols() {

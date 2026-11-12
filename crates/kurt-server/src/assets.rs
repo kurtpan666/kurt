@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 
 #[derive(RustEmbed)]
-#[folder = "../../web/"]
+#[folder = "../../web/dist/"]
 struct Embedded;
 
 fn content_type(path: &str) -> String {
@@ -22,8 +22,10 @@ fn content_type(path: &str) -> String {
 }
 
 fn respond(path: &str, bytes: Vec<u8>) -> Response {
-    // The interface is versioned with the binary; let the browser revalidate.
-    let cache = if path.starts_with("vendor/") { "public, max-age=86400" } else { "no-cache" };
+    // Bundles carry a content hash in their name and never change; the rest
+    // is revalidated.
+    let hashed = path.starts_with("assets/") || path.starts_with("pdfjs/");
+    let cache = if hashed { "public, max-age=31536000, immutable" } else { "no-cache" };
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type(path))

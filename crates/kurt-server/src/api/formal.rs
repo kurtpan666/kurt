@@ -125,22 +125,54 @@ pub struct RunFile {
 
 #[derive(Debug, Deserialize)]
 pub struct RunBody {
-    tool: String,
+    /// The tool; by default the one for the file's extension.
+    #[serde(default)]
+    tool: Option<String>,
+    /// A file of the workspace to check...
+    #[serde(default)]
+    path: Option<String>,
+    /// ...with the editor's text when it has not been saved.
+    #[serde(default)]
+    text: Option<String>,
+    /// Or files given directly, with the one to check.
+    #[serde(default)]
     files: Vec<RunFile>,
-    main: String,
+    #[serde(default)]
+    main: Option<String>,
     #[serde(default)]
     timeout_secs: Option<u64>,
 }
 
 /// Runs an installed tool on files written to a fresh temporary directory.
-pub async fn run(Json(b): Json<RunBody>) -> ApiResult<Value> {
-    if b.files.iter().map(|f| f.content.len()).sum::<usize>() > 5_000_000 {
+pub async fn run(State(s): State<Shared>, Json(b): Json<RunBody>) -> ApiResult<Value> {
+    let timeout = Duration::from_secs(b.timeout_secs.unwrap_or(120).clamp(1, 1800));
+    let (tool, files, main) = match &b.path {
+        Some(path) => {
+            let rel = crate::workspace::clean(path)?;
+            let name = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+            let ext = name.rsplit('.').next().unwrap_or("");
+            let tool = b
+                .tool
+                .clone()
+                .or_else(|| crate::workspace::tool_for_extension(ext).map(str::to_string))
+                .ok_or_else(|| ApiError::BadRequest(format!("no tool is known for `.{ext}` files")))?;
+            let content = match b.text.clone() {
+                Some(t) => t,
+                None => s.workspace.read_text(&rel).ok_or_else(|| ApiError::NotFound(format!("no file `{rel}`")))?,
+            };
+            (tool, vec![(name.clone(), content)], name)
+        }
+        None => {
+            let tool = b.tool.clone().ok_or_else(|| ApiError::BadRequest("give `tool` or `path`".into()))?;
+            let main = b.main.clone().ok_or_else(|| ApiError::BadRequest("give `main`".into()))?;
+            (tool, b.files.into_iter().map(|f| (f.name, f.content)).collect(), main)
+        }
+    };
+    if files.iter().map(|f| f.1.len()).sum::<usize>() > 5_000_000 {
         return Err(ApiError::BadRequest("the files are too large".into()));
     }
-    let timeout = Duration::from_secs(b.timeout_secs.unwrap_or(120).clamp(1, 1800));
-    let files: Vec<(String, String)> = b.files.into_iter().map(|f| (f.name, f.content)).collect();
     let result = blocking(move || {
-        kurt_formal::run_tool(&b.tool, &files, &b.main, timeout).map_err(|e| match e {
+        kurt_formal::run_tool(&tool, &files, &main, timeout).map_err(|e| match e {
             kurt_formal::RunError::NotInstalled(..) => ApiError::Unavailable(e.to_string()),
             kurt_formal::RunError::UnknownTool(_) => ApiError::NotFound(e.to_string()),
             other => ApiError::bad(other),

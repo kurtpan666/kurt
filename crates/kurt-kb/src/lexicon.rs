@@ -27,6 +27,8 @@ pub struct Lexicon {
     exact: Option<AhoCorasick>,
     exact_targets: Vec<usize>,
     ids: Vec<String>,
+    /// Every surface form: (text, concept index, matched case-sensitively).
+    forms: Vec<(String, usize, bool)>,
 }
 
 /// An alias that maps to more than one concept.
@@ -123,6 +125,13 @@ impl Lexicon {
             AhoCorasickBuilder::new().ascii_case_insensitive(fold).match_kind(MatchKind::Standard).build(pats).ok()
         };
 
+        let forms: Vec<(String, usize, bool)> = folded_patterns
+            .iter()
+            .zip(&folded_targets)
+            .map(|(p, &t)| (p.to_ascii_lowercase(), t, false))
+            .chain(exact_patterns.iter().zip(&exact_targets).map(|(p, &t)| (p.clone(), t, true)))
+            .collect();
+
         let mut clash_list: Vec<AliasClash> =
             clashes.into_iter().map(|(alias, concepts)| AliasClash { alias, concepts }).collect();
         clash_list.sort_by(|a, b| a.alias.cmp(&b.alias));
@@ -134,9 +143,18 @@ impl Lexicon {
                 exact: build(&exact_patterns, false),
                 exact_targets,
                 ids: concepts.iter().map(|c| c.id.clone()).collect(),
+                forms,
             },
             clash_list,
         )
+    }
+
+    /// The surface forms the lexicon matches: the text (lower-cased unless
+    /// it is matched case-sensitively), the concept, and whether the match
+    /// is case-sensitive. An interface can use them to recognise concepts
+    /// under the pointer without asking the server.
+    pub fn surface_forms(&self) -> impl Iterator<Item = (&str, &str, bool)> + '_ {
+        self.forms.iter().map(|(text, ci, exact)| (text.as_str(), self.ids[*ci].as_str(), *exact))
     }
 
     /// Finds concept mentions in `text`, which is normalised first. Offsets

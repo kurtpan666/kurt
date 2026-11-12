@@ -16,15 +16,29 @@ fn app() -> (axum::Router, tempfile::TempDir) {
     (kurt_server::router(Arc::new(state)), dir)
 }
 
+async fn send(app: &axum::Router, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let (status, headers) = (res.status(), res.headers().clone());
+    (status, headers, res.into_body().collect().await.unwrap().to_bytes().to_vec())
+}
+
 async fn call(app: &axum::Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
     let mut req = Request::builder().method(method).uri(uri).header("host", "127.0.0.1:7878");
     if method != "GET" {
         req = req.header("x-kurt", "test").header("content-type", "application/json");
     }
     let req = req.body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty)).unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    let status = res.status();
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let (status, _, bytes) = send(app, req).await;
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+async fn put(app: &axum::Router, uri: &str, body: &str) -> (StatusCode, Value) {
+    let req = Request::put(uri)
+        .header("host", "127.0.0.1:7878")
+        .header("x-kurt", "test")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let (status, _, bytes) = send(app, req).await;
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
@@ -34,6 +48,7 @@ async fn answers_are_checked_and_requests_are_guarded() {
     let (s, v) = call(&app, "GET", "/api/status", None).await;
     assert_eq!(s, StatusCode::OK);
     assert!(v["kb"]["concepts"].as_u64().unwrap() > 200);
+    assert_eq!(v["workspace"]["name"], "desk");
 
     let (s, v) = call(
         &app,
@@ -57,12 +72,6 @@ async fn answers_are_checked_and_requests_are_guarded() {
     assert_eq!(s, StatusCode::OK);
     assert!(v["text"].as_str().unwrap().contains("theorem"));
 
-    // Maps come laid out.
-    let (s, v) = call(&app, "POST", "/api/map/complexity", Some(json!({ "hypotheses": ["subset(np, p)"] }))).await;
-    assert_eq!(s, StatusCode::OK);
-    assert!(!v["map"]["collapses"].as_array().unwrap().is_empty());
-    assert!(v["layout"]["width"].as_f64().unwrap() > 0.0);
-
     // Games and protocols report source errors with a line.
     let (s, v) = call(&app, "POST", "/api/games/check", Some(json!({ "source": "proof x {\n  nonsense\n}" }))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -77,16 +86,21 @@ async fn answers_are_checked_and_requests_are_guarded() {
     assert_eq!(s, StatusCode::OK);
     assert!(v["models"]["proverif"].as_str().unwrap().contains("Mallory"));
 
-    // The corpus is seeded from the bibliography.
-    let (s, v) = call(&app, "GET", "/api/corpus/search?q=IOP&limit=5", None).await;
+    // One search over concepts and the corpus (seeded from the bibliography).
+    let (s, v) = call(&app, "GET", "/api/search?q=one-way", None).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(v["total"].as_u64().unwrap() > 0);
+    assert_eq!(v["concepts"][0]["id"], "owf");
+    assert!(!v["papers"].as_array().unwrap().is_empty());
+    let (s, v) = call(&app, "GET", "/api/search?q=OWF", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["concepts"][0]["id"], "owf");
 
-    // The example paper is analysed and its false theorem is caught.
-    let (s, v) = call(&app, "POST", "/api/papers/example", Some(json!({}))).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let claims = v["analysis"]["claims"].as_array().unwrap();
-    assert!(claims.iter().any(|c| c["checks"].as_array().unwrap().iter().any(|k| k["status"] == "separated")));
+    // The interface can recognise concepts on its own.
+    let (s, v) = call(&app, "GET", "/api/kb/lexicon", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["folded"]["one-way functions"], "owf");
+    assert_eq!(v["exact"]["PRG"], "prg");
+    assert_eq!(v["concepts"]["owf"]["name"], "One-way function");
 
     // Guard: no X-Kurt header, foreign Host, foreign Origin.
     let req = Request::post("/api/ask")
@@ -106,8 +120,254 @@ async fn answers_are_checked_and_requests_are_guarded() {
         .unwrap();
     assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
 
-    // The interface is served, with the SPA fallback.
-    let req = Request::get("/concepts").header("host", "localhost:7878").body(Body::empty()).unwrap();
+    // The interface is served, with the fallback for its own routes.
+    let req = Request::get("/atlas").header("host", "localhost:7878").body(Body::empty()).unwrap();
     let res = app.clone().oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_workspace_is_a_folder() {
+    let (app, dir) = app();
+    let desk = dir.path().join("desk");
+
+    // The example lands in the folder as ordinary files.
+    let (s, v) = call(&app, "POST", "/api/fs/example", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["open"], "kurt-example/paper.tex");
+    assert!(desk.join("kurt-example/paper.tex").is_file());
+
+    let (s, v) = call(&app, "GET", "/api/fs/list", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let paths: Vec<&str> = v["entries"].as_array().unwrap().iter().map(|e| e["path"].as_str().unwrap()).collect();
+    assert_eq!(
+        paths,
+        vec![
+            "kurt-example",
+            "kurt-example/handshake.anb",
+            "kurt-example/hiding.hop",
+            "kurt-example/paper.pdf",
+            "kurt-example/paper.tex",
+            "kurt-example/refs.bib"
+        ]
+    );
+
+    // Read, write with a version, and refuse a write over a newer file.
+    let req = Request::get("/api/fs/read?path=kurt-example/hiding.hop")
+        .header("host", "127.0.0.1:7878")
+        .body(Body::empty())
+        .unwrap();
+    let (s, headers, bytes) = send(&app, req).await;
+    assert_eq!(s, StatusCode::OK);
+    let version = headers["x-kurt-version"].to_str().unwrap().to_string();
+    assert!(String::from_utf8(bytes).unwrap().contains("proof naor_hiding"));
+    let (s, v) = put(&app, &format!("/api/fs/write?path=kurt-example/hiding.hop&base={version}"), "# changed\n").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(std::fs::read_to_string(desk.join("kurt-example/hiding.hop")).unwrap(), "# changed\n");
+    let (s, v) = put(&app, &format!("/api/fs/write?path=kurt-example/hiding.hop&base={version}"), "# stale\n").await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v["version"].is_string());
+    assert_eq!(std::fs::read_to_string(desk.join("kurt-example/hiding.hop")).unwrap(), "# changed\n");
+
+    // Paths cannot leave the folder.
+    let (s, _) = put(&app, "/api/fs/write?path=../escape.txt", "x").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(!dir.path().join("escape.txt").exists());
+    let (s, _) = call(&app, "GET", "/api/fs/read?path=..%2F..%2Fetc%2Fpasswd", None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // New files start from a template; names never collide; removal goes
+    // to the trash.
+    let (s, v) = call(&app, "POST", "/api/fs/create", Some(json!({ "path": "notes/elgamal.hop" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(std::fs::read_to_string(desk.join("notes/elgamal.hop")).unwrap().contains("proof elgamal {"));
+    let (s, _) = call(&app, "POST", "/api/fs/create", Some(json!({ "path": "notes/elgamal.hop" }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) =
+        call(&app, "POST", "/api/fs/rename", Some(json!({ "from": "notes/elgamal.hop", "to": "proofs/elgamal.hop" })))
+            .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = call(&app, "POST", "/api/fs/delete", Some(json!({ "path": "proofs" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(!desk.join("proofs").exists());
+    assert!(std::path::Path::new(v["kept_at"].as_str().unwrap()).join("elgamal.hop").is_file());
+
+    // An upload of bytes already present opens the existing file.
+    let req = Request::post("/api/fs/upload?dir=kurt-example")
+        .header("host", "127.0.0.1:7878")
+        .header("x-kurt", "test")
+        .header("x-filename", "copy%20of%20refs.bib")
+        .body(Body::from(std::fs::read(desk.join("kurt-example/refs.bib")).unwrap()))
+        .unwrap();
+    let (s, _, bytes) = send(&app, req).await;
+    assert_eq!(s, StatusCode::OK);
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(v, json!({ "path": "kurt-example/refs.bib", "existing": true }));
+}
+
+#[tokio::test]
+async fn papers_are_read_from_latex_and_from_pdf() {
+    let (app, _dir) = app();
+    call(&app, "POST", "/api/fs/example", Some(json!({}))).await;
+
+    // From the sources: the false theorem is caught, the games add up.
+    let (s, v) = call(&app, "POST", "/api/tex/analyze", Some(json!({ "path": "kurt-example/paper.tex" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["root"], "kurt-example/paper.tex");
+    assert_eq!(v["analysis"]["source"], "tex");
+    assert_eq!(v["analysis"]["files"][0], "kurt-example/paper.tex");
+    let claims = v["analysis"]["claims"].as_array().unwrap();
+    assert!(claims.iter().any(|c| c["checks"].as_array().unwrap().iter().any(|k| k["status"] == "separated")));
+    let sketch = &v["analysis"]["game_sketches"][0];
+    assert_eq!(sketch["check"]["claim_holds"], true);
+    assert!(v["tex"]["diagnostics"].as_array().unwrap().is_empty());
+    assert!(v["tex"]["labels"].as_array().unwrap().iter().any(|l| l["name"] == "thm:naor"));
+    assert!(v["layout"]["nodes"].as_array().unwrap().len() >= 8);
+    assert!(v["cached"].is_null());
+    let (_, again) = call(&app, "POST", "/api/tex/analyze", Some(json!({ "path": "kurt-example/paper.tex" }))).await;
+    assert_eq!(again["cached"], true);
+
+    // The editor's unsaved text is what gets read.
+    let broken =
+        "\\documentclass{article}\\begin{document}\\begin{theorem}\\label{t} See \\ref{nowhere}.\\end{document}";
+    let (s, v) =
+        call(&app, "POST", "/api/tex/analyze", Some(json!({ "path": "kurt-example/paper.tex", "text": broken }))).await;
+    assert_eq!(s, StatusCode::OK);
+    let codes: Vec<&str> =
+        v["tex"]["diagnostics"].as_array().unwrap().iter().map(|d| d["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, vec!["env", "ref"]);
+
+    // From the PDF.
+    let (s, v) = call(&app, "POST", "/api/pdf/analyze", Some(json!({ "path": "kurt-example/paper.pdf" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["analysis"]["pages"], 3);
+    assert!(v["analysis"]["elements"].as_array().unwrap().iter().any(|e| e["id"] == "theorem-4.1"));
+
+    // A selected passage.
+    let (s, v) = call(
+        &app,
+        "POST",
+        "/api/snippet",
+        Some(json!({ "text": "Assuming one-way functions exist, there is a black-box construction of public-key encryption." })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["analysis"]["check"]["checks"][0]["status"], "separated");
+    assert!(v["concepts"].as_array().unwrap().iter().any(|c| c["id"] == "pke"));
+}
+
+#[tokio::test]
+async fn documents_compile_when_tex_is_installed() {
+    if kurt_tex::engine::detect().is_empty() {
+        eprintln!("no TeX engine installed; skipping");
+        return;
+    }
+    let (app, dir) = app();
+    call(&app, "POST", "/api/fs/example", Some(json!({}))).await;
+    let (s, v) = call(&app, "POST", "/api/tex/compile", Some(json!({ "path": "kurt-example/paper.tex" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["log"]["errors"], 0);
+    assert!(v["pdf_version"].is_string());
+    // The folder holds the sources only.
+    assert!(!dir.path().join("desk/kurt-example/paper.aux").exists());
+    let req = Request::get("/api/tex/pdf?root=kurt-example/paper.tex")
+        .header("host", "127.0.0.1:7878")
+        .body(Body::empty())
+        .unwrap();
+    let (s, _, bytes) = send(&app, req).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(bytes.starts_with(b"%PDF"));
+
+    if kurt_tex::synctex::available() {
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/tex/forward",
+            Some(json!({ "root": "kurt-example/paper.tex", "file": "kurt-example/paper.tex", "line": 100 })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let spot = &v["spots"][0];
+        assert_eq!(spot["page"], 2, "{v}");
+        let (s, v) = call(
+            &app,
+            "POST",
+            "/api/tex/inverse",
+            Some(json!({ "root": "kurt-example/paper.tex", "page": 2, "x": spot["x"], "y": spot["y"] })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["spot"]["file"], "kurt-example/paper.tex", "{v}");
+    }
+
+    // An error is reported in the file and at the line it occurs.
+    put(
+        &app,
+        "/api/fs/write?path=bad/main.tex",
+        "\\documentclass{article}\n\\begin{document}\n\\input{part}\n\\end{document}\n",
+    )
+    .await;
+    put(&app, "/api/fs/write?path=bad/part.tex", "Fine.\n\nNot \\fine at all.\n").await;
+    let (s, v) = call(&app, "POST", "/api/tex/compile", Some(json!({ "path": "bad/part.tex" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["root"], "bad/main.tex");
+    let item = &v["log"]["items"][0];
+    assert_eq!((item["file"].as_str(), item["line"].as_u64()), (Some("bad/part.tex"), Some(3)), "{v}");
+}
+
+#[tokio::test]
+async fn the_atlas_and_the_tools() {
+    let (app, _dir) = app();
+    let (s, v) = call(&app, "POST", "/api/atlas", Some(json!({}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let nodes = v["base"]["nodes"].as_array().unwrap();
+    assert!(nodes.len() > 150);
+    assert!(v["state"]["status"].as_object().unwrap().is_empty());
+    assert_eq!(v["state"]["worlds"].as_array().unwrap().len(), 6);
+
+    let (s, v) = call(&app, "POST", "/api/atlas/state", Some(json!({ "hypotheses": ["holds(lwe)"] }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["status"]["pke"], "holds");
+    assert_eq!(v["status"]["owf"], "holds");
+
+    // What is known between two concepts comes with derivations and the
+    // edges they walk along.
+    let (s, v) = call(&app, "POST", "/api/atlas/relation", Some(json!({ "from": "owf", "to": "signature" }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let known = v["known"].as_array().unwrap();
+    let first = known.iter().find(|k| k["atom"].as_str().unwrap().starts_with("implies_bb(owf")).unwrap();
+    assert_eq!(first["proof"]["verified"], true);
+    assert!(!first["via"].as_array().unwrap().is_empty());
+    let (s, v) = call(&app, "POST", "/api/atlas/relation", Some(json!({ "from": "owf", "to": "pke" }))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(v["known"].as_array().unwrap().iter().any(|k| k["atom"] == "bb_separated(owf, pke)"), "{v}");
+
+    let (s, v) = call(&app, "POST", "/api/atlas/frontier", Some(json!({ "concepts": ["owf", "owp", "pke"] }))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(!v["open"].as_array().unwrap().is_empty());
+
+    // A file is checked by the tool for its extension, when installed.
+    let (s, v) = call(&app, "GET", "/api/tools", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let z3 = v.as_array().unwrap().iter().find(|t| t["tool"]["id"] == "z3").unwrap();
+    if z3["status"]["available"] == true {
+        put(&app, "/api/fs/write?path=square.smt2", "(declare-const x Real)\n(assert (< (* x x) 0.0))\n(check-sat)\n")
+            .await;
+        let (s, v) = call(&app, "POST", "/api/tools/run", Some(json!({ "path": "square.smt2" }))).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["tool"], "z3");
+        assert!(v["stdout"].as_str().unwrap().contains("unsat"), "{v}");
+        // Unsaved text is checked instead of the file.
+        let (_, v) = call(
+            &app,
+            "POST",
+            "/api/tools/run",
+            Some(json!({ "path": "square.smt2", "text": "(declare-const x Int)\n(assert (> x 0))\n(check-sat)\n" })),
+        )
+        .await;
+        assert!(v["stdout"].as_str().unwrap().trim().starts_with("sat"), "{v}");
+    }
+    let (s, _) = call(&app, "POST", "/api/tools/run", Some(json!({ "path": "notes.txt" }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
 }
