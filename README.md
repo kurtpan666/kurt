@@ -1,59 +1,53 @@
 # Kurt
 
-Kurt is a cryptographic research assistant, written in Rust with a web interface. It is named after Kurt Gödel, in the way Claude is named after Claude Shannon.
+Kurt is a workbench for reading, writing and verifying cryptography papers, written in Rust with an interface that runs in the browser. It is named after Kurt Gödel, in the way Claude is named after Claude Shannon.
 
-Kurt reasons like an expert system and shows its work. Its knowledge base states results of provable cryptography and complexity theory as facts and rules, and every fact cites its source. A question becomes a query. The engine derives the answer and records a certificate: a numbered derivation in which each line is a fact, an assumption you made, or a rule applied to earlier lines. A small trusted kernel re-checks every certificate before it is shown, and certificates can be exported to Coq, Lean 4 and Isabelle/HOL for an independent check.
+There is one surface and one input. A file opens as a document, and what Kurt can do with it shows up when it applies: a verdict beside a theorem, a compile button when a TeX engine is installed, a check when the prover for that file is on the machine. Nothing is listed in advance.
 
-![Kurt answering a question with a kernel-checked proof](docs/ask.png)
+![Writing: source, typeset preview, and what Kurt found about a theorem](docs/write.png)
 
 ## What it does
 
-**Reasoning with proofs.** Ask in English or in Kurt Logic ("Does iO plus one-way functions give public-key encryption?", `implies_bb(owf, X)`). Answers come with kernel-checked derivations, alternative derivations, a derivation graph and their sources. When something is not derivable, Kurt explains which premise is missing and, for implications, looks for a black-box separation that rules them out. Assumptions (`holds(io)`, `subset(np, bpp)`, `quantum_adversary`) can be added to any question, and contradictions with the knowledge base are reported with their own proofs.
+**Writing LaTeX.** The source is on the left and a typeset page on the right, re-rendered on every keystroke (a few milliseconds for a paper) with the document's own macros, theorem numbering, cross-references and citations. Double-click the page to jump to the source; move the cursor to see where you are on the page. Completion knows your labels, your bibliography and your macros. Unclosed environments, undefined references and missing citations are marked as you type, without compiling. With `latexmk`, Tectonic or a plain engine installed, one keystroke builds the real PDF beside the source, with errors on their lines and SyncTeX in both directions; the build goes to Kurt's data directory, so the folder stays clean.
 
-**Knowledge base.** About 300 concepts (primitives, assumptions, constructions, security notions, idealized models, proof techniques, complexity classes, Impagliazzo's worlds, barriers, open questions, formal tools), about 1,450 facts, 115 rules and 255 references. It covers Minicrypt, Cryptomania and Obfustopia, black-box separations, joint constructions, inclusions, separations and conditional collapses among complexity classes, the relativization, natural-proofs and algebrization barriers, quantum attacks, and SNARK constructions from Groth16 and PLONK to folding schemes and hash-based polynomial commitments. A lint test proves the base theory free of contradictions.
+**Reading.** PDFs open with selectable text and internal links that can be peeked at without leaving the page. Whether a paper is read from its PDF or from its LaTeX source, Kurt finds its definitions, theorems and proofs, which statement relies on which, and the concepts it uses. Rest the pointer on a term such as "one-way function" to see what it is; select a passage to ask about it.
 
-**Maps.** The map of primitives (constructions and separations) and the inclusion diagram of complexity classes, both evaluated under your assumptions: assume P = NP, or that graph isomorphism is NP-complete, and watch what collapses and which of Impagliazzo's worlds remain.
+**Verifying.** Each theorem's claim is confronted with the knowledge base: a known result, one ruled out by a black-box separation, or one the knowledge base cannot decide. Every such verdict is a derivation re-checked by a small trusted kernel, and can be exported to Coq, Lean 4 or Isabelle/HOL and re-checked there with one click. A proof by a sequence of games is read out of the text into a small language (`.hop`); Kurt adds the bounds exactly and tells you whether they cover the bound the theorem claims.
 
-**Reading papers.** Drop in a PDF. Kurt shows it with PDF.js and beside it its analysis: sections, numbered definitions and theorems with their proofs and dependency graph, the concepts used, what each theorem claims, whether each claim is known, ruled out by a separation, or open, advice in the style of a referee, directions for extending the work, and draft game-hopping proofs. Select a passage and ask Kurt about it.
+![A proof by a sequence of games, with its bounds added up](docs/games.png)
 
-**Corpus.** Papers from [SNARK Express](https://news.snark.express), read through its JSON API: Kurt finds the API origin in the site's Content-Security-Policy (or takes it from `KURT_SNARK_EXPRESS_API` / `--snark-express-api`), pages through the paper list with votes, venues and tags, and fetches the typed relations users recorded (a paper breaks, fixes, improves, implements or supersedes another, with evidence), so papers reported broken are flagged in search results and in the reader. Any other paper site works too (Kurt finds its RSS, Atom, JSON Feed or JSON API, and otherwise reads the paper links on its pages). Everything is merged with the knowledge base's bibliography. Every paper is classified by the concepts it is about, so a search for "IOP" finds papers on interactive oracle proofs however they phrase it. Papers link to the facts they are the source of, to related papers, and open in the reader. If the site cannot be reached from where Kurt runs, save its feed or page and import the file.
+**The atlas.** The knowledge base (about 300 concepts, 1,450 facts, 115 rules and 255 references on primitives, assumptions, constructions, security notions and complexity classes) is one map. Height carries meaning: what is higher yields what is lower. Click a concept for its card, shift-click a second to see what is known between the two, with the derivation drawn on the map. Assume something (`holds(lwe)`, `subset(np, p)`) and watch what follows, which classes collapse, and which of Impagliazzo's worlds remain. For a primitive, Kurt lists the questions it cannot decide: leads for research rather than theorems.
 
-**Game-hopping proofs.** A small language for proofs by a sequence of games. Kurt chains the hops, adds the bounds with exact rational arithmetic, checks the claimed bound, decides negligibility (and why), computes concrete security, and exports an EasyCrypt skeleton and an SMT-LIB check of the bound.
+![The atlas, focused on public-key encryption](docs/atlas.png)
 
-**Protocols.** Alice-and-Bob descriptions compiled to ProVerif, Tamarin and Verifpal models with dishonest participants, so that man-in-the-middle attacks such as Lowe's attack on Needham-Schroeder show up (see `examples/protocols`).
+**Formal tools.** Files for EasyCrypt, CryptoVerif, ProVerif, Tamarin, Verifpal, Squirrel, Coq, Lean, Isabelle, F*, Z3 and cvc5 are checked by the installed tool, with findings on the lines they concern. Protocols written in Alice-and-Bob notation (`.anb`) are drawn as a message chart and compiled to ProVerif, Tamarin and Verifpal models with dishonest participants. Game-hopping proofs export an EasyCrypt skeleton and an SMT-LIB check of the bound.
 
-**Formal tools.** A registry of 22 tools (EasyCrypt, CryptoVerif, ProVerif, Tamarin, Squirrel, DEEPSEC, Verifpal, Coq/Rocq, Lean 4, Isabelle/HOL, F*, Z3, cvc5, Verus, hax, Jasmin, Maude, and the libraries SSProve, FCF, CryptHOL, VCV-io and ArkLib), with detection, a runner with time limits and parsers that turn each tool's output into a verdict.
-
-**Optional oracle.** With `ANTHROPIC_API_KEY` set, a language model can propose Kurt Logic queries for open-ended questions. Proposals are never trusted: each is run and only kernel-checked answers count.
+**Literature.** The input also searches a corpus of papers, synced from [SNARK Express](https://news.snark.express) with its user-recorded relations (a paper breaks, fixes or supersedes another), and fetches papers by URL, ePrint number or arXiv identifier into the folder.
 
 ## Getting started
 
-Kurt needs Rust 1.88 or later. `pdftotext` (poppler) gives the best text extraction from PDFs; without it Kurt uses a built-in parser.
+Kurt needs Rust 1.88 or later. `pdftotext` (poppler) gives the best text extraction from PDFs. The interface is prebuilt in `web/dist`; Node is only needed to change it.
 
 ```bash
 cargo build --release
 ```
 
 ```bash
-./target/release/kurt serve
+./target/release/kurt .
 ```
 
-Then open http://127.0.0.1:7878. The command line covers the same ground:
+That opens the current folder; `kurt paper.tex` opens a file in its folder, and `kurt` alone opens Kurt's own desk folder, where "Open the example" puts a short paper with a true theorem, a false one and a proof by games. The command line covers the same ground:
 
 ```bash
-./target/release/kurt ask "Can we build public-key encryption from one-way functions?"
+./target/release/kurt analyze examples/desk/paper.tex
 ```
 
 ```bash
-./target/release/kurt ask "holds(pke)" --assume "holds(io)" --assume "holds(owf)"
+./target/release/kurt ask "Does iO plus one-way functions give public-key encryption?"
 ```
 
 ```bash
 ./target/release/kurt export "implies_bb(owf, prf)" --target lean
-```
-
-```bash
-./target/release/kurt analyze paper.pdf
 ```
 
 ```bash
@@ -64,50 +58,45 @@ Then open http://127.0.0.1:7878. The command line covers the same ground:
 ./target/release/kurt protocol examples/protocols/needham_schroeder.anb --out models
 ```
 
-```bash
-./target/release/kurt corpus sync --url https://news.snark.express --enrich
-```
+Kurt works on an ordinary folder and writes only the files you edit; builds, caches, the corpus and a trash for removed files live in `~/.local/share/kurt` (or `--data-dir`, `KURT_DATA`). Formal tools and TeX engines are found on the PATH or through `KURT_TOOL_<ID>`, e.g. `KURT_TOOL_COQ=/opt/coq/bin/coqc`. With `ANTHROPIC_API_KEY` set, a language model may propose queries for questions the patterns do not read; proposals are never trusted, only kernel-checked answers are shown as true.
 
-```bash
-./target/release/kurt corpus search "folding schemes"
-```
-
-Data (analysed papers, the corpus cache) lives in `~/.local/share/kurt` (or `--data-dir`, `KURT_DATA`). Extra knowledge-base files in a directory can be loaded with `--kb DIR`. Formal tools are found on the PATH or through `KURT_TOOL_<ID>`, e.g. `KURT_TOOL_COQ=/opt/coq/bin/coqc`.
-
-The server binds to 127.0.0.1. Because its API runs local proof assistants, it rejects requests without its own `X-Kurt` header, with a foreign `Origin`, or addressed to a non-loopback host name; `--allow-remote` is needed to serve on another address.
+The server binds to 127.0.0.1. Because its API runs local programs, it rejects requests without its own `X-Kurt` header, with a foreign `Origin`, or addressed to a non-loopback host name; `--allow-remote` is needed to serve on another address.
 
 ## Layout
 
-| Crate | Role |
+| Part | Role |
 |---|---|
 | `kurt-kernel` | Terms, theories and the certificate checker (the trusted core) |
-| `kurt-logic` | Kurt Logic: parser, semi-naive forward chaining, provenance, why-not explanations |
-| `kurt-kb` | The knowledge base (`kb/`), reasoning API, maps, natural-language front end, lint |
-| `kurt-games` | Game-hopping proofs: exact bounds, negligibility, concrete security, EasyCrypt and SMT-LIB export |
-| `kurt-paper` | PDF extraction, structure, concepts, claims and critique |
+| `kurt-logic` | Kurt Logic: parser, forward chaining, provenance, why-not explanations |
+| `kurt-kb` | The knowledge base (`kb/`), reasoning API, natural-language front end, lint |
+| `kurt-tex` | LaTeX structure, plain text, BibTeX, compilation, log diagnostics, SyncTeX |
+| `kurt-paper` | Papers from PDF or LaTeX: statements, claims, critique, sequences of games |
+| `kurt-games` | Game-hopping proofs: exact bounds, negligibility, EasyCrypt and SMT-LIB export |
 | `kurt-formal` | Tool registry and runner, certificate export, protocol compiler |
-| `kurt-corpus` | Paper sources, feed discovery and parsing, BM25 search, concept classification |
-| `kurt-viz` | Layered graph layout |
-| `kurt-oracle` | Optional language-model proposals |
-| `kurt-server` | JSON API and the embedded web interface (`web/`) |
-| `kurt` (`kurt-cli`) | The command line |
+| `kurt-corpus` | Paper sources, search, concept classification |
+| `kurt-server` | The workspace, the JSON API and the embedded interface |
+| `web/` | The interface: TypeScript, CodeMirror, KaTeX, PDF.js, bundled with esbuild |
 
 ```bash
 cargo test --workspace
 ```
 
-The tests re-check exported certificates with Coq and run Z3 and cvc5 when they are installed.
+```bash
+cd web && npm ci && npm run check && npm test && npm run build
+```
+
+The tests compile the example paper and re-check exported certificates when TeX, Coq, Z3 or cvc5 are installed.
 
 ## 中文說明
 
-Kurt 是一個用 Rust 寫成、附網頁介面的密碼學研究助理。名字取自 Kurt Gödel，就像 Claude 取自 Claude Shannon 一樣。
+Kurt 是一個幫助密碼學研究者閱讀、撰寫與驗證論文的工作台，後端用 Rust 寫成，介面在瀏覽器中執行。名字取自 Kurt Gödel。
 
-Kurt 的推理方式像專家系統，而且每一步都可以驗證。知識庫把可證明密碼學和計算複雜性理論的結果寫成事實與規則，每條事實都附上文獻出處。你的問題會被翻譯成查詢（翻譯結果會直接顯示，方便你核對）。推理引擎推出答案的同時會產生一份證書，也就是一份編號的推導，每一行要嘛是知識庫的事實，要嘛是你給的假設，要嘛是把規則套用在前面幾行上。答案出現之前，一個很小的可信核心會把證書重新檢查一遍；證書也能匯出成 Coq、Lean 4 和 Isabelle/HOL 檔案，交給另一個獨立的核心再檢查一次。
+整個介面只有一個畫面和一個輸入框，功能只在用得上的時候出現。開啟 LaTeX 檔時，左邊是原始碼，右邊是每次按鍵都會重新排版的頁面（含文件自己的巨集、定理編號、交叉引用與引文），裝有 TeX 引擎時才會出現編譯按鈕，編譯出的 PDF 可與原始碼雙向定位。開啟 PDF 時可以選字、預覽內部連結的目標，把游標停在「one-way function」這類術語上就會顯示它的定義。不論從 PDF 還是 LaTeX 讀入，Kurt 都會找出定義、定理與證明之間的依賴，並把每個定理的主張拿去對照知識庫：已知結果、被黑箱分離排除，或是知識庫無法判定。每個判定都附有一份由小型可信核心重新檢查過的推導，可以一鍵匯出到 Coq、Lean 4 或 Isabelle/HOL 再驗一次。以 game 序列寫成的證明會被讀成 `.hop` 檔，Kurt 會精確加總各步的界，並告訴你是否被定理宣稱的界涵蓋。
 
-在研究流程上，Kurt 可以在你閱讀 PDF 論文的同時拆解它的結構、定義、定理與證明之間的依賴關係，辨識其中的密碼學與複雜性概念，抽出每個定理的主張並對照知識庫，判斷它是已知結果、被黑箱分離排除，還是仍屬開放問題，再給出審稿式的建議、延伸方向，以及遊戲跳躍證明的草稿。語料庫透過 SNARK Express（news.snark.express）的 JSON API 同步論文：Kurt 從網站的 Content-Security-Policy 找出 API 位址（也可以用 `KURT_SNARK_EXPRESS_API` 指定），逐頁取回論文、票數、會議與標籤，並取回使用者記錄的論文關係（攻破、修補、改進、實作、取代，附證據連結），被回報攻破的論文會在搜尋結果和閱讀器中標示出來；其他論文網站則由 Kurt 自動找出 RSS、Atom、JSON Feed 或 JSON API。這些論文，並和知識庫的參考文獻合併，每篇論文都依概念分類，可以用概念檢索。系統對理論可證明密碼學和計算複雜性理論做了特別最佳化：原語之間的構造與分離地圖、Impagliazzo 的五個世界加上 Obfustopia、複雜性類的包含圖與條件崩塌，都能在你加入假設之後重新計算。形式化方面整合了 EasyCrypt、CryptoVerif、ProVerif、Tamarin、Squirrel、Coq、Lean、Isabelle、F*、Z3、cvc5 等工具；Alice-Bob 協議描述會編譯成帶不誠實參與者的 ProVerif、Tamarin 和 Verifpal 模型。
+圖譜把整個知識庫畫成一張圖，高度有意義：上方的對象可以推出下方的對象。點一個概念看它的卡片，按住 Shift 再點另一個，就會顯示兩者之間已知的關係與推導路徑。加入假設（例如 `holds(lwe)`、`subset(np, p)`）後，可以看到哪些東西隨之成立、哪些複雜性類崩塌、Impagliazzo 的哪些世界還留著；對於原語，Kurt 也會列出知識庫無法判定的問題，作為研究線索。EasyCrypt、ProVerif、Tamarin、Coq、Lean、Isabelle、Z3 等工具的檔案會交給本機已安裝的工具檢查，結果標在對應的行上；Alice-Bob 協議描述會畫成訊息圖並編譯成 ProVerif、Tamarin 與 Verifpal 模型。
 
-啟動方式是執行 `cargo build --release`，再執行 `./target/release/kurt serve`，然後用瀏覽器開啟 http://127.0.0.1:7878 。
+執行 `cargo build --release` 後，用 `./target/release/kurt .` 開啟目前的資料夾即可。Kurt 只會寫入你編輯的檔案，編譯產物、快取與回收桶都放在自己的資料目錄。
 
 ## License
 
-MIT. The vendored PDF.js (`web/vendor/pdfjs`) is under the Apache License 2.0.
+MIT. The bundled interface in `web/dist` includes PDF.js (Apache 2.0), KaTeX and CodeMirror (MIT), and the Inter, Newsreader and JetBrains Mono fonts (SIL Open Font License).

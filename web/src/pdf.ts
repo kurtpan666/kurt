@@ -136,6 +136,9 @@ export class PdfView {
 
   private layout(): void {
     if (!this.pages.length) return;
+    // Keep the place being read when the pane changes width.
+    const anchor = this.root.scrollHeight ? this.root.scrollTop / this.root.scrollHeight : 0;
+    queueMicrotask(() => anchor && (this.root.scrollTop = anchor * this.root.scrollHeight));
     if (this.fit) {
       const avail = this.root.clientWidth - 48;
       if (avail > 100) this.scale = Math.min(2.2, avail / this.pages[0].w);
