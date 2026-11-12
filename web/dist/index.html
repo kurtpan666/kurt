@@ -1,1 +1,22 @@
-<!doctype html><meta charset="utf-8"><title>Kurt</title><p>The interface has not been built: run <code>npm run build</code> in <code>web/</code>.</p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kurt</title>
+  <meta name="description" content="Kurt: a workbench for reading, writing and verifying cryptography papers.">
+  <link rel="icon" type="image/svg+xml" href="/img/kurt.svg">
+  <link rel="stylesheet" href="/assets/app.css">
+  <script>
+    try {
+      var t = localStorage.getItem("kurt.theme");
+      if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
