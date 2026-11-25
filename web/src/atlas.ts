@@ -75,16 +75,32 @@ export class Atlas {
   private ready: Promise<void>;
   private drag: { x: number; y: number; vx: number; vy: number; moved: boolean } | null = null;
 
-  constructor() {
+  /**
+   * A backdrop is the map as a still picture behind something else: the
+   * same layout and colours, enlarged, with no controls, no hypotheses and
+   * no interaction. It stops drawing once it leaves the page.
+   */
+  private readonly backdrop: boolean;
+  /** A backdrop's motion: an offset from home moved by dragging, its inertia, and the next ripple. */
+  private home = { x: 0, y: 0 };
+  private drift = { ox: 0, oy: 0, vx: 0, vy: 0, dragging: false, lx: 0, ly: 0, lastDraw: 0, nextWave: 0 };
+  private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
+
+  constructor(opts: { backdrop?: boolean } = {}) {
+    this.backdrop = opts.backdrop ?? false;
+    if (this.backdrop) this.hyps = [];
     this.canvas = h("canvas") as HTMLCanvasElement;
     this.ctx = this.canvas.getContext("2d")!;
     this.bar = h("div.atlas-bar");
     this.worldsEl = h("div.atlas-worlds");
     this.legend = h("div.atlas-legend");
-    this.el = h("div.atlas", this.canvas, this.bar, this.worldsEl, this.legend);
+    this.el = this.backdrop
+      ? h("div.atlas.atlas-backdrop", { "aria-hidden": "true" }, this.canvas)
+      : h("div.atlas", this.canvas, this.bar, this.worldsEl, this.legend);
     this.ready = this.load();
     new ResizeObserver(() => this.resize()).observe(this.el);
-    this.bind();
+    if (this.backdrop) this.bindDrag();
+    else this.bind();
     new MutationObserver(() => {
       this.css = {};
       this.dirty = true;
@@ -95,6 +111,7 @@ export class Atlas {
 
   private async load(): Promise<void> {
     const r = await api.post("/api/atlas", { hypotheses: this.hyps }).catch(async (e) => {
+      if (this.backdrop) throw e;
       // A stored hypothesis may no longer parse.
       this.hyps = [];
       store.set("hypotheses", []);
@@ -122,8 +139,10 @@ export class Atlas {
       store.set("atlas.layout.v3", { digest: base.digest, pos: this.nodes.map((n) => [Math.round(n.x), Math.round(n.y)]) });
     }
     this.apply(r.state, false);
-    this.paintBar();
-    this.paintLegend();
+    if (!this.backdrop) {
+      this.paintBar();
+      this.paintLegend();
+    }
     this.fitAll(false);
   }
 
@@ -479,6 +498,15 @@ export class Atlas {
   private fitAll(animate: boolean): void {
     const ids = this.nodes.map((_, i) => i).filter((i) => this.nodes[i].region === "crypto");
     this.fit(ids);
+    if (this.backdrop && this.target) {
+      // Enlarged about the middle of the screen: a part of the map, not all of it.
+      const zoom = 2.4;
+      const cx = this.canvas.clientWidth / 2;
+      const cy = this.canvas.clientHeight * 0.42;
+      const g = this.target;
+      this.target = { k: g.k * zoom, x: cx - (cx - g.x) * zoom, y: cy - (cy - g.y) * zoom };
+      this.home = { x: this.target.x, y: this.target.y };
+    }
     if (!animate && this.target) ((this.view = this.target), (this.target = null));
   }
 
@@ -507,7 +535,9 @@ export class Atlas {
     this.resize();
     if (this.nodes.length && this.canvas.clientWidth) this.fitAll(false);
     const tick = (now: number) => {
+      if (this.backdrop && !this.el.isConnected) return;
       this.raf = requestAnimationFrame(tick);
+      if (this.backdrop) return this.backdropFrame(now);
       if (this.target) {
         const v = this.view;
         const g = this.target;
@@ -524,6 +554,105 @@ export class Atlas {
       }
     };
     this.raf = requestAnimationFrame(tick);
+  }
+
+  /** A backdrop is dragged with the pointer; wheel and clicks are left to the page. */
+  private bindDrag(): void {
+    const c = this.canvas;
+    const d = this.drift;
+    c.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      d.dragging = true;
+      d.lx = e.clientX;
+      d.ly = e.clientY;
+      d.vx = d.vy = 0;
+      c.setPointerCapture(e.pointerId);
+      this.el.classList.add("dragging");
+    });
+    c.addEventListener("pointermove", (e) => {
+      if (!d.dragging) return;
+      const dx = e.clientX - d.lx;
+      const dy = e.clientY - d.ly;
+      d.lx = e.clientX;
+      d.ly = e.clientY;
+      d.ox += dx;
+      d.oy += dy;
+      // Smoothed, so that a release carries the hand's last speed.
+      d.vx = dx * 0.6 + d.vx * 0.4;
+      d.vy = dy * 0.6 + d.vy * 0.4;
+    });
+    const release = () => {
+      d.dragging = false;
+      this.el.classList.remove("dragging");
+    };
+    c.addEventListener("pointerup", release);
+    c.addEventListener("pointercancel", release);
+  }
+
+  /**
+   * One frame of a backdrop: the map wanders slowly about where it was put
+   * (a figure of eight of incommensurate periods, so it never visibly
+   * repeats), keeps the momentum of a drag, and now and then a ripple
+   * spreads from a concept along what the knowledge base relates it to.
+   */
+  private backdropFrame(now: number): void {
+    const d = this.drift;
+    const still = this.still.matches;
+    if (!d.dragging) {
+      d.ox += d.vx;
+      d.oy += d.vy;
+      d.vx *= 0.93;
+      d.vy *= 0.93;
+      if (Math.abs(d.vx) + Math.abs(d.vy) < 0.02) d.vx = d.vy = 0;
+    }
+    // Not so far that the map leaves the screen.
+    const lim = Math.max(this.canvas.clientWidth, this.canvas.clientHeight);
+    d.ox = Math.max(-lim, Math.min(lim, d.ox));
+    d.oy = Math.max(-lim, Math.min(lim, d.oy));
+    const t = (now / 1000) * Math.PI * 2;
+    const wx = still ? 0 : 70 * Math.sin(t / 26);
+    const wy = still ? 0 : 42 * Math.sin(t / 33);
+    this.view = { k: this.view.k, x: this.home.x + d.ox + wx, y: this.home.y + d.oy + wy };
+
+    if (!still && this.nodes.length && now >= d.nextWave) {
+      this.ripple();
+      d.nextWave = now + 4200 + Math.random() * 2800;
+    }
+    const moving = !still || d.dragging || d.vx !== 0 || d.vy !== 0 || now - this.waveStart < 2600;
+    // About 30 frames a second while drifting; every frame under the hand.
+    if ((moving || this.dirty) && (d.dragging || now - d.lastDraw >= 33)) {
+      this.dirty = false;
+      d.lastDraw = now;
+      this.draw(now);
+    }
+  }
+
+  /** Lights a concept on screen and, hop by hop, what it is related to. */
+  private ripple(): void {
+    const { x: vx, y: vy, k } = this.view;
+    const w = this.canvas.clientWidth;
+    const hgt = this.canvas.clientHeight;
+    const onScreen = this.nodes
+      .map((n, i) => ({ n, i }))
+      .filter(({ n }) => n.rank !== undefined && n.adj.size > 1)
+      .filter(({ n }) => {
+        const x = n.x * k + vx;
+        const y = n.y * k + vy;
+        return x > w * 0.1 && x < w * 0.9 && y > hgt * 0.1 && y < hgt * 0.9;
+      });
+    if (!onScreen.length) return;
+    const seed = onScreen[Math.floor(Math.random() * onScreen.length)].i;
+    const dist = new Map<number, number>([[seed, 0]]);
+    const queue = [seed];
+    while (queue.length) {
+      const v = queue.shift()!;
+      const dv = dist.get(v)!;
+      if (dv >= 3) continue;
+      for (const u of this.nodes[v].adj) if (!dist.has(u)) (dist.set(u, dv + 1), queue.push(u));
+    }
+    this.wave = dist;
+    this.waveStart = performance.now();
   }
 
   stop(): void {

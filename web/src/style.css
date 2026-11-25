@@ -70,9 +70,27 @@ h5 { font: 600 11px/1 var(--sans); letter-spacing: .08em; text-transform: upperc
 .stage { flex: 1; min-width: 0; position: relative; display: flex; }
 
 /* ------------------------------------------------------------------ desk */
-.desk { flex: 1; display: grid; place-items: start center; overflow: auto; padding: 16vh 24px 60px; }
-.desk-inner { width: min(640px, 100%); display: flex; flex-direction: column; align-items: center; animation: rise .5s cubic-bezier(.2, .8, .2, 1); }
-.mark { font: 500 54px/1 var(--serif); color: var(--ink); margin-bottom: 26px; letter-spacing: -.02em; }
+.desk { flex: 1; display: grid; place-items: start center; overflow: auto; padding: 16vh 24px 60px; position: relative; }
+.desk-inner { width: min(640px, 100%); display: flex; flex-direction: column; align-items: center; animation: rise .5s cubic-bezier(.2, .8, .2, 1); position: relative; z-index: 1; pointer-events: none; }
+/* Between the desk's parts the map underneath can be grabbed. */
+.desk-inner > * { pointer-events: auto; }
+/* The atlas behind the desk: faint, still, fading out towards the edges. */
+.atlas-backdrop { position: absolute; inset: 0; z-index: 0; opacity: .17; cursor: grab; touch-action: none; user-select: none; animation: backdrop-in 1.2s ease both;
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 42%, #000 35%, transparent 100%); mask-image: radial-gradient(ellipse 62% 58% at 50% 42%, #000 35%, transparent 100%); }
+@keyframes backdrop-in { from { opacity: 0; } }
+.atlas-backdrop.dragging { cursor: grabbing; }
+:root[data-theme="dark"] .atlas-backdrop { opacity: .18; }
+.mark { color: var(--ink); margin-bottom: 26px; line-height: 0; }
+/* The stem stays; the bar of ⊢ and the diagonals of K take turns, with a
+   terminal cursor's period: 530 ms each, hard cuts. One keyframe track,
+   shifted by half a period, so the two can never show at once. */
+.kurt-mark .k-arms, .kurt-mark .k-bar { animation: k-phase 1.06s step-end infinite; }
+.kurt-mark .k-bar { animation-delay: -.53s; }
+@keyframes k-phase { 0% { visibility: visible; } 50% { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) {
+  .kurt-mark .k-arms, .kurt-mark .k-bar { animation: none; }
+  .kurt-mark .k-bar { visibility: hidden; }
+}
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .omni { width: 100%; }
 .omni-field { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 52px; border: 1px solid var(--rule-2); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow-1); color: var(--muted); transition: border-color .15s, box-shadow .15s; }
@@ -80,6 +98,8 @@ h5 { font: 600 11px/1 var(--sans); letter-spacing: .08em; text-transform: upperc
 .omni-field input { flex: 1; border: 0; outline: 0; background: none; font: 16px var(--sans); color: var(--ink); min-width: 0; }
 .omni-field input::placeholder { color: var(--faint); }
 .omni-list { margin-top: 8px; }
+/* On the desk the results sit over the atlas backdrop: give them paper to stand on. */
+.desk .omni-list:not(:empty) { background: var(--panel); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--shadow-1); padding: 2px 4px 6px; }
 .omni-kind { font: 600 10.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); padding: 12px 14px 4px; }
 .omni-item { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 9px; cursor: pointer; color: var(--ink-2); min-height: 36px; }
 .omni-item svg { flex: none; color: var(--muted); }
@@ -88,8 +108,8 @@ h5 { font: 600 11px/1 var(--sans); letter-spacing: .08em; text-transform: upperc
 .omni-item.sel { background: var(--paper-2); }
 .omni-item.sel svg { color: var(--accent); }
 .starters { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 26px; }
-.starter { text-align: left; padding: 14px 15px; border: 1px solid var(--rule); border-radius: 12px; display: flex; flex-direction: column; gap: 5px; transition: border-color .15s, transform .15s, background .15s; }
-.starter:hover { border-color: var(--rule-2); background: var(--panel); transform: translateY(-1px); }
+.starter { text-align: left; padding: 14px 15px; border: 1px solid var(--rule); border-radius: 12px; background: var(--panel); display: flex; flex-direction: column; gap: 5px; transition: border-color .15s, transform .15s, background .15s; }
+.starter:hover { border-color: var(--rule-2); background: var(--paper-2); transform: translateY(-1px); }
 .starter b { font-weight: 600; font-size: 13.5px; }
 .starter span { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 @media (max-width: 640px) { .starters { grid-template-columns: 1fr; } }

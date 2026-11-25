@@ -11,7 +11,7 @@ import "./style.css";
 import { Atlas } from "./atlas";
 import { answerSheet, kindOf, openDoc, type Doc } from "./docs";
 import { Lens, paperLink, setLens, setNav, showConcept } from "./lens";
-import { api, basename, debounce, ext, h, icon, mount, store, t, toast, toggleLang } from "./ui";
+import { api, basename, debounce, ext, h, icon, logo, mount, store, t, toast, toggleLang } from "./ui";
 
 interface Entry {
   path: string;
@@ -280,10 +280,15 @@ function closePalette(): void {
 
 // --------------------------------------------------------------------- desk
 
+/** The atlas, faint and enlarged, behind the desk; one for the session. */
+let deskMap: Atlas | null = null;
+
 function desk(): HTMLElement {
   const omni = new Omni(t("Open a paper, ask a question, or start writing"));
   const starters = h("div.starters");
-  const el = h("div.desk", h("div.desk-inner", h("div.mark", "⊢"), omni.el, starters));
+  deskMap ??= new Atlas({ backdrop: true });
+  const el = h("div.desk", deskMap.el, h("div.desk-inner", h("div.mark", logo(60)), omni.el, starters));
+  requestAnimationFrame(() => deskMap?.start());
   const paintStarters = () => {
     const recent = store.get<string[]>("recent", []).filter((p) => files.some((f) => f.path === p));
     mount(
@@ -367,7 +372,7 @@ function shell(): void {
   crumb.addEventListener("click", () => openPalette());
   const bar = h(
     "header.bar",
-    h("button.logo", { title: t("Home"), onclick: () => go("#/") }, "⊢"),
+    h("button.logo", { title: t("Home"), "aria-label": "Kurt", onclick: () => go("#/") }, logo(18)),
     crumb,
     h("div.grow"),
     actionsHost,

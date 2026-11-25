@@ -72,6 +72,30 @@ export const icons = {
   ext: '<path d="M14 5h5v5M19 5l-8 8M11 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-5"/>',
 };
 
+/**
+ * Kurt's mark: a fixed stem whose right side alternates, like a terminal
+ * cursor (530 ms on, 530 ms off), between the bar of the turnstile ⊢ (a T on
+ * its side) and the two diagonals of a K. Drawn on a 32-unit grid with a
+ * 3-unit stroke, flat ends and mitred joins, so the stem and bar fall on
+ * whole pixels at 32 px.
+ */
+export function logo(size = 18): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const el = document.createElementNS(ns, "svg");
+  el.setAttribute("viewBox", "0 0 32 32");
+  el.setAttribute("width", String(size));
+  el.setAttribute("height", String(size));
+  el.setAttribute("aria-hidden", "true");
+  el.setAttribute("class", "kurt-mark");
+  el.innerHTML =
+    '<g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="8">' +
+    '<path class="k-stem" d="M8.5 5v21"/>' +
+    '<path class="k-bar" d="M10 15.5h14"/>' +
+    '<path class="k-arms" d="M23 5 10 15.5 23 26"/>' +
+    "</g>";
+  return el;
+}
+
 export function icon(name: keyof typeof icons, size = 16): SVGSVGElement {
   return svg(icons[name], size);
 }
