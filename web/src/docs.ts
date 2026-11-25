@@ -883,7 +883,7 @@ function ribbon(r: any, path: string, tools: Promise<any[]>): HTMLElement {
     h("div.chain-v", chain),
     h("div.sum", h("span.muted", "advantage ≤"), h("code.big", r.derived)),
     h("div.row", h(`span.badge.${ncls}`, nword), r.claim && h(`span.badge.${r.claim.holds ? "ok" : "bad"}`, r.claim.holds ? "the claim holds" : "the claim does not follow"), r.claim && !r.claim.holds && r.claim.residual && h("span.muted", `missing: ${r.claim.residual}`)),
-    c && h("div.bits", h("div.bits-num", c.security_bits.toFixed(1)), h("div", h("b", "bits of security"), h("div.muted", (c.assignments as [string, string][]).map(([k, v]) => `${k} = ${v}`).join(", ")), h("div.bars", (c.terms as [string, number][]).slice(0, 4).map(([term, lg]) => h("div.bar", h("i", { style: { width: `${Math.max(3, Math.min(100, (-lg / 256) * 100))}%` } }), h("span", `${term}  2^${lg.toFixed(1)}`)))))),
+    c && h("div.bits", h("div.bits-num", c.security_bits.toFixed(1)), h("div", h("b", "bits of security"), h("div.muted", (c.assignments as [string, string][]).map(([k, v]) => `${k} = ${v}`).join(", ")), h("div.bars", (c.terms as [string, number][]).slice(0, 4).map(([term, lg]) => h("div.bits-bar", h("i", { style: { width: `${Math.max(3, Math.min(100, (-lg / 256) * 100))}%` } }), h("span", `${term}  2^${lg.toFixed(1)}`)))))),
     (r.warnings as string[]).map((w) => h("p.note", w)),
     h("div.targets", h("button.link", { onclick: () => nav.newFile(`${dir}${r.name}.ec`, r.easycrypt) }, "EasyCrypt skeleton"), r.smtlib && h("button.link", { onclick: () => nav.newFile(`${dir}${r.name}.smt2`, r.smtlib) }, "SMT-LIB"), smtBtn),
     smt,

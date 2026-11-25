@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kurt — read, write and verify cryptography papers</title>
+  <meta name="description" content="Kurt is a workbench for reading, writing and verifying cryptography papers: claims checked against a knowledge base with kernel-checked certificates, proofs by games added up exactly, and an atlas of cryptography.">
+  <meta property="og:title" content="Kurt">
+  <meta property="og:description" content="A workbench for reading, writing and verifying cryptography papers.">
+  <meta property="og:image" content="https://kurt.expert/img/read.jpg">
+  <meta property="og:url" content="https://kurt.expert/">
+  <link rel="icon" type="image/svg+xml" href="/img/kurt.svg">
+  <link rel="preload" href="/fonts/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    @font-face { font-family: "Newsreader"; src: url(/fonts/newsreader-latin-wght-normal.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+    @font-face { font-family: "Newsreader"; src: url(/fonts/newsreader-latin-wght-italic.woff2) format("woff2"); font-weight: 200 800; font-style: italic; font-display: swap; }
+    @font-face { font-family: "Inter"; src: url(/fonts/inter-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+    @font-face { font-family: "JetBrains Mono"; src: url(/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 800; font-display: swap; }
+
+    :root {
+      --paper: #fbfaf7; --paper-2: #f4f2ec; --panel: #ffffff; --ink: #1b1b1f; --ink-2: #45454c; --muted: #77767d; --faint: #b4b1aa;
+      --rule: #e6e3dc; --rule-2: #d9d5cc; --accent: #3240b8; --accent-soft: #e8eaf8; --ok: #2f7a47; --bad: #b4412f;
+      --serif: "Newsreader", Georgia, serif; --sans: "Inter", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+      --shadow: 0 1px 2px rgb(20 20 30 / .05), 0 12px 40px -12px rgb(20 20 30 / .18);
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #111216; --paper-2: #17181d; --panel: #1b1c22; --ink: #e9e6df; --ink-2: #bdbab2; --muted: #8b8982; --faint: #55545a;
+        --rule: #26272d; --rule-2: #313239; --accent: #8f9cf5; --accent-soft: #23264a; --ok: #6cc28a; --bad: #e07a66;
+        --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 16px 48px -12px rgb(0 0 0 / .6);
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: var(--mono); }
+    .wrap { width: min(1080px, 100% - 32px); margin: 0 auto; }
+
+    /* The mark: a fixed stem; the bar of ⊢ and the diagonals of K take
+       turns with a terminal cursor's period. */
+    .mark .bar, .mark .arms { animation: phase 1.06s step-end infinite; }
+    .mark .bar { animation-delay: -.53s; }
+    @keyframes phase { 0% { visibility: visible; } 50% { visibility: hidden; } }
+    @media (prefers-reduced-motion: reduce) { .mark .bar, .mark .arms { animation: none; } .mark .bar { visibility: hidden; } }
+
+    header.top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+    .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font: 600 15px var(--sans); }
+    .brand:hover { text-decoration: none; }
+    .brand .chip { width: 30px; height: 30px; border-radius: 8px; background: var(--ink); color: var(--paper); display: grid; place-items: center; }
+    nav.links { display: flex; gap: 22px; font-size: 14px; }
+    nav.links a { color: var(--ink-2); }
+
+    .hero { padding: 72px 0 40px; text-align: center; }
+    .hero .mark { color: var(--ink); }
+    .hero h1 { font: 500 clamp(36px, 6vw, 60px)/1.08 var(--serif); letter-spacing: -.015em; margin: 26px auto 18px; max-width: 16ch; }
+    .hero p.lede { font-size: clamp(17px, 2.2vw, 19px); color: var(--ink-2); max-width: 60ch; margin: 0 auto 34px; }
+    .install { display: inline-flex; align-items: center; gap: 12px; max-width: 100%; background: var(--panel); border: 1px solid var(--rule-2); border-radius: 12px; padding: 10px 10px 10px 18px; box-shadow: var(--shadow); }
+    .install code { font-size: 14px; white-space: nowrap; overflow-x: auto; color: var(--ink); }
+    .install code::before { content: "$ "; color: var(--faint); }
+    .copy { flex: none; font: 500 13px var(--sans); color: var(--paper); background: var(--ink); border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+    .copy:active { transform: translateY(1px); }
+    .hero .meta { margin-top: 16px; font-size: 13.5px; color: var(--muted); }
+
+    .shot { margin: 56px auto 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--rule-2); box-shadow: var(--shadow); background: var(--panel); }
+    .shot img { display: block; width: 100%; height: auto; }
+
+    section.feature { display: grid; grid-template-columns: 5fr 7fr; gap: 48px; align-items: center; padding: 72px 0; border-top: 1px solid var(--rule); }
+    section.feature:nth-of-type(even) { grid-template-columns: 7fr 5fr; }
+    section.feature:nth-of-type(even) .text { order: 2; }
+    .feature .kicker { font: 600 11.5px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+    .feature h2 { font: 500 clamp(26px, 3.4vw, 34px)/1.15 var(--serif); margin: 10px 0 14px; letter-spacing: -.01em; }
+    .feature p { color: var(--ink-2); margin: 0 0 12px; }
+    .feature .shot { margin: 0; }
+    .verdicts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .verdicts span { font: 500 12.5px var(--sans); padding: 3px 10px; border-radius: 99px; background: var(--paper-2); border: 1px solid var(--rule); color: var(--ink-2); }
+    .verdicts .ok { color: var(--ok); }
+    .verdicts .bad { color: var(--bad); }
+
+    section.get { padding: 72px 0; border-top: 1px solid var(--rule); }
+    section.get h2 { font: 500 clamp(26px, 3.4vw, 34px)/1.15 var(--serif); margin: 0 0 8px; }
+    section.get > p { color: var(--ink-2); margin: 0 0 28px; max-width: 64ch; }
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .step { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 18px 18px 16px; min-width: 0; }
+    .step b { display: block; font-weight: 600; margin-bottom: 6px; }
+    .step p { margin: 0 0 10px; color: var(--ink-2); font-size: 14.5px; }
+    .step pre { margin: 0; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; overflow-x: auto; }
+    .platforms { margin-top: 22px; font-size: 14px; color: var(--muted); }
+
+    section.zh { padding: 64px 0; border-top: 1px solid var(--rule); }
+    section.zh h2 { font: 500 26px/1.2 var(--serif); margin: 0 0 12px; }
+    section.zh p { color: var(--ink-2); max-width: 70ch; margin: 0 0 10px; line-height: 1.8; }
+
+    footer { padding: 36px 0 56px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13.5px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+    @media (max-width: 820px) {
+      nav.links { display: none; }
+      .hero { padding-top: 40px; }
+      section.feature, section.feature:nth-of-type(even) { grid-template-columns: 1fr; gap: 24px; padding: 52px 0; }
+      section.feature:nth-of-type(even) .text { order: 0; }
+      .steps { grid-template-columns: 1fr; }
+      .install { display: flex; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/" aria-label="Kurt">
+        <span class="chip"><svg class="mark" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="8"><path d="M8.5 5v21"/><path class="bar" d="M10 15.5h14"/><path class="arms" d="M23 5 10 15.5 23 26"/></g></svg></span>
+        Kurt
+      </a>
+      <nav class="links">
+        <a href="#read">Reading</a>
+        <a href="#verify">Verifying</a>
+        <a href="#atlas">Atlas</a>
+        <a href="#install">Install</a>
+        <a href="#zh">中文</a>
+      </nav>
+    </header>
+  </div>
+
+  <main>
+    <div class="wrap hero">
+      <svg class="mark" viewBox="0 0 32 32" width="64" height="64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="8"><path d="M8.5 5v21"/><path class="bar" d="M10 15.5h14"/><path class="arms" d="M23 5 10 15.5 23 26"/></g></svg>
+      <h1>Read, write and verify cryptography papers.</h1>
+      <p class="lede">Kurt reads a paper from its PDF or its LaTeX source, finds its definitions, theorems and proofs, and confronts every claim with what is known — with a derivation a small trusted kernel has checked.</p>
+      <div class="install">
+        <code id="cmd">curl -fsSL https://kurt.expert/install.sh | sh</code>
+        <button class="copy" type="button" data-copy="cmd">Copy</button>
+      </div>
+      <div class="meta">macOS and Linux · runs on your machine, on your files · MIT licensed</div>
+      <div class="shot"><img src="/img/desk.jpg" width="2880" height="1800" alt="Kurt's desk: one search box over a faint, moving atlas of cryptography."></div>
+    </div>
+
+    <div class="wrap">
+      <section class="feature" id="read">
+        <div class="text">
+          <div class="kicker">Reading</div>
+          <h2>Every theorem, checked against what is known.</h2>
+          <p>Kurt finds the statements of a paper, what each relies on and the concepts it uses. A claim is read as an implication between primitives and assumptions and decided against a knowledge base of 300 concepts and 1,450 facts.</p>
+          <p>A construction claimed from too little is ruled out by the black-box separation it contradicts; a result about Schnorr or ElGamal is compared with the assumptions and model of its known proof.</p>
+          <div class="verdicts"><span class="ok">known</span><span class="bad">ruled out</span><span>open</span></div>
+        </div>
+        <div class="shot"><img src="/img/read.jpg" width="2880" height="1800" loading="lazy" alt="A PDF open in Kurt, with a theorem ruled out by the Impagliazzo–Rudich separation and its kernel-checked derivation."></div>
+      </section>
+
+      <section class="feature" id="verify">
+        <div class="text">
+          <div class="kicker">Verifying</div>
+          <h2>Proofs by games, added up exactly.</h2>
+          <p>A proof by a sequence of games is read out of the text — from a PDF as well as from the source — into a small language. Kurt adds the bounds of the hops exactly, says whether they cover the bound the theorem claims, and how many bits of security that leaves.</p>
+          <p>Z3 re-checks the arithmetic; an EasyCrypt skeleton is one click away. Every verdict can be exported to Coq, Lean 4 or Isabelle/HOL and re-checked there.</p>
+        </div>
+        <div class="shot"><img src="/img/games.jpg" width="2880" height="1800" loading="lazy" alt="A game-hopping proof with its bound, its bits of security and a check by Z3."></div>
+      </section>
+
+      <section class="feature" id="write">
+        <div class="text">
+          <div class="kicker">Writing</div>
+          <h2>LaTeX with a page that keeps up.</h2>
+          <p>The source on the left, a typeset page on the right, re-rendered on every keystroke with the paper's own macros, numbering and references. Verdicts appear beside the statements as you write them.</p>
+          <p>With a TeX engine installed, one keystroke builds the real PDF, with errors on their lines and SyncTeX both ways.</p>
+        </div>
+        <div class="shot"><img src="/img/write.jpg" width="2880" height="1800" loading="lazy" alt="The LaTeX editor with a live preview and a verdict beside a theorem."></div>
+      </section>
+
+      <section class="feature" id="atlas">
+        <div class="text">
+          <div class="kicker">The atlas</div>
+          <h2>Cryptography on one map.</h2>
+          <p>Primitives, assumptions, constructions, security notions and complexity classes, ranked so that what is higher yields what is lower. Select two concepts to see what is known between them and the derivation that shows it.</p>
+          <p>Assume something — <code>holds(lwe)</code>, <code>subset(np, p)</code> — and watch what follows, which classes collapse and which of Impagliazzo's worlds remain.</p>
+        </div>
+        <div class="shot"><img src="/img/atlas.jpg" width="2880" height="1800" loading="lazy" alt="The atlas focused on public-key encryption, with what yields it."></div>
+      </section>
+
+      <section class="get" id="install">
+        <h2>Install</h2>
+        <p>Kurt is a single program that runs on your machine and opens in your browser. It works on an ordinary folder and writes only the files you edit.</p>
+        <div class="steps">
+          <div class="step">
+            <b>1 · Install</b>
+            <p>Downloads the build for your system, checks its SHA-256 and puts <code>kurt</code> in <code>~/.local/bin</code>.</p>
+            <pre>curl -fsSL https://kurt.expert/install.sh | sh</pre>
+          </div>
+          <div class="step">
+            <b>2 · Open a folder</b>
+            <p>Opens the folder in your browser. Without one, Kurt opens its desk, where an example paper is one click away.</p>
+            <pre>kurt ~/papers</pre>
+          </div>
+          <div class="step">
+            <b>3 · Add what you have</b>
+            <p>Each tool lights up when it is found: <code>pdftotext</code> for PDFs, a TeX engine, and Coq, Lean, Isabelle, EasyCrypt, ProVerif, Tamarin or Z3.</p>
+            <pre>brew install poppler z3</pre>
+          </div>
+        </div>
+        <p class="platforms">Builds for macOS (Apple silicon and Intel) and Linux (x86-64). <a href="/download/SHA256SUMS">Checksums</a>. Set <code>KURT_INSTALL_DIR</code> to install elsewhere.</p>
+      </section>
+
+      <section class="zh" id="zh" lang="zh-Hant">
+        <h2>中文說明</h2>
+        <p>Kurt 是一個幫助密碼學研究者閱讀、撰寫與驗證論文的工作台，名字取自 Kurt Gödel。不論從 PDF 還是 LaTeX 讀入，Kurt 都會找出定義、定理與證明之間的依賴，並把每個定理的主張拿去對照知識庫：已知結果、被黑箱分離排除，或是知識庫無法判定。每個判定都附有一份由小型可信核心重新檢查過的推導，可以匯出到 Coq、Lean 4 或 Isabelle/HOL 再驗一次。</p>
+        <p>以 game 序列寫成的證明會被讀出來，Kurt 精確加總各步的界，告訴你是否被定理宣稱的界涵蓋，並可交給 Z3 與 EasyCrypt 檢查。圖譜把整個密碼學知識庫畫成一張圖。安裝只要一行：<code>curl -fsSL https://kurt.expert/install.sh | sh</code>，然後 <code>kurt .</code> 開啟目前的資料夾。</p>
+      </section>
+    </div>
+  </main>
+
+  <div class="wrap">
+    <footer>
+      <span>Kurt is named after Kurt Gödel, the way Claude is named after Claude Shannon.</span>
+      <span>MIT License</span>
+    </footer>
+  </div>
+
+  <script>
+    document.querySelectorAll("[data-copy]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var text = document.getElementById(b.dataset.copy).textContent;
+        var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1400); };
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+      });
+    });
+  </script>
+</body>
+</html>

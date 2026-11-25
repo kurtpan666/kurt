@@ -376,8 +376,8 @@ details > summary::-webkit-details-marker { display: none; }
 .bits { display: flex; gap: 18px; align-items: center; margin: 22px 0; padding: 16px 18px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; }
 .bits-num { font: 500 44px/1 var(--serif); letter-spacing: -.02em; }
 .bars { margin-top: 8px; display: grid; gap: 5px; }
-.bar i { display: block; height: 4px; border-radius: 2px; background: var(--accent); opacity: .7; }
-.bar span { font: 11px var(--mono); color: var(--muted); }
+.bits-bar i { display: block; height: 4px; border-radius: 2px; background: var(--accent); opacity: .7; }
+.bits-bar span { font: 11px var(--mono); color: var(--muted); }
 .bits .bar { height: auto; border: 0; padding: 0; display: block; background: none; }
 .chart svg { display: block; margin: 0 auto 18px; }
 .chart .role { font: 600 13px var(--sans); fill: var(--ink); }

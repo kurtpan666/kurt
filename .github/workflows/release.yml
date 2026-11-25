@@ -1,0 +1,59 @@
+name: Release
+
+# On a version tag (v0.1.0, ...): build Kurt for macOS and Linux, and deploy
+# kurt.expert (site/ plus the builds under /download) to Cloudflare Pages.
+# Needs the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID,
+# and a Pages project named `kurt` with kurt.expert as its custom domain.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: macos-14, target: aarch64-apple-darwin }
+          - { os: macos-14, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked -p kurt --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          mkdir -p out
+          tar -czf out/kurt-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release kurt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kurt-${{ matrix.target }}
+          path: out/*.tar.gz
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: builds
+          merge-multiple: true
+      - name: Assemble the site
+        run: |
+          mkdir -p site/download
+          cp builds/*.tar.gz site/download/
+          (cd site/download && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          echo "${GITHUB_REF_NAME}" > site/download/VERSION
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=kurt --branch=main
