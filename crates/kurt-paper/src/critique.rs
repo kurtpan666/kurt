@@ -144,7 +144,112 @@ pub fn check_claim(kb: &KnowledgeBase, claim: &Claim) -> ClaimReport {
             checks.push(ClaimCheck { source: z.clone(), target: p.clone(), status, severity, note, proof });
         }
     }
+    checks.extend(construction_checks(kb, claim));
     ClaimReport { claim: claim.clone(), sources, checks }
+}
+
+/// The arguments `b` of base facts `pred(c, b)`.
+fn facts_about(kb: &KnowledgeBase, pred: &str, c: &str) -> Vec<String> {
+    let subject = Term::sym(c);
+    let mut out = Vec::new();
+    for e in kb.base().entries() {
+        if e.atom.functor() == Some((pred, 2)) && e.atom.args()[0] == subject {
+            let Term::Sym(b) = &e.atom.args()[1] else { continue };
+            let b = b.to_string();
+            if !out.contains(&b) {
+                out.push(b);
+            }
+        }
+    }
+    out
+}
+
+/// Claims about named constructions ("the Fiat-Shamir transform of Schnorr
+/// is EUF-CMA under DL in the ROM") are checked against what the knowledge
+/// base records of the construction: what it achieves, what its proof
+/// reduces to, and the model the proof lives in.
+fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
+    let mut out = Vec::new();
+    let base = kb.base();
+    let name = |x: &str| kb.display(&Term::sym(x));
+    for c in &claim.subjects {
+        let bases = facts_about(kb, "based_on", c);
+        if bases.is_empty() {
+            continue;
+        }
+        let models = facts_about(kb, "proved_in", c);
+        // "The Schnorr signature scheme is EUF-CMA secure": the primitive is
+        // in the construction's name, and the claim is that it achieves it.
+        let targets = if claim.achieves.is_empty() { facts_about(kb, "achieves", c) } else { claim.achieves.clone() };
+        for p in &targets {
+            if !kb.holds(&atom("achieves", &[c, p])) {
+                continue;
+            }
+            // Every assumption of the known proof must follow from one the
+            // statement makes.
+            let witness: Vec<Option<&String>> = bases
+                .iter()
+                .map(|b| claim.assumptions.iter().find(|a| *a == b || kb.holds(&atom("implies", &[a, b]))))
+                .collect();
+            let known_in = |m: &String| claim.models.contains(m);
+            let in_model = models.is_empty() || models.iter().any(known_in);
+            let models_text = models.iter().map(|m| name(m)).collect::<Vec<_>>().join(" or ");
+            let check = if let Some(Some(a)) = witness.first().copied().filter(|_| witness.iter().all(Option::is_some))
+            {
+                let d = decide(kb, base, &atom("construction_from", &[c, p, a]));
+                if !d.holds {
+                    continue;
+                }
+                if in_model {
+                    let model = if models.is_empty() { String::new() } else { format!(" in the {models_text}") };
+                    ClaimCheck {
+                        source: c.clone(),
+                        target: p.clone(),
+                        status: CheckStatus::Known,
+                        severity: Severity::Info,
+                        note: format!(
+                            "Consistent with known results: {} is a {} whose proof reduces to {}{model}.",
+                            name(c),
+                            name(p),
+                            bases.iter().map(|b| name(b)).collect::<Vec<_>>().join(" and ")
+                        ),
+                        proof: d.proof,
+                    }
+                } else {
+                    ClaimCheck {
+                        source: c.clone(),
+                        target: p.clone(),
+                        status: CheckStatus::Open,
+                        severity: Severity::Warning,
+                        note: format!(
+                            "The known proof that {} is a {} lives in the {models_text}, which the statement does not name: a proof without it would be a new result, or the model is implicit.",
+                            name(c),
+                            name(p)
+                        ),
+                        proof: d.proof,
+                    }
+                }
+            } else {
+                let missing: Vec<String> =
+                    bases.iter().zip(&witness).filter(|(_, w)| w.is_none()).map(|(b, _)| name(b)).collect();
+                ClaimCheck {
+                    source: c.clone(),
+                    target: p.clone(),
+                    status: CheckStatus::Open,
+                    severity: Severity::Suggestion,
+                    note: format!(
+                        "{} is known to be a {} under {}, which the statement's assumptions do not imply: a weaker assumption than the known proof, or an assumption left implicit.",
+                        name(c),
+                        name(p),
+                        missing.join(" and ")
+                    ),
+                    proof: None,
+                }
+            };
+            out.push(check);
+        }
+    }
+    out
 }
 
 /// Renders every `advise(T)` fact of `model` with its template.
@@ -312,4 +417,39 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
 
 pub(crate) fn hypothesis_strings(facts: &[(String, Vec<String>)]) -> Vec<String> {
     facts.iter().map(|(p, args)| atom_str(p, &args.iter().map(String::as_str).collect::<Vec<_>>())).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::claims::extract_claim;
+
+    fn check(statement: &str) -> Vec<ClaimCheck> {
+        let kb = KnowledgeBase::load().unwrap();
+        let claim = extract_claim(&kb, "theorem-1", statement);
+        check_claim(&kb, &claim).checks
+    }
+
+    #[test]
+    fn named_constructions_are_checked() {
+        // As proven: DL in the random oracle model, with a certificate.
+        let c = check(
+            "In the random oracle model, the Schnorr signature scheme is EUF-CMA secure under the discrete logarithm assumption.",
+        );
+        let s = c.iter().find(|x| x.source == "schnorr").expect("a check of Schnorr");
+        assert_eq!(s.status, CheckStatus::Known);
+        assert!(s.proof.as_ref().is_some_and(|p| p.verified));
+
+        // Without the model the known proof needs.
+        let c = check("The Schnorr signature scheme is EUF-CMA secure under the discrete logarithm assumption.");
+        let s = c.iter().find(|x| x.source == "schnorr").expect("a check of Schnorr");
+        assert_eq!((s.status, s.severity), (CheckStatus::Open, Severity::Warning), "{}", s.note);
+
+        // From less than the known proof uses: ElGamal needs DDH, not just DL.
+        let c = check("The ElGamal encryption scheme is IND-CPA secure under the discrete logarithm assumption.");
+        let s = c.iter().find(|x| x.source == "elgamal").expect("a check of ElGamal");
+        assert_eq!((s.status, s.severity), (CheckStatus::Open, Severity::Suggestion), "{}", s.note);
+        let c = check("The ElGamal encryption scheme is IND-CPA secure under the DDH assumption.");
+        assert!(c.iter().any(|x| x.source == "elgamal" && x.status == CheckStatus::Known));
+    }
 }

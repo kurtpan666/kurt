@@ -11,6 +11,15 @@
 %   pq_alternative(X, Y)  Y is a post-quantum replacement for X
 % ============================================================================
 
+% A named construction yields P from A when it achieves P and its proof
+% reduces to A, or to an assumption that A implies. Claims about named
+% constructions are checked against this.
+@id(construction_direct) @status(definition)
+construction_from(C, P, A) :- achieves(C, P), based_on(C, A).
+
+@id(construction_via_stronger) @status(definition)
+construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
+
 % ------------------------------------------------------------ classic schemes
 @cite("GGM86") achieves(ggm_construction, prf).
 @cite("Elg85") achieves(elgamal, pke).
