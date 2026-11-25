@@ -5,6 +5,7 @@ import { Editor, type Mark } from "./editor";
 import { adviceView, claimView, conceptLink, lens, nav, proofView, showConcept, showSnippet, sketchView } from "./lens";
 import { PdfView } from "./pdf";
 import { Renderer, type BibItem, type RenderResult } from "./tex/render";
+import { scriptParts, type ScriptPart } from "./tex/scripts";
 import { ApiError, api, basename, debounce, esc, ext, h, icon, mount, store, t, toast } from "./ui";
 
 export interface Doc {
@@ -187,6 +188,13 @@ function verdictOf(analysis: any, id: string): Verdict {
   return { cls: "none", word: "" };
 }
 
+/** Statement text with its sub- and superscripts set as such. */
+function scripted(text: string): Node[] {
+  const build = (parts: ScriptPart[]): Node[] =>
+    parts.map((p) => (typeof p === "string" ? document.createTextNode(p) : h(p.sup ? "sup" : "sub", build(p.body))));
+  return build(scriptParts(text));
+}
+
 /** What Kurt has to say about one statement. */
 function showStatement(analysis: any, id: string, dir: string): void {
   const e = (analysis.elements as any[]).find((x) => x.id === id);
@@ -201,7 +209,7 @@ function showStatement(analysis: any, id: string, dir: string): void {
     e.heading,
     h(
       "div.statement",
-      h("p.serif.quote", e.statement.length > 520 ? e.statement.slice(0, 520) + "…" : e.statement),
+      h("p.serif.quote", scripted(e.statement.length > 520 ? e.statement.slice(0, 520) + "…" : e.statement)),
       report ? claimView(report) : null,
       sketch && h("section", h("h5", t("Games")), sketchView(sketch, dir)),
       !e.proof && ["theorem", "lemma", "corollary", "proposition", "claim"].includes(e.kind) && h("p.note", "No proof of this statement was found in the paper."),
@@ -636,6 +644,9 @@ class Links {
 
   async load(): Promise<void> {
     try {
+      // Most papers have no links yet: ask before reading, rather than fail.
+      const st = await api.get(`/api/fs/stat?${api.q({ path: this.file })}`);
+      if (!st.exists) throw new Error("no links");
       const res = await api.raw("GET", `/api/fs/read?${api.q({ path: this.file })}`);
       this.version = res.headers.get("x-kurt-version") ?? undefined;
       this.items = parseLinks(await res.json());

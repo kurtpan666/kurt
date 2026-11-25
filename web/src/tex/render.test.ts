@@ -45,3 +45,20 @@ test("small things", () => {
   assert.match(one("\\begin{align}a&=b\\label{x}\\\\c&=d\\end{align} see \\eqref{x}"), /\(1\)<\/a>/);
   assert.match(one("\\begin{tabular}{cc}a & b \\\\ c & d\\end{tabular}"), /<tr><td>a<\/td><td>b<\/td><\/tr><tr><td>c<\/td><td>d<\/td><\/tr>/);
 });
+
+test("scripts in statement text", async () => {
+  const { scriptParts } = await import("./scripts");
+  assert.deepEqual(scriptParts("Adv^{prg}_G(D_1) ≤ 2^{-n}"), [
+    "Adv",
+    { sup: true, body: ["prg"] },
+    { sup: false, body: ["G"] },
+    "(D",
+    { sup: false, body: ["1"] },
+    ") ≤ 2",
+    { sup: true, body: ["-n"] },
+  ]);
+  assert.deepEqual(scriptParts("Adv^prg_G and 2^-n"), ["Adv", { sup: true, body: ["prg"] }, { sup: false, body: ["G"] }, " and 2", { sup: true, body: ["-n"] }]);
+  assert.deepEqual(scriptParts("{0,1}^{ℓ(n)}"), ["{0,1}", { sup: true, body: ["ℓ(n)"] }]);
+  // Not scripts: a lone caret, an empty group, snake_case at a space.
+  assert.deepEqual(scriptParts("x ^ y and a_"), ["x ^ y and a_"]);
+});

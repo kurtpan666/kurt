@@ -236,7 +236,9 @@ pub fn sketch(
                 && let Some(c) = re.captures(s)
             {
                 let d = c["d"].trim().trim_end_matches(['.', ';']);
-                if d.len() > 3 {
+                // "hybrids H_0, H_1, H_2 in which ...": a list, not a description.
+                let listed = d.starts_with(',') || GAME_NAME.find(d).is_some_and(|m| m.start() == 0);
+                if d.len() > 3 && !listed {
                     return quote(d, 110);
                 }
             }

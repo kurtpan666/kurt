@@ -7,10 +7,15 @@
 //! knowledge base. The output is a [`PaperAnalysis`] that the web interface
 //! renders next to the PDF.
 
+/// Changes whenever the reading of a PDF changes, so that cached analyses
+/// made by an older reader are not reused.
+pub const READER_VERSION: u32 = 2;
+
 pub mod claims;
 pub mod critique;
 pub mod extract;
 pub mod games;
+pub mod layout;
 pub mod segment;
 pub mod tex;
 
@@ -118,7 +123,8 @@ pub struct PaperAnalysis {
 
 /// Runs the full pipeline on extracted text.
 pub fn analyze(kb: &KnowledgeBase, text: &ExtractedText, id: &str) -> PaperAnalysis {
-    let structure = segment(&text.pages, text.meta.title.as_deref());
+    let title = text.meta.heading.as_deref().or(text.meta.title.as_deref());
+    let structure = segment(&text.pages, title);
     analyze_structure(kb, structure, id, Origin::Pdf { pages: text.pages.len(), method: text.method.clone() })
 }
 

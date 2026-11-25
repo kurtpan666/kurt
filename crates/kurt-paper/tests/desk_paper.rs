@@ -104,4 +104,21 @@ fn from_the_compiled_pdf() {
     let bad = a.claims.iter().find(|c| c.claim.element == "theorem-4.1").expect("claim of theorem 4.1");
     assert!(bad.checks.iter().any(|c| c.status == CheckStatus::Separated));
     assert!(a.elements.iter().find(|e| e.element.id == "theorem-3.2").unwrap().element.proof.is_some());
+    if text.method != "pdftotext" {
+        return;
+    }
+
+    // Word boxes give the title as typeset, both authors, the numbered
+    // sections, and the scripts of the mathematics.
+    assert_eq!(a.title, "Commitments from Pseudorandomness, and a Suspicious Encryption Scheme");
+    assert_eq!(a.authors, vec!["Ada Example", "Bertrand Placeholder"]);
+    let numbered: Vec<&str> = a.sections.iter().filter(|s| !s.number.is_empty()).map(|s| s.number.as_str()).collect();
+    assert_eq!(numbered, vec!["1", "2", "3", "4", "5"]);
+    let naor = a.elements.iter().find(|e| e.element.id == "theorem-3.2").unwrap();
+    assert!(naor.element.statement.contains("2^{-n}"), "{}", naor.element.statement);
+    assert!(naor.element.statement.contains("Adv^{prg}_G(D_1)"), "{}", naor.element.statement);
+    // The hops are read from the PDF as well as from the sources.
+    let sk = a.game_sketches.iter().find(|s| s.element == "theorem-3.2").expect("games of theorem 3.2");
+    assert_eq!((sk.hops_read, sk.hops), (3, 3), "{}", sk.draft);
+    assert_eq!(sk.check.as_ref().and_then(|c| c.claim_holds), Some(true));
 }

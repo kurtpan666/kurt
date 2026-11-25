@@ -355,15 +355,32 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
     let mut cursor = 0;
     if let Some(t) = good_meta {
         s.title = t.to_string();
-        // Skip the title lines in the text.
-        while cursor < first_page.len() && !first_page[cursor].chars().any(char::is_alphanumeric) {
-            cursor += 1;
+        // Skip the title lines in the text: the lines near the top that are
+        // part of the title (an arXiv stamp or a running header may come
+        // first); without such lines, as many characters as the title has.
+        let norm = |x: &str| x.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let whole = norm(t);
+        let mut last = None;
+        for (i, l) in first_page.iter().enumerate().take(20) {
+            let n = norm(l);
+            if n.chars().filter(|c| c.is_alphabetic()).count() >= 3 && whole.contains(&n) {
+                last = Some(i);
+            } else if last.is_some() && !n.is_empty() {
+                break;
+            }
         }
-        let mut acc = String::new();
-        while cursor < first_page.len() && acc.len() < t.len() {
-            acc.push_str(first_page[cursor]);
-            acc.push(' ');
-            cursor += 1;
+        if let Some(i) = last {
+            cursor = i + 1;
+        } else {
+            while cursor < first_page.len() && !first_page[cursor].chars().any(char::is_alphanumeric) {
+                cursor += 1;
+            }
+            let mut acc = String::new();
+            while cursor < first_page.len() && acc.len() < t.len() {
+                acc.push_str(first_page[cursor]);
+                acc.push(' ');
+                cursor += 1;
+            }
         }
     } else {
         let mut title = Vec::new();
@@ -385,24 +402,32 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
         s.title = title.join(" ");
     }
     let candidates = first_page.iter().skip(cursor).map(|l| l.trim()).filter(|l| !l.is_empty()).take(6);
+    // Names may come one per line (authors set side by side); the first
+    // line that is not a name after some names ends the list.
     for t in candidates {
         if t.starts_with("Abstract") {
             break;
         }
-        if t.contains('@') || t.to_lowercase().contains("university") || t.to_lowercase().contains("institute") {
-            continue;
-        }
-        if t.split_whitespace()
-            .all(|w| w.chars().next().is_some_and(|c| c.is_uppercase()) || w == "and" || w.len() <= 3)
-        {
-            for a in t.split([',', ';']).flat_map(|x| x.split(" and ")) {
-                let a = a.trim().trim_matches(|c: char| c.is_ascii_digit() || c == '*' || c == '†');
-                if a.split_whitespace().count() >= 2 && a.len() < 60 {
-                    s.authors.push(a.to_string());
-                }
+        let lower = t.to_lowercase();
+        let affiliation = t.contains('@')
+            || ["university", "institute", "universität", "université", "college", "laboratory", "labs", "inc."]
+                .iter()
+                .any(|k| lower.contains(k));
+        let name_like = !affiliation
+            && t.split_whitespace()
+                .all(|w| w.chars().next().is_some_and(|c| c.is_uppercase()) || w == "and" || w.len() <= 3);
+        if !name_like {
+            if s.authors.is_empty() {
+                continue;
             }
-            if !s.authors.is_empty() {
-                break;
+            break;
+        }
+        for a in t.split([',', ';']).flat_map(|x| x.split(" and ")) {
+            // Affiliation marks: digits, stars, daggers, and `^{1}` from word boxes.
+            let a = a.split('^').next().unwrap_or("");
+            let a = a.trim().trim_matches(|c: char| c.is_ascii_digit() || c == '*' || c == '†' || c == '∗');
+            if a.split_whitespace().count() >= 2 && a.len() < 60 {
+                s.authors.push(a.to_string());
             }
         }
     }
@@ -520,7 +545,8 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
             let kind = ElementKind::from_word(&c["kind"]);
             let sep_ok = !c["sep"].is_empty() || c["rest"].is_empty();
             // "... the proof of\nTheorem 1." ends a sentence; it is not a header.
-            let rest_lower = c["rest"].chars().next().is_none_or(|ch| ch.is_lowercase());
+            // A QED mark on the same line ("Theorem 1. □") ends the proof too.
+            let rest_lower = c["rest"].chars().next().is_none_or(|ch| ch.is_lowercase()) || is_qed_line(&c["rest"]);
             let mid_sentence = continues_sentence && c.name("title").is_none() && rest_lower;
             if let (Some(kind), true, false) = (kind, sep_ok, mid_sentence) {
                 let number = c["num"].to_string();

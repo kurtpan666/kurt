@@ -26,7 +26,7 @@ pub async fn analyze(State(s): State<Shared>, Json(b): Json<PdfBody>) -> ApiResu
         let digest = sha256_hex(&bytes);
         let kb_digest = s.kb.theory().digest().to_string();
         let dir = s.workspace.cache_dir().join("pdf");
-        let cache = dir.join(format!("{}.json", &digest[..32]));
+        let cache = dir.join(format!("{}-r{}.json", &digest[..32], kurt_paper::READER_VERSION));
         let cached = std::fs::read(&cache)
             .ok()
             .and_then(|t| serde_json::from_slice::<Value>(&t).ok())

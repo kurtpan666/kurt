@@ -15,6 +15,9 @@ use serde::Serialize;
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct PdfMeta {
     pub title: Option<String>,
+    /// The title as typeset: the largest type at the top of the first page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heading: Option<String>,
     pub author: Option<String>,
     pub pages: Option<usize>,
     pub producer: Option<String>,
@@ -54,7 +57,9 @@ pub fn extract(pdf: &[u8]) -> Result<ExtractedText, ExtractError> {
     match pdftotext(pdf) {
         Ok(Some(mut t)) => {
             if t.pages.iter().any(|p| !p.trim().is_empty()) {
+                let heading = t.meta.heading.take();
                 t.meta = pdfinfo(pdf).unwrap_or_default();
+                t.meta.heading = heading;
                 return Ok(t);
             }
             errors.push("pdftotext produced no text".to_string());
@@ -99,6 +104,7 @@ fn lopdf_meta(pdf: &[u8]) -> Option<PdfMeta> {
         author: text(b"Author"),
         pages: Some(doc.get_pages().len()),
         producer: text(b"Producer"),
+        heading: None,
     })
 }
 
@@ -106,7 +112,7 @@ fn lopdf_meta(pdf: &[u8]) -> Option<PdfMeta> {
 /// (Latin-1 for the printable range).
 pub fn decode_pdf_string(raw: &[u8]) -> String {
     if raw.len() >= 2 && raw[0] == 0xFE && raw[1] == 0xFF {
-        let units: Vec<u16> = raw[2..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = raw[2..].as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect();
         return String::from_utf16_lossy(&units);
     }
     if let Ok(s) = std::str::from_utf8(raw) {
@@ -165,6 +171,16 @@ fn pdftotext(pdf: &[u8]) -> Result<Option<ExtractedText>, String> {
         return Ok(None);
     };
     let f = temp_pdf(pdf)?;
+    // Word boxes first: they keep sub- and superscripts and the title.
+    let mut cmd = Command::new(&bin);
+    cmd.arg("-enc").arg("UTF-8").arg("-bbox-layout").arg(f.path()).arg("-");
+    if let Ok(out) = run_with_timeout(cmd)
+        && let Some(layout) = crate::layout::from_bbox(&String::from_utf8_lossy(&out))
+        && layout.pages.iter().any(|p| !p.trim().is_empty())
+    {
+        let meta = PdfMeta { heading: layout.title, ..PdfMeta::default() };
+        return Ok(Some(ExtractedText { pages: layout.pages, method: "pdftotext".into(), meta }));
+    }
     let mut cmd = Command::new(bin);
     cmd.arg("-enc").arg("UTF-8").arg("-eol").arg("unix").arg(f.path()).arg("-");
     let out = run_with_timeout(cmd).map_err(|e| format!("pdftotext: {e}"))?;
