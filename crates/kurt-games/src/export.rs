@@ -38,24 +38,28 @@ fn ec_mono(m: &Mono) -> String {
         num.push(if e == 1 { ec_adv(a) } else { format!("{} ^ {e}", ec_adv(a)) });
     }
     if !m.pow2.is_zero() {
-        let all_nonpos = m.pow2.coeffs.values().all(|c| !c.is_positive()) && m.pow2.constant <= 0;
-        let lin = if all_nonpos { m.pow2.neg() } else { m.pow2.clone() };
-        let mut parts = Vec::new();
-        for (v, c) in &lin.coeffs {
-            parts.push(if *c == Q::ONE {
-                ec_ident(v)
-            } else if c.is_integer() {
-                format!("{} * {}", c.numer(), ec_ident(v))
+        // 2^(c·v + k) is written as a product of 2^v and a constant, so that
+        // SMT solvers called by EasyCrypt only need 2^v > 0.
+        for (v, c) in &m.pow2.coeffs {
+            if c.is_integer() {
+                let k = c.numer().unsigned_abs();
+                let base = format!("2%r ^ {}", ec_ident(v));
+                let t = if k == 1 { base } else { format!("({base}) ^ {k}") };
+                if c.is_positive() { num.push(t) } else { den.push(t) }
             } else {
-                format!("{} * {} %/ {}", c.numer(), ec_ident(v), c.denom())
-            });
+                let t = format!("2%r ^ ({} * {} %/ {})", c.numer().unsigned_abs(), ec_ident(v), c.denom());
+                if c.is_positive() { num.push(t) } else { den.push(t) }
+            }
         }
-        if lin.constant != 0 || parts.is_empty() {
-            parts.push(lin.constant.to_string());
+        let k = m.pow2.constant;
+        if k != 0 {
+            let t = if k.unsigned_abs() <= 62 {
+                format!("{}%r", 1u64 << k.unsigned_abs())
+            } else {
+                format!("2%r ^ {}", k.unsigned_abs())
+            };
+            if k > 0 { num.push(t) } else { den.push(t) }
         }
-        let exp = parts.join(" + ").replace("+ -", "- ");
-        let t = format!("2%r ^ ({exp})");
-        if all_nonpos { den.push(t) } else { num.push(t) }
     }
     let n = if num.is_empty() { "1%r".to_string() } else { num.join(" * ") };
     if den.is_empty() { n } else { format!("{n} / ({})", den.join(" * ")) }
@@ -108,6 +112,24 @@ fn collect_advs(a: &Analysis) -> BTreeMap<String, AdvAtom> {
     out
 }
 
+/// Variables that occur in an exponent of two.
+fn pow2_vars(a: &Analysis) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut add = |p: &Poly| {
+        for m in p.terms.keys() {
+            out.extend(m.pow2.coeffs.keys().cloned());
+        }
+    };
+    add(&a.derived);
+    if let Some(c) = &a.claim {
+        add(c);
+    }
+    for (_, b) in &a.hop_bounds {
+        add(b);
+    }
+    out
+}
+
 /// An EasyCrypt skeleton: abstract games with the descriptions as comments,
 /// one admitted lemma per hop, and the final bound proved from them.
 pub fn easycrypt(a: &Analysis) -> String {
@@ -121,7 +143,7 @@ pub fn easycrypt(a: &Analysis) -> String {
         o,
         "   Fill in the game bodies and replace each `admit` by a proof; the final\n   lemma then follows from the hop lemmas by the triangle inequality. *)\n"
     );
-    let _ = writeln!(o, "require import AllCore Real.\n");
+    let _ = writeln!(o, "require import AllCore Real StdOrder.\n");
     let vars: Vec<&String> = a.bit_vars.iter().chain(a.poly_vars.iter()).collect();
     for v in &vars {
         let _ = writeln!(o, "op {} : int.", ec_ident(v));
@@ -193,6 +215,16 @@ pub fn easycrypt(a: &Analysis) -> String {
     let bound = a.claim.as_ref().unwrap_or(&a.derived);
     let _ = writeln!(o, "lemma security &m :\n  {goal} <= {}.", ec_poly(bound));
     let _ = writeln!(o, "proof.");
+    // Side conditions the final arithmetic needs: 2^v > 0, v >= 1, eps >= 0.
+    for v in pow2_vars(a) {
+        let _ = writeln!(o, "  have : 0%r < 2%r ^ {} by apply RealOrder.expr_gt0.", ec_ident(&v));
+    }
+    for v in &vars {
+        let _ = writeln!(o, "  have : 1%r <= {0}%r by smt({0}_ge1).", ec_ident(v));
+    }
+    for name in advs.keys() {
+        let _ = writeln!(o, "  have := {name}_ge0.");
+    }
     for h in &hyps {
         let _ = writeln!(o, "  have := {h} &m.");
     }
