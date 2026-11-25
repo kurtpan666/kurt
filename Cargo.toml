@@ -10,7 +10,6 @@ rust-version = "1.88"
 license = "MIT"
 authors = ["Kurt Pan"]
 repository = "https://github.com/kurtpan666/kurt"
-homepage = "https://github.com/kurtpan666/kurt"
 
 [workspace.dependencies]
 kurt-kernel = { path = "crates/kurt-kernel" }
@@ -43,7 +42,6 @@ lopdf = "0.42"
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "process", "time", "fs", "net", "signal", "io-util", "sync"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7", features = ["cors", "trace", "limit"] }
 rust-embed = { version = "8.13", features = ["include-exclude"] }
 mime_guess = "2.0"
 http-body-util = "0.1"

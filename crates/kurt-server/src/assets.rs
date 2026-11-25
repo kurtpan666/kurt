@@ -22,9 +22,10 @@ fn content_type(path: &str) -> String {
 }
 
 fn respond(path: &str, bytes: Vec<u8>) -> Response {
-    // Bundles carry a content hash in their name and never change; the rest
-    // is revalidated.
-    let hashed = path.starts_with("assets/") || path.starts_with("pdfjs/");
+    // Files whose name carries a content hash (`app-3FQ2KX7L.js`) never
+    // change and are cached for good; everything else, `index.html` first,
+    // is revalidated so that an update is seen at once.
+    let hashed = is_hashed(path);
     let cache = if hashed { "public, max-age=31536000, immutable" } else { "no-cache" };
     Response::builder()
         .status(StatusCode::OK)
@@ -33,6 +34,15 @@ fn respond(path: &str, bytes: Vec<u8>) -> Response {
         .header("x-content-type-options", "nosniff")
         .body(Body::from(bytes))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// Whether a file name ends in an esbuild content hash: `-` and eight
+/// upper-case letters or digits before the extension.
+fn is_hashed(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let stem = name.split('.').next().unwrap_or(name);
+    stem.rsplit_once('-')
+        .is_some_and(|(_, h)| h.len() == 8 && h.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
 }
 
 fn safe_join(dir: &Path, rel: &str) -> Option<PathBuf> {
@@ -65,4 +75,20 @@ pub fn serve(web_dir: Option<&Path>, uri: &Uri) -> Response {
         return respond("index.html", bytes);
     }
     (StatusCode::NOT_FOUND, "not found").into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_hashed;
+
+    #[test]
+    fn only_hashed_files_are_immutable() {
+        assert!(is_hashed("assets/app-3FQ2KX7L.js"));
+        assert!(is_hashed("assets/KaTeX_AMS-Regular-CYEKBG2K.woff2"));
+        assert!(!is_hashed("assets/app.js"));
+        assert!(!is_hashed("assets/app.css"));
+        assert!(!is_hashed("index.html"));
+        assert!(!is_hashed("pdfjs/pdf.worker.min.mjs"));
+        assert!(!is_hashed("img/kurt.svg"));
+    }
 }

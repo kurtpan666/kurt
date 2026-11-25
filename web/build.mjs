@@ -28,7 +28,6 @@ for (const d of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
   cpSync(`node_modules/pdfjs-dist/${d}`, `dist/pdfjs/${d}`, { recursive: true });
 }
 cpSync("img", "dist/img", { recursive: true });
-writeFileSync("dist/index.html", readFileSync("index.html", "utf8"));
 
 const options = {
   entryPoints: { app: "src/main.ts" },
@@ -40,13 +39,27 @@ const options = {
   minify: !watch,
   sourcemap: watch,
   loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
+  // The entry bundles carry a content hash too, so a browser never keeps an
+  // old interface: the server caches hashed files forever and revalidates
+  // index.html, which names the current ones.
+  entryNames: watch ? "[name]" : "[name]-[hash]",
   assetNames: "[name]-[hash]",
   chunkNames: "[name]-[hash]",
+  metafile: true,
   logLevel: "info",
 };
 if (watch) {
+  writeFileSync("dist/index.html", readFileSync("index.html", "utf8"));
   const ctx = await context(options);
   await ctx.watch();
 } else {
-  await build(options);
+  const result = await build(options);
+  const entry = (ext) =>
+    Object.keys(result.metafile.outputs)
+      .map((o) => o.replace(/^dist\//, "/"))
+      .find((o) => o.startsWith("/assets/app-") && o.endsWith(ext));
+  const js = entry(".js");
+  const css = entry(".css");
+  if (!js || !css) throw new Error("the entry bundles are missing from the build");
+  writeFileSync("dist/index.html", readFileSync("index.html", "utf8").replace("/assets/app.js", js).replace("/assets/app.css", css));
 }
