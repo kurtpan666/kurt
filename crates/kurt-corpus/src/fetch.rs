@@ -78,6 +78,10 @@ pub enum FetchError {
     TooLarge { limit: u64 },
     #[error("not a PDF document")]
     NotPdf,
+    #[error(
+        "{host} asks for a browser check before serving files to programs; open the link in your browser, save the PDF, and drop it into Kurt"
+    )]
+    Challenged { host: String },
     #[error("networking is disabled in this build")]
     Disabled,
     #[error("{detail}")]
@@ -177,6 +181,9 @@ mod http {
             let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
             let body = res.body_mut().with_config().limit(self.limit).read_to_vec().map_err(|e| classify(url, e))?;
             if status >= 400 {
+                if super::is_challenge(&body) {
+                    return Err(FetchError::Challenged { host: host_of(&final_url) });
+                }
                 return Err(FetchError::Status { status });
             }
             Ok(Fetched { url: final_url, status, content_type, body })
@@ -478,12 +485,50 @@ pub fn enrich(f: &dyn Fetcher, papers: &mut [Paper], max: usize, pause: Duration
     report
 }
 
+/// A bot-protection page (Cloudflare and similar) served instead of the
+/// file: only a person in a browser can get past it, and Kurt does not try.
+pub fn is_challenge(body: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&body[..body.len().min(16 << 10)]).to_lowercase();
+    head.contains("challenges.cloudflare.com")
+        || head.contains("<title>just a moment")
+        || head.contains("cf-chl-")
+        || head.contains("<title>attention required")
+}
+
 /// Downloads a PDF, checking its signature.
 pub fn download_pdf(f: &dyn Fetcher, url: &str) -> Result<Vec<u8>, FetchError> {
     let r = f.get(url)?;
     let head: Vec<u8> = r.body.iter().copied().skip_while(|b| b.is_ascii_whitespace()).take(5).collect();
     if head != b"%PDF-" {
+        if is_challenge(&r.body) {
+            return Err(FetchError::Challenged { host: crate::normalize::host_of(&r.url) });
+        }
         return Err(FetchError::NotPdf);
     }
     Ok(r.body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Page(&'static str);
+
+    impl Fetcher for Page {
+        fn get(&self, url: &str) -> Result<Fetched, FetchError> {
+            Ok(Fetched { url: url.into(), status: 200, content_type: None, body: self.0.as_bytes().to_vec() })
+        }
+    }
+
+    #[test]
+    fn a_browser_check_is_reported_as_such() {
+        let page = Page(
+            "<!DOCTYPE html><html><head><title>Just a moment...</title><script src=\"https://challenges.cloudflare.com/x\"></script>",
+        );
+        let e = download_pdf(&page, "https://eprint.iacr.org/2004/332.pdf").unwrap_err();
+        assert_eq!(e, FetchError::Challenged { host: "eprint.iacr.org".into() });
+        assert!(e.to_string().contains("browser"));
+        assert_eq!(download_pdf(&Page("<html>hello</html>"), "https://x.org/a.pdf"), Err(FetchError::NotPdf));
+        assert!(download_pdf(&Page("%PDF-1.5 ..."), "https://x.org/a.pdf").is_ok());
+    }
 }
