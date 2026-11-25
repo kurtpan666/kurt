@@ -495,7 +495,56 @@ pub fn binary(tool: &Tool) -> Option<PathBuf> {
             return Some(p);
         }
     }
-    tool.binaries.iter().find_map(|b| which(b))
+    let found = tool.binaries.iter().find_map(|b| which(b))?;
+    if tool.id == "lean" {
+        return Some(elan_toolchain(&found).unwrap_or(found));
+    }
+    Some(found)
+}
+
+/// elan's `lean` is a proxy that, when the default toolchain is a channel
+/// such as `stable`, asks the network for the latest release before every
+/// run; offline or behind a slow network that takes minutes. Kurt runs
+/// files in a fresh directory, where no `lean-toolchain` file applies, so it
+/// calls the default toolchain's binary directly: the one named in elan's
+/// settings, or for a channel the newest release installed.
+fn elan_toolchain(proxy: &Path) -> Option<PathBuf> {
+    let bin = proxy.parent()?;
+    if !bin.join("elan").is_file() {
+        return None;
+    }
+    let home = bin.parent()?;
+    let toolchains = home.join("toolchains");
+    let settings = std::fs::read_to_string(home.join("settings.toml")).ok().unwrap_or_default();
+    let default = settings
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("default_toolchain"))
+        .map(|v| v.trim_start().trim_start_matches('=').trim().trim_matches('"').to_string());
+    let dir_name = |t: &str| t.replace(':', "---").replace('/', "--");
+    if let Some(d) = &default
+        && d.rsplit(':').next().is_some_and(|v| v.starts_with('v') && v[1..].starts_with(|c: char| c.is_ascii_digit()))
+    {
+        let p = toolchains.join(dir_name(d)).join("bin").join("lean");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    // A channel: the newest stable release installed.
+    let version = |name: &str| -> Option<Vec<u32>> {
+        let v = name.strip_prefix("leanprover--lean4---v")?;
+        v.split('.').map(|x| x.parse().ok()).collect()
+    };
+    std::fs::read_dir(&toolchains)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let v = version(&name)?;
+            let p = e.path().join("bin").join("lean");
+            p.is_file().then_some((v, p))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, p)| p)
 }
 
 /// Detects a tool and its version.
@@ -595,6 +644,30 @@ pub fn detect_all() -> Vec<ToolStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elan_proxy_resolves_to_a_toolchain() {
+        let home = tempfile::tempdir().unwrap();
+        let touch = |rel: &str| {
+            let p = home.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+            p
+        };
+        let proxy = touch("bin/lean");
+        touch("bin/elan");
+        touch("toolchains/leanprover--lean4---v4.9.0/bin/lean");
+        let newest = touch("toolchains/leanprover--lean4---v4.36.0/bin/lean");
+        touch("toolchains/leanprover--lean4---v4.35.tmp/bin/lean");
+        // A channel: the newest release installed, not a half-installed one.
+        std::fs::write(home.path().join("settings.toml"), "default_toolchain = \"leanprover/lean4:stable\"\n").unwrap();
+        assert_eq!(elan_toolchain(&proxy), Some(newest));
+        // A pinned default is used as it is.
+        std::fs::write(home.path().join("settings.toml"), "default_toolchain = \"leanprover/lean4:v4.9.0\"\n").unwrap();
+        assert_eq!(elan_toolchain(&proxy), Some(home.path().join("toolchains/leanprover--lean4---v4.9.0/bin/lean")));
+        // Not elan: left alone.
+        assert_eq!(elan_toolchain(&touch("other/lean")), None);
+    }
 
     #[test]
     fn registry_is_well_formed() {
