@@ -1,0 +1,23 @@
+# The hiding half of the theorem on Naor's commitment in paper.tex, as a
+# sequence of games. Kurt chains the hops, adds the bounds exactly and
+# compares the total with the claim.
+
+proof naor_hiding {
+  title "Naor's commitment is computationally hiding"
+  adversary A
+  assume PRG
+
+  game G0 "commitment to b = 0: c = G(s)"
+  game G1 "G(s) replaced by a uniform string u"
+  game G2 "c = u xor r, distributed exactly as in G1"
+  game G3 "commitment to b = 1: c = G(s) xor r"
+
+  hop G0 -> G1 : reduction PRG by D1 "D1 forwards its challenge as the commitment"
+  hop G1 -> G2 : identical "xor with a fixed r is a bijection on uniform strings"
+  hop G2 -> G3 : reduction PRG by D2 "D2 xors its challenge with r"
+
+  advantage = |Pr[G0] - Pr[G3]|
+  claim Adv[PRG](D1) + Adv[PRG](D2)
+
+  concrete Adv[PRG] = 2^-128
+}

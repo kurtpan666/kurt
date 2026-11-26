@@ -1,0 +1,14 @@
+# Read by Kurt from the proof of Theorem 4.1 (line 152).
+# Every hop is a lemma of its own; what is checked is that the bounds add up.
+proof theorem_4_1 {
+  title "Theorem 4.1"
+
+  game H0 "H_1, H_2 in which the challenge ciphertext becomes independent of the message"
+  game H1 "H_2 in which the challenge ciphertext becomes independent of the message"
+  game H2 "in which the challenge ciphertext becomes independent of the message"
+
+  hop H0 -> H1 : identical "TODO: justify this hop"
+  hop H1 -> H2 : identical "TODO: justify this hop"
+
+  advantage = |Pr[H0] - Pr[H2]|
+}

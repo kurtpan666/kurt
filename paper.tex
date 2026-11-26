@@ -1,0 +1,51 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1.15in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{hyperref}
+\usepackage[capitalise]{cleveref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{construction}[theorem]{Construction}
+
+\newcommand{\bits}{\{0,1\}}
+\newcommand{\secpar}{\lambda}
+\newcommand{\negl}{\mathsf{negl}}
+\newcommand{\adv}{\mathcal{A}}
+
+\title{paper}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+
+\end{abstract}
+
+\section{Introduction}
+
+\section{Preliminaries}
+
+\begin{definition}[One-way function]\label{def:owf}
+A polynomial-time computable $f\colon \bits^* \to \bits^*$ is \emph{one-way} if
+for every PPT adversary $\adv$,
+\[
+  \Pr_{x \gets \bits^n}\bigl[ f(\adv(1^n, f(x))) = f(x) \bigr] \le \negl(n).
+\]
+\end{definition}
+
+\section{Results}
+
+\begin{theorem}\label{thm:main}
+
+\end{theorem}
+\begin{proof}
+
+\end{proof}
+
+\end{document}

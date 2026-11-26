@@ -1,0 +1,18 @@
+# Read by Kurt from the proof of Theorem 3.2 (line 116).
+# Every hop is a lemma of its own; what is checked is that the bounds add up.
+proof theorem_3_2 {
+  title "Theorem 3.2"
+  assume PRG
+
+  game G0 "a commitment to b = 0, that is c = G(s)"
+  game G1 "we replace G(s) by a uniform string u"
+  game G2 "the sender sends c = u ⊕ r, which is distributed exactly as in G_1"
+  game G3 "a commitment to b = 1, that is c = G(s) ⊕ r, and |Pr[G_2] - Pr[G_3]| ≤ Adv^prg_G(D_2)"
+
+  hop G0 -> G1 : reduction PRG by D1
+  hop G1 -> G2 : identical "In Game G_2 the sender sends c = u ⊕ r, which is distributed exactly as in G_1."
+  hop G2 -> G3 : reduction PRG by D2
+
+  advantage = |Pr[G0] - Pr[G3]|
+  claim Adv[PRG](D1) + Adv[PRG](D2)
+}
