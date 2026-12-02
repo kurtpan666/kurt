@@ -1,35 +1,43 @@
 #!/bin/bash
-# Launches the built application, lets it run through its picture scenes
-# (KURT_SNAPSHOT_DIR) and takes screenshots, so that CI shows what the
-# application looks like. Fails when the application crashes or shows
-# nothing.
+# Launches the built application, which walks through its main screens and
+# saves a picture of each (KURT_SNAPSHOT_DIR), then quits. The pictures are
+# also printed into the log as small JPEGs in base64, between markers, so
+# that they can be read where artifacts cannot be downloaded. Fails when
+# the application crashes or never finishes.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 SHOTS="$(pwd)/build/shots"
+rm -rf "$SHOTS"
 mkdir -p "$SHOTS"
 APP="build/Kurt.app"
 export KURT_DATA="$(mktemp -d)/kurt"
 export KURT_SNAPSHOT_DIR="$SHOTS"
 "$APP/Contents/MacOS/Kurt" > "$SHOTS/stdout.log" 2> "$SHOTS/stderr.log" &
 PID=$!
-for i in $(seq 1 90); do
+STATUS=0
+for i in $(seq 1 120); do
   sleep 2
-  if ! kill -0 "$PID" 2>/dev/null; then break; fi
-  if [[ -f "$SHOTS/done" ]]; then break; fi
-  if (( i % 5 == 0 )); then screencapture -x "$SHOTS/screen-$i.png" 2>/dev/null || true; fi
+  if ! kill -0 "$PID" 2>/dev/null; then wait "$PID"; STATUS=$?; break; fi
 done
-screencapture -x "$SHOTS/screen-final.png" 2>/dev/null || true
 if kill -0 "$PID" 2>/dev/null; then
-  kill "$PID"
-  wait "$PID" 2>/dev/null
-  STATUS=0
-else
-  wait "$PID"
-  STATUS=$?
+  screencapture -x "$SHOTS/shot-zz-timeout.png" 2>/dev/null || true
+  kill "$PID"; wait "$PID" 2>/dev/null
+  STATUS=124
 fi
+[[ -f "$SHOTS/done" ]] || { echo "the application did not finish its pictures"; [[ "$STATUS" == 0 ]] && STATUS=1; }
 echo "exit status: $STATUS"
-echo "--- stderr"; tail -50 "$SHOTS/stderr.log"
+echo "--- stderr"; tail -80 "$SHOTS/stderr.log"
 ls -la "$SHOTS"
-# Crash reports, if any.
-ls ~/Library/Logs/DiagnosticReports/ 2>/dev/null | grep -i kurt && cp ~/Library/Logs/DiagnosticReports/*Kurt* "$SHOTS/" 2>/dev/null
+for f in "$SHOTS"/shot-*.png; do
+  [[ -f "$f" ]] || continue
+  name="$(basename "$f" .png)"
+  sips -Z 1500 -s format jpeg -s formatOptions 62 "$f" --out "$SHOTS/$name.jpg" >/dev/null 2>&1 || continue
+  echo "KURT-SHOT-BEGIN $name"
+  base64 -b 120 -i "$SHOTS/$name.jpg"
+  echo "KURT-SHOT-END $name"
+done
+for r in ~/Library/Logs/DiagnosticReports/*Kurt*; do
+  [[ -f "$r" ]] || continue
+  echo "--- crash report $r"; head -120 "$r"
+done
 [[ "$STATUS" == 0 ]]

@@ -1,0 +1,280 @@
+import AppKit
+import KurtKit
+import PDFKit
+import SwiftUI
+
+/// The links of one PDF to formal sources, kept in `paper.pdf.links.json`.
+@MainActor
+@Observable
+final class PdfLinks {
+    let pdfPath: String
+    var items: [PaperLink] = []
+    private var version: String?
+    @ObservationIgnored weak var view: KurtPDFView?
+    @ObservationIgnored unowned let workspace: Workspace
+
+    init(pdfPath: String, workspace: Workspace) {
+        self.pdfPath = pdfPath
+        self.workspace = workspace
+    }
+
+    var file: String { "\(pdfPath).links.json" }
+    var formalized: Int { items.filter { $0.status == "formalized" }.count }
+
+    func load() async {
+        guard let engine = workspace.engine else { return }
+        // Most papers have no links yet: ask before reading, rather than fail.
+        guard let st = try? await engine.get("/api/fs/stat", ["path": file]), st["exists"].isTrue,
+              let (data, v) = try? await engine.read(file), let json = try? JSON(data: data) else {
+            items = []
+            paint()
+            return
+        }
+        version = v
+        items = PaperLink.parse(json)
+        paint()
+    }
+
+    func save() async {
+        guard let engine = workspace.engine else { return }
+        let doc = PaperLink.document(items, source: Paths.basename(pdfPath))
+        do {
+            version = try await engine.write(file, doc.data(pretty: true), base: version)
+        } catch {
+            workspace.fail(error)
+        }
+        paint()
+    }
+
+    func paint() { view?.showRegions(items) }
+
+    func update(_ link: PaperLink) {
+        if let i = items.firstIndex(where: { $0.id == link.id }) { items[i] = link } else { items.append(link) }
+        Task { await save() }
+    }
+
+    func remove(_ link: PaperLink) {
+        items.removeAll { $0.id == link.id }
+        Task { await save() }
+    }
+
+    func reveal(_ link: PaperLink) {
+        view?.scroll(toPage: link.subject.page, fraction: max(0, (link.subject.rect.count > 1 ? link.subject.rect[1] : 0) - 0.05))
+    }
+
+    /// A new link for the passage selected in the PDF.
+    func createFromSelection() {
+        guard let subject = view?.selectionRegion() else {
+            workspace.toast("Select a sentence, an equation or a proof step first.")
+            return
+        }
+        let head = subject.text.range(of: #"^(Theorem|Lemma|Proposition|Corollary|Definition|Claim)\b"#, options: .regularExpression)
+        let kind = head.map { subject.text[$0].lowercased() } ?? "proof_step"
+        let link = PaperLink(id: "link-\(String(Int(Date().timeIntervalSince1970 * 1000), radix: 36))", kind: kind, status: "formalized", relation: "exactMatch", subject: subject, object: [PaperLink.Target(type: "lean")])
+        workspace.show(.editLink(link, links: self, fresh: true))
+    }
+}
+
+@MainActor
+@Observable
+final class PdfModel: DocumentModel {
+    let view = KurtPDFView(frame: .zero)
+    let links: PdfLinks
+    var analysis: JSON?
+    var loaded = false
+    var failure: String?
+    var selection = ""
+    @ObservationIgnored private let popover = ConceptPopover()
+    @ObservationIgnored private var places: [String: (page: Int, y: Double)] = [:]
+
+    override init(path: String, workspace: Workspace) {
+        links = PdfLinks(pdfPath: path, workspace: workspace)
+        super.init(path: path, workspace: workspace)
+    }
+
+    override var commands: [DocCommand] {
+        [
+            DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass") { [weak self] in self?.overview() },
+            DocCommand(label: "Show the links to formal sources", symbol: "link") { [weak self] in self?.showLinks() },
+            DocCommand(label: "Ask Kurt about the selection", symbol: "questionmark.bubble") { [weak self] in self?.askSelection() },
+            DocCommand(label: "Link the selection to a formal source", symbol: "link.badge.plus") { [weak self] in self?.links.createFromSelection() },
+            DocCommand(label: "Fit the page width", symbol: "arrow.left.and.right") { [weak self] in self?.view.autoScales = true },
+        ]
+    }
+
+    override func primary() { overview() }
+    override func save() {}
+
+    func overview() {
+        if let analysis { workspace.show(.overview(analysis: analysis, dir: "")) }
+    }
+
+    func showLinks() { showLinksOverview() }
+
+    func askSelection() {
+        let t = view.selectedText
+        guard t.count >= 3 else {
+            workspace.toast("Select a passage of the paper first.")
+            return
+        }
+        workspace.show(.snippet(t))
+    }
+
+    func load() async {
+        let url = workspace.url(path)
+        guard let doc = PDFDocument(url: url) else {
+            failure = "This PDF cannot be read."
+            return
+        }
+        view.document = doc
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displaysPageBreaks = true
+        view.backgroundColor = Palette.paper2
+        view.pageShadowsEnabled = true
+        links.view = view
+        loaded = true
+        view.onBadge = { [weak self] id in self?.showStatement(id) }
+        view.onRegion = { [weak self] id in
+            guard let self, let l = self.links.items.first(where: { $0.id == id }) else { return }
+            self.workspace.show(.link(l, links: self.links))
+        }
+        view.onAsk = { [weak self] t in self?.workspace.show(.snippet(t)) }
+        view.onLink = { [weak self] in self?.links.createFromSelection() }
+        view.onSelectionChange = { [weak self] t in
+            self?.selection = t
+            self?.updateToolbar()
+        }
+        let lexicon = await workspace.lexicon()
+        view.onHover = { [weak self] page, point in
+            guard let self else { return }
+            guard let hit = conceptAt(page, point, lexicon: lexicon), let sel = page.selection(for: hit.range) else {
+                self.popover.close()
+                return
+            }
+            let box = self.view.convert(sel.bounds(for: page), from: page)
+            self.popover.show(hit.id, lexicon: lexicon, at: box, in: self.view) { id in self.workspace.showConcept(id) }
+        }
+        updateToolbar()
+        await links.load()
+        updateToolbar()
+        await analyze()
+    }
+
+    func updateToolbar() {
+        var items: [ToolbarAction] = []
+        if selection.count >= 3 {
+            items.append(ToolbarAction(id: "ask", label: "Ask Kurt", symbol: "questionmark.bubble", help: "What Kurt reads in the selected passage") { [weak self] in self?.askSelection() })
+            items.append(ToolbarAction(id: "link", label: "Link", symbol: "link.badge.plus", help: "Link the selected passage to its formal source") { [weak self] in self?.links.createFromSelection() })
+        }
+        if !links.items.isEmpty {
+            items.append(ToolbarAction(id: "links", label: "\(links.formalized)/\(links.items.count) linked", symbol: "link", help: "Links to formal sources") { [weak self] in self?.showLinksOverview() })
+        }
+        if analysis != nil {
+            let alert = analysis?["claims"].array.contains { $0["checks"].array.contains { $0["status"].string == "separated" } } ?? false
+            items.append(ToolbarAction(id: "glance", label: "At a glance", symbol: alert ? "exclamationmark.triangle" : "text.magnifyingglass", help: "The paper at a glance: verdicts, advice, concepts") { [weak self] in self?.overview() })
+        }
+        workspace.toolbar.items = items
+    }
+
+    func showLinksOverview() {
+        workspace.show(.linksOverview(links))
+    }
+
+    func showStatement(_ id: String) {
+        guard let analysis else { return }
+        workspace.show(.statement(analysis: analysis, id: id, dir: ""))
+    }
+
+    override func goto(line: Int) {}
+
+    func gotoElement(_ id: String) {
+        if let p = places[id] { view.scroll(toPage: p.page, fraction: p.y) }
+    }
+
+    private func analyze() async {
+        guard let engine = workspace.engine else { return }
+        do {
+            let r = try await engine.post("/api/pdf/analyze", ["path": .string(path)])
+            let a = r["analysis"]
+            analysis = a
+            let broken = r["corpus"]["relations"].array.first { ($0["kind"].string ?? "").range(of: "break|broken", options: [.regularExpression, .caseInsensitive]) != nil }
+            if let broken {
+                workspace.toast("This paper is reported broken: \(broken["describe"].string ?? broken["evidence"].str)", .error)
+            }
+            placeMarks(a)
+            updateToolbar()
+        } catch {
+            workspace.fail(error)
+        }
+    }
+
+    /// Puts each statement's verdict in the margin beside its heading and
+    /// fills the outline with sections and statements in reading order.
+    private func placeMarks(_ a: JSON) {
+        guard let doc = view.document else { return }
+        view.clearMarks(BadgeAnnotation.self)
+        places = [:]
+        for e in a["elements"].array {
+            guard let pageNo = e["page"].int, let page = doc.page(at: pageNo - 1) else { continue }
+            let heading = e["heading"].str.components(separatedBy: " (").first ?? e["heading"].str
+            let pb = page.bounds(for: view.displayBox)
+            var y: CGFloat?
+            for needle in [heading, String(e["snippet"].str.prefix(40))] where !needle.isEmpty {
+                let hits = doc.findString(needle, withOptions: [.caseInsensitive]).filter { $0.pages.contains(page) }
+                if let first = hits.first {
+                    y = first.bounds(for: page).maxY
+                    break
+                }
+            }
+            guard let y else { continue }
+            places[e["id"].str] = (pageNo, Double((pb.maxY - y) / pb.height))
+            let v = Verdict.of(a, e["id"].str)
+            guard v.cls != .none else { continue }
+            page.addAnnotation(BadgeAnnotation(at: CGPoint(x: pb.minX + 14, y: y - 13), elementId: e["id"].str, cls: v.cls.rawValue, title: "\(e["heading"].str): \(v.word)"))
+        }
+        struct Entry { let label: String; let level: Int; let page: Int; let y: Double; let verdict: String; let run: () -> Void }
+        var entries: [Entry] = a["sections"].array.map { s in
+            let page = s["page"].int ?? 1
+            return Entry(label: "\(s["number"].str)  \(s["title"].str)", level: s["level"].int ?? 1, page: page, y: 0, verdict: "none") { [weak self] in self?.view.scroll(toPage: page) }
+        }
+        for e in a["elements"].array {
+            let id = e["id"].str
+            let p = places[id]
+            let page = e["page"].int ?? 1
+            entries.append(Entry(label: e["heading"].str, level: 5, page: page, y: p?.y ?? 0.5, verdict: Verdict.of(a, id).cls.rawValue) { [weak self] in
+                self?.view.scroll(toPage: page, fraction: max(0, (p?.y ?? 0) - 0.04))
+                self?.showStatement(id)
+            })
+        }
+        entries.sort { ($0.page, $0.y) < ($1.page, $1.y) }
+        workspace.outline = entries.map { OutlineItem(label: $0.label, level: $0.level, verdict: $0.verdict, run: $0.run) }
+    }
+}
+
+struct PdfDocumentView: View {
+    let path: String
+    @Environment(Workspace.self) private var workspace
+    @State private var model: PdfModel?
+
+    var body: some View {
+        Group {
+            if let model {
+                if let failure = model.failure {
+                    LoadFailure(message: failure)
+                } else {
+                    PDFPane(view: model.view)
+                }
+            } else {
+                Loading()
+            }
+        }
+        .task {
+            let m = PdfModel(path: path, workspace: workspace)
+            model = m
+            m.attach()
+            await m.load()
+        }
+        .onDisappear { model?.detach() }
+    }
+}

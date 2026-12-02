@@ -1,0 +1,244 @@
+import Foundation
+
+/// Sub- and superscripts in the plain text of statements, as Kurt writes
+/// them when it reads a PDF or a LaTeX source: `Adv^{prg}_G(D_1)`,
+/// `2^{-n}`, `Adv^prg_G`. A scripted part is a braced group, or a run of
+/// letters and digits (with a leading sign) after `^` or `_`.
+public indirect enum ScriptPart: Equatable, Sendable {
+    case text(String)
+    case script(sup: Bool, body: [ScriptPart])
+}
+
+public func scriptParts(_ s: String) -> [ScriptPart] {
+    let chars = Array(s)
+    var out: [ScriptPart] = []
+    var text = ""
+    var i = 0
+    while i < chars.count {
+        let c = chars[i]
+        let prev: Character = i > 0 ? chars[i - 1] : " "
+        if (c == "^" || c == "_") && i + 1 < chars.count && !prev.isWhitespace {
+            var body: String?
+            var end = i + 1
+            if chars[i + 1] == "{" {
+                var depth = 0
+                var j = i + 1
+                while j < chars.count {
+                    if chars[j] == "{" { depth += 1 } else if chars[j] == "}" {
+                        depth -= 1
+                        if depth == 0 {
+                            body = String(chars[(i + 2)..<j])
+                            end = j + 1
+                            break
+                        }
+                    }
+                    j += 1
+                }
+            } else {
+                var j = i + 1
+                if j < chars.count && (chars[j] == "+" || chars[j] == "-") { j += 1 }
+                let start = j
+                while j < chars.count && (chars[j].isLetter || chars[j].isNumber || chars[j] == "′" || chars[j] == "*") { j += 1 }
+                if j > start {
+                    body = String(chars[(i + 1)..<j])
+                    end = j
+                }
+            }
+            if let body, !body.isEmpty {
+                if !text.isEmpty { out.append(.text(text)) }
+                text = ""
+                out.append(.script(sup: c == "^", body: scriptParts(body)))
+                i = end
+                continue
+            }
+        }
+        text.append(c)
+        i += 1
+    }
+    if !text.isEmpty { out.append(.text(text)) }
+    return out
+}
+
+/// How a statement of a paper stands: `ok` (known, or its bounds add up),
+/// `bad` (ruled out, or the bound does not add up), `open`, or nothing.
+public struct Verdict: Equatable, Sendable {
+    public enum Class: String, Sendable { case ok, bad, open, none }
+    public let cls: Class
+    public let word: String
+
+    public static let none = Verdict(cls: .none, word: "")
+
+    /// The verdict on statement `id` of a paper analysis.
+    public static func of(_ analysis: JSON, _ id: String) -> Verdict {
+        let report = analysis["claims"].array.first { $0["claim"]["element"].string == id }
+        let sketch = analysis["game_sketches"].array.first { $0["element"].string == id }
+        let statuses = report?["checks"].array.compactMap { $0["status"].string } ?? []
+        let holds = sketch?["check"]["claim_holds"]
+        if statuses.contains("separated") || holds?.bool == false {
+            return Verdict(cls: .bad, word: statuses.contains("separated") ? "ruled out" : "bound does not add up")
+        }
+        if statuses.contains("known") || holds?.bool == true {
+            return Verdict(cls: .ok, word: statuses.contains("known") ? "known" : "bounds add up")
+        }
+        if statuses.contains("open") { return Verdict(cls: .open, word: "open") }
+        return .none
+    }
+
+    public var symbol: String {
+        switch cls {
+        case .ok: return "✓"
+        case .bad: return "✗"
+        case .open: return "?"
+        case .none: return ""
+        }
+    }
+}
+
+/// A passage of a PDF tied to the formal source that corresponds to it.
+/// Kept next to the PDF in `paper.pdf.links.json`; bundles in the
+/// formal-companion overlay format are read as well.
+public struct PaperLink: Identifiable, Equatable, Sendable {
+    public struct Target: Equatable, Sendable {
+        public var type: String
+        /// A file of the workspace, or...
+        public var path: String?
+        /// ...an address, pinned to a revision where possible.
+        public var href: String?
+        public var lines: ClosedRange<Int>?
+        public var declaration: String?
+        public var snippet: String?
+
+        public init(type: String, path: String? = nil, href: String? = nil, lines: ClosedRange<Int>? = nil, declaration: String? = nil, snippet: String? = nil) {
+            self.type = type
+            self.path = path
+            self.href = href
+            self.lines = lines
+            self.declaration = declaration
+            self.snippet = snippet
+        }
+    }
+
+    public struct Subject: Equatable, Sendable {
+        /// 1-based.
+        public var page: Int
+        /// x, y, width, height as fractions of the page, from its top left.
+        public var rect: [Double]
+        /// One quadrilateral per line: x1 y1 x2 y2 x3 y3 x4 y4, same units.
+        public var quads: [[Double]]
+        public var text: String
+
+        public init(page: Int, rect: [Double], quads: [[Double]], text: String) {
+            self.page = page
+            self.rect = rect
+            self.quads = quads
+            self.text = text
+        }
+    }
+
+    public var id: String
+    public var kind: String
+    /// `formalized`, `partial`, `stated` (statement only) or `missing`.
+    public var status: String
+    /// `exactMatch`, `closeMatch` or `broadMatch`.
+    public var relation: String
+    public var subject: Subject
+    public var object: [Target]
+    public var note: String?
+
+    public init(id: String, kind: String, status: String, relation: String, subject: Subject, object: [Target], note: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.status = status
+        self.relation = relation
+        self.subject = subject
+        self.object = object
+        self.note = note
+    }
+
+    public static let statusWords: [String: String] = [
+        "formalized": "formalized", "partial": "partly formalized", "stated": "statement only", "missing": "not formalized",
+    ]
+
+    public var statusWord: String { PaperLink.statusWords[status] ?? status }
+
+    public var verdictClass: Verdict.Class {
+        status == "formalized" ? .ok : status == "missing" ? .bad : .open
+    }
+
+    /// Reads Kurt's own link files and formal-companion overlay bundles.
+    public static func parse(_ data: JSON) -> [PaperLink] {
+        var out: [PaperLink] = []
+        for entry in data["annotations"].array {
+            let a = entry["annotation"].isNull ? entry : entry["annotation"]
+            let subjects = a["subject"]
+            let subj: JSON = {
+                if case .array(let list) = subjects { return list.first { $0["type"].string == "pdf" } ?? list.first ?? .null }
+                return subjects
+            }()
+            let loc = subj["location"].isNull ? subj : subj["location"]
+            guard let page = loc["page"].int, page > 0, !loc["rect"].array.isEmpty else { continue }
+            let rect = loc["rect"].array.compactMap(\.double)
+            let quadSource = subj["quads"].isNull ? subj["extensions"]["quads"] : subj["quads"]
+            let quads = quadSource.array.map { $0.array.compactMap(\.double) }.filter { $0.count == 8 }
+            let objects: [JSON] = {
+                if case .array(let list) = a["object"] { return list }
+                return a["object"].isNull ? [] : [a["object"]]
+            }()
+            let targets = objects.map { o -> Target in
+                var lines: ClosedRange<Int>?
+                let l = o["lines"].isNull ? o["location"]["lines"] : o["lines"]
+                if let first = l[0].int {
+                    let last = l[1].int ?? first
+                    lines = min(first, last)...max(first, last)
+                } else if let frag = o["destination"]["fragment"].string,
+                          let m = frag.range(of: #"L(\d+)(-L(\d+))?"#, options: .regularExpression) {
+                    let nums = frag[m].split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+                    if let first = nums.first { lines = first...max(first, nums.last ?? first) }
+                }
+                let decl = o["declaration"]["id"].string ?? o["declaration"].string
+                let snippet = o["snippet"]["text"].string ?? o["snippet"].string
+                return Target(type: o["type"].string ?? "source", path: o["path"].string,
+                              href: o["href"].string ?? o["destination"]["href"].string ?? o["uri"].string,
+                              lines: lines, declaration: decl, snippet: snippet)
+            }
+            out.append(PaperLink(
+                id: a["id"].string ?? "link-\(out.count)",
+                kind: a["kind"].string ?? "proof_step",
+                status: a["status"].string ?? "formalized",
+                relation: a["relation"].string ?? "exactMatch",
+                subject: Subject(page: page, rect: rect, quads: quads, text: subj["text"].string ?? subj["title"].string ?? ""),
+                object: targets,
+                note: a["note"].string
+            ))
+        }
+        return out
+    }
+
+    /// The file Kurt writes for these links.
+    public static func document(_ links: [PaperLink], source: String) -> JSON {
+        let annotations: [JSON] = links.map { l in
+            var subject: [String: JSON] = [
+                "page": .number(Double(l.subject.page)),
+                "rect": .array(l.subject.rect.map { .number($0) }),
+                "text": .string(l.subject.text),
+            ]
+            if !l.subject.quads.isEmpty { subject["quads"] = .array(l.subject.quads.map { .array($0.map { .number($0) }) }) }
+            var a: [String: JSON] = [
+                "id": .string(l.id), "kind": .string(l.kind), "status": .string(l.status), "relation": .string(l.relation),
+                "subject": .object(subject),
+                "object": .array(l.object.map { o in
+                    var t: [String: JSON] = ["type": .string(o.type)]
+                    if let p = o.path { t["path"] = .string(p) }
+                    if let h = o.href { t["href"] = .string(h) }
+                    if let r = o.lines { t["lines"] = [.number(Double(r.lowerBound)), .number(Double(r.upperBound))] }
+                    if let d = o.declaration { t["declaration"] = .string(d) }
+                    if let s = o.snippet { t["snippet"] = .string(s) }
+                    return .object(t)
+                }),
+            ]
+            if let n = l.note { a["note"] = .string(n) }
+            return .object(a)
+        }
+        return ["schema": "kurt/links", "schema_version": 1, "source": .string(source), "annotations": .array(annotations)]
+    }
+}

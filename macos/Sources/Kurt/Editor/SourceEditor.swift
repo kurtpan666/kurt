@@ -1,0 +1,387 @@
+import AppKit
+import KurtKit
+import SwiftUI
+
+/// Something to show on a line: an error, a warning, a note.
+struct Mark: Equatable {
+    let line: Int
+    let severity: String
+    let message: String
+
+    var color: NSColor {
+        switch severity {
+        case "error": return Palette.bad
+        case "warning": return Palette.warn
+        default: return Palette.accent
+        }
+    }
+}
+
+/// What a document holds on to of its editor: the text, the cursor, the
+/// marks; and what the editor tells it.
+@MainActor
+final class EditorController: NSObject, NSTextViewDelegate {
+    private(set) var textView: KurtTextView?
+    private var initialText: String
+    let ext: String
+    var onChange: ((String) -> Void)?
+    var onCursorLine: ((Int) -> Void)?
+    /// Completions for LaTeX: labels, citation keys and macros.
+    var completions: (_ kind: CompletionKind, _ prefix: String) -> [String] = { _, _ in [] }
+    private var marks: [Mark] = []
+    private let highlighter: Highlighter
+    private var highlightPending = false
+    /// The mark of the line the cursor is on, for the status line.
+    var cursorMark: ((Mark?) -> Void)?
+    private var lastLine = 0
+
+    init(text: String, ext: String) {
+        initialText = text
+        self.ext = ext
+        highlighter = Highlighter.forExtension(ext)
+    }
+
+    var text: String { textView?.string ?? initialText }
+
+    /// The 1-based line of the cursor.
+    var line: Int {
+        guard let tv = textView else { return 1 }
+        return lineOf(location: tv.selectedRange().location, in: tv.string as NSString)
+    }
+
+    func lineOf(location: Int, in s: NSString) -> Int {
+        var n = 1
+        var i = 0
+        let end = min(location, s.length)
+        while i < end {
+            let r = s.range(of: "\n", options: [], range: NSRange(location: i, length: end - i))
+            if r.location == NSNotFound { break }
+            n += 1
+            i = r.location + 1
+        }
+        return n
+    }
+
+    func rangeOf(line: Int) -> NSRange? {
+        guard let tv = textView else { return nil }
+        let s = tv.string as NSString
+        var current = 1
+        var start = 0
+        while current < line {
+            let r = s.range(of: "\n", options: [], range: NSRange(location: start, length: s.length - start))
+            if r.location == NSNotFound { return nil }
+            start = r.location + 1
+            current += 1
+        }
+        return s.lineRange(for: NSRange(location: min(start, s.length), length: 0))
+    }
+
+    /// Replaces the text, keeping the cursor where it was (a reload from disk).
+    func setText(_ text: String) {
+        guard let tv = textView, tv.string != text else { return }
+        let sel = tv.selectedRange()
+        let visible = tv.enclosingScrollView?.contentView.bounds.origin
+        tv.string = text
+        tv.setSelectedRange(NSRange(location: min(sel.location, (text as NSString).length), length: 0))
+        if let visible { tv.enclosingScrollView?.contentView.scroll(to: visible) }
+        highlightAll()
+    }
+
+    func goto(line: Int, select: Bool = true) {
+        guard let tv = textView, let r = rangeOf(line: line) else { return }
+        tv.window?.makeFirstResponder(tv)
+        tv.setSelectedRange(NSRange(location: r.location, length: 0))
+        tv.scrollRangeToVisible(r)
+        if select { tv.showFindIndicator(for: NSRange(location: r.location, length: max(0, r.length - 1))) }
+    }
+
+    func setMarks(_ marks: [Mark]) {
+        guard marks != self.marks else { return }
+        self.marks = marks
+        textView?.marks = marks
+        (textView?.enclosingScrollView?.verticalRulerView as? LineNumberRuler)?.marks = marks
+        textView?.enclosingScrollView?.verticalRulerView?.needsDisplay = true
+        textView?.needsDisplay = true
+        cursorMark?(marks.first { $0.line == line })
+    }
+
+    func focus() {
+        if let tv = textView { tv.window?.makeFirstResponder(tv) }
+    }
+
+    // MARK: - Making the view
+
+    func makeView() -> NSScrollView {
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layout.addTextContainer(container)
+        let tv = KurtTextView(frame: .zero, textContainer: container)
+        tv.controller = self
+        tv.minSize = NSSize(width: 0, height: 0)
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = false
+        tv.autoresizingMask = [.width]
+        tv.isRichText = false
+        tv.importsGraphics = false
+        tv.allowsUndo = true
+        tv.usesFindBar = true
+        tv.isIncrementalSearchingEnabled = true
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isAutomaticTextReplacementEnabled = false
+        tv.isAutomaticSpellingCorrectionEnabled = false
+        tv.isContinuousSpellCheckingEnabled = false
+        tv.smartInsertDeleteEnabled = false
+        tv.textContainerInset = NSSize(width: 10, height: 14)
+        let font = Fonts.mono(13)
+        tv.font = font
+        let para = NSMutableParagraphStyle()
+        para.lineHeightMultiple = 1.18
+        tv.defaultParagraphStyle = para
+        tv.typingAttributes = [.font: font, .foregroundColor: Palette.ink, .paragraphStyle: para]
+        tv.backgroundColor = Palette.paper
+        tv.insertionPointColor = Palette.accent
+        tv.selectedTextAttributes = [.backgroundColor: Palette.accentSoft]
+        tv.string = initialText
+        storage.setAttributes([.font: font, .foregroundColor: Palette.ink, .paragraphStyle: para], range: NSRange(location: 0, length: storage.length))
+        tv.delegate = self
+        textView = tv
+
+        let scroll = NSScrollView()
+        scroll.documentView = tv
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = true
+        scroll.backgroundColor = Palette.paper
+        let ruler = LineNumberRuler(textView: tv)
+        scroll.verticalRulerView = ruler
+        scroll.hasVerticalRuler = true
+        scroll.rulersVisible = true
+        highlightAll()
+        return scroll
+    }
+
+    private var italicFont: NSFont {
+        NSFontManager.shared.convert(Fonts.mono(13), toHaveTrait: .italicFontMask)
+    }
+
+    func highlightAll() {
+        guard let tv = textView, let lm = tv.layoutManager else { return }
+        let s = tv.string as NSString
+        highlighter.apply(to: lm, text: s, range: NSRange(location: 0, length: s.length), italic: italicFont)
+    }
+
+    private func scheduleHighlight() {
+        guard !highlightPending else { return }
+        highlightPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            self?.highlightPending = false
+            self?.highlightAll()
+        }
+    }
+
+    // MARK: - NSTextViewDelegate
+
+    func textDidChange(_ notification: Notification) {
+        scheduleHighlight()
+        textView?.enclosingScrollView?.verticalRulerView?.needsDisplay = true
+        onChange?(text)
+        if ext == "tex", let tv = textView { tv.completeIfInArgument() }
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        let l = line
+        guard l != lastLine else { return }
+        lastLine = l
+        onCursorLine?(l)
+        cursorMark?(marks.first { $0.line == l })
+        textView?.enclosingScrollView?.verticalRulerView?.needsDisplay = true
+    }
+
+    func textView(_ textView: NSTextView, completions words: [String], forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String] {
+        guard let tv = textView as? KurtTextView else { return words }
+        let s = tv.string as NSString
+        let prefix = s.substring(with: charRange)
+        let kind = tv.completionKind(at: charRange.location)
+        guard let kind else { return words }
+        let list = completions(kind, prefix)
+        return list.filter { prefix.isEmpty || $0.lowercased().hasPrefix(prefix.lowercased()) || $0.lowercased().contains(prefix.lowercased()) }
+    }
+}
+
+enum CompletionKind {
+    case label, citation, macro
+}
+
+final class KurtTextView: NSTextView {
+    weak var controller: EditorController?
+    var marks: [Mark] = []
+
+    /// Lines with a mark get a soft band of its colour.
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let lm = layoutManager, let tc = textContainer, let controller, !marks.isEmpty else { return }
+        for m in marks {
+            guard let r = controller.rangeOf(line: m.line) else { continue }
+            let glyphs = lm.glyphRange(forCharacterRange: r, actualCharacterRange: nil)
+            var box = lm.boundingRect(forGlyphRange: glyphs, in: tc)
+            box.origin.x = 0
+            box.size.width = bounds.width
+            box = box.offsetBy(dx: 0, dy: textContainerOrigin.y)
+            guard box.intersects(rect) else { continue }
+            m.color.withAlphaComponent(0.09).setFill()
+            box.fill()
+        }
+    }
+
+    /// Completion runs back to the opening brace or comma of an argument,
+    /// or to the backslash of a macro.
+    override var rangeForUserCompletion: NSRange {
+        let s = string as NSString
+        let sel = selectedRange()
+        var i = sel.location
+        while i > 0 {
+            let c = s.character(at: i - 1)
+            if c == 0x7B /* { */ || c == 0x2C /* , */ || c == 0x5C /* \ */ || c == 0x20 || c == 0x0A { break }
+            i -= 1
+        }
+        return NSRange(location: i, length: sel.location - i)
+    }
+
+    func completionKind(at location: Int) -> CompletionKind? {
+        let s = string as NSString
+        guard location > 0 else { return nil }
+        let start = max(0, location - 80)
+        let before = s.substring(with: NSRange(location: start, length: location - start))
+        if before.hasSuffix("\\") { return .macro }
+        if before.range(of: #"\\(?:ref|eqref|cref|Cref|autoref|pageref|vref)\{[^}]*$"#, options: .regularExpression) != nil { return .label }
+        if before.range(of: #"\\(?:cite[a-zA-Z]*|nocite)\*?(?:\[[^\]]*\])*\{[^}]*$"#, options: .regularExpression) != nil { return .citation }
+        return nil
+    }
+
+    /// Offers labels and keys as soon as the brace of `\ref{` or `\cite{` is typed.
+    func completeIfInArgument() {
+        let s = string as NSString
+        let loc = selectedRange().location
+        guard loc > 0, selectedRange().length == 0 else { return }
+        let last = s.character(at: loc - 1)
+        guard last == 0x7B || last == 0x2C else { return }
+        if let kind = completionKind(at: loc), kind != .macro {
+            DispatchQueue.main.async { [weak self] in self?.complete(nil) }
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Tab inserts two spaces in sources; with a selection it indents.
+        if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, selectedRange().length == 0 {
+            insertText("  ", replacementRange: selectedRange())
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
+/// Line numbers, with a dot of colour on lines that carry a mark.
+final class LineNumberRuler: NSRulerView {
+    weak var textView: NSTextView?
+    var marks: [Mark] = []
+
+    init(textView: NSTextView) {
+        self.textView = textView
+        super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
+        clientView = textView
+        ruleThickness = 46
+        NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: NSView.boundsDidChangeNotification, object: nil)
+    }
+
+    required init(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func redraw() { needsDisplay = true }
+
+    override var isFlipped: Bool { true }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        Palette.paper.setFill()
+        bounds.fill()
+        guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
+        let s = tv.string as NSString
+        let visible = tv.visibleRect
+        let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
+        let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        // The number of the first visible line.
+        var line = 1
+        var i = 0
+        while i < chars.location {
+            let r = s.range(of: "\n", options: [], range: NSRange(location: i, length: chars.location - i))
+            if r.location == NSNotFound { break }
+            line += 1
+            i = r.location + 1
+        }
+        let cursor = (tv.delegate as? EditorController)?.line ?? 0
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        let byLine = Dictionary(marks.map { ($0.line, $0) }, uniquingKeysWith: { a, b in a.severity == "error" ? a : b })
+        var index = chars.location
+        let relative = convert(NSPoint.zero, from: tv)
+        while index <= NSMaxRange(chars) && index <= s.length {
+            let lineRange = s.lineRange(for: NSRange(location: min(index, s.length), length: 0))
+            let glyph = lm.glyphIndexForCharacter(at: min(lineRange.location, max(0, s.length - 1)))
+            var box = s.length == 0 ? NSRect(x: 0, y: 0, width: 0, height: 16) : lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            box.origin.y += tv.textContainerOrigin.y + relative.y
+            let color = line == cursor ? Palette.ink : Palette.faint
+            let label = "\(line)" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+            let size = label.size(withAttributes: attrs)
+            label.draw(at: NSPoint(x: ruleThickness - size.width - 10, y: box.minY + (box.height - size.height) / 2), withAttributes: attrs)
+            if let m = byLine[line] {
+                m.color.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 6, y: box.minY + box.height / 2 - 3.5, width: 7, height: 7)).fill()
+            }
+            if NSMaxRange(lineRange) >= s.length || lineRange.length == 0 { break }
+            index = NSMaxRange(lineRange)
+            line += 1
+            if box.minY > visible.maxY + relative.y { break }
+        }
+    }
+}
+
+/// The editor in SwiftUI, with the message of the line under the cursor.
+struct SourceEditor: View {
+    let controller: EditorController
+    @State private var mark: Mark?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            EditorRepresentable(controller: controller)
+            if let mark {
+                HStack(spacing: 8) {
+                    Circle().fill(Color(nsColor: mark.color)).frame(width: 7, height: 7)
+                    Text("Line \(mark.line): \(mark.message)")
+                        .font(.system(size: 11.5))
+                        .lineLimit(2)
+                        .textSelection(.enabled)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color(nsColor: mark.color).opacity(0.1))
+            }
+        }
+        .onAppear { controller.cursorMark = { m in mark = m } }
+    }
+}
+
+private struct EditorRepresentable: NSViewRepresentable {
+    let controller: EditorController
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let v = controller.makeView()
+        DispatchQueue.main.async { controller.focus() }
+        return v
+    }
+
+    func updateNSView(_ nsView: NSScrollView, context: Context) {}
+}

@@ -1,0 +1,409 @@
+import AppKit
+import KurtKit
+import Observation
+import SwiftUI
+
+/// What the window shows.
+enum Route: Equatable {
+    case desk
+    case file(String)
+    case atlas
+    case ask(String)
+}
+
+struct FileEntry: Identifiable, Hashable {
+    let path: String
+    let dir: Bool
+    let size: Int
+    let modified: Double
+    var id: String { path }
+    var name: String { Paths.basename(path) }
+}
+
+/// What the inspector shows. Pages stack: a concept opened from a card can
+/// be gone back from.
+enum InspectorPage: Identifiable {
+    case concept(String)
+    case reference(String)
+    case statement(analysis: JSON, id: String, dir: String)
+    case overview(analysis: JSON, dir: String)
+    case snippet(String)
+    case citation(key: String, text: String, url: String?)
+    case relation(title: String, result: JSON)
+    case openQuestions(name: String, list: JSON)
+    case proofs(title: String, text: String, proofs: [JSON])
+    case link(PaperLink, links: PdfLinks)
+    case editLink(PaperLink, links: PdfLinks, fresh: Bool)
+    case linksOverview(PdfLinks)
+
+    var id: String {
+        switch self {
+        case .concept(let c): return "concept:\(c)"
+        case .reference(let r): return "ref:\(r)"
+        case .statement(_, let id, _): return "stmt:\(id)"
+        case .overview: return "overview"
+        case .snippet(let s): return "snippet:\(s.hashValue)"
+        case .citation(let k, _, _): return "cite:\(k)"
+        case .relation(let t, _): return "rel:\(t)"
+        case .openQuestions(let n, _): return "open:\(n)"
+        case .proofs(let t, _, _): return "proofs:\(t)"
+        case .link(let l, _): return "link:\(l.id)"
+        case .editLink(let l, _, _): return "edit:\(l.id)"
+        case .linksOverview: return "links"
+        }
+    }
+}
+
+struct Toast: Identifiable, Equatable {
+    enum Kind { case info, error }
+    let id = UUID()
+    let message: String
+    let kind: Kind
+    var actionLabel: String?
+    var action: (() -> Void)?
+
+    static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
+}
+
+/// The commands a document adds while it is open: compile, check, save.
+@MainActor
+protocol DocumentCommands: AnyObject {
+    var commands: [DocCommand] { get }
+    func save()
+    /// The main action, bound to ⌘↵: compile, check, re-run.
+    func primary()
+    func goto(line: Int)
+}
+
+struct DocCommand: Identifiable {
+    let id = UUID()
+    let label: String
+    let symbol: String
+    let run: () -> Void
+}
+
+/// One window: a folder, the engine over it, and what is shown.
+@MainActor
+@Observable
+final class Workspace {
+    let folder: URL
+    private(set) var engine: Engine?
+    var failure: String?
+    var status: JSON = .null
+    var files: [FileEntry] = []
+    var name: String { folder.lastPathComponent }
+
+    var route: Route = .desk
+    private var back: [Route] = []
+    /// A line to go to once the document opens.
+    var pendingLine: Int?
+
+    /// Buttons of the open document, shown in the toolbar.
+    let toolbar = DocumentToolbar()
+
+    var inspector: [InspectorPage] = []
+    var inspectorShown = false
+    var toasts: [Toast] = []
+    var paletteShown = false
+    var palettePrefill = ""
+
+    /// The outline of the open document, shown in the sidebar.
+    var outline: [OutlineItem] = []
+    @ObservationIgnored weak var document: (any DocumentCommands)?
+
+    /// The atlas: what is assumed, and what to show.
+    var hypotheses: [String] {
+        didSet { UserDefaults.standard.set(hypotheses, forKey: "hypotheses") }
+    }
+    var atlasFocus: String?
+    /// The edges of a derivation to draw on the atlas: `[[from, to, kind]]`.
+    var atlasPath: JSON = .null
+    var atlasFootprint: [String]?
+
+    @ObservationIgnored var atlasCache: JSON?
+    @ObservationIgnored private var lexiconTask: Task<JSON, Never>?
+    @ObservationIgnored private var toolsTask: Task<[JSON], Never>?
+
+    init(folder: URL) {
+        self.folder = folder
+        hypotheses = UserDefaults.standard.stringArray(forKey: "hypotheses") ?? []
+    }
+
+    // MARK: - Opening
+
+    func start() async {
+        guard engine == nil else { return }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let corpus = UserDefaults.standard.string(forKey: "corpusURL")
+            engine = try await Engine.open(workspace: folder, corpusURL: corpus)
+            status = (try? await engine!.get("/api/status")) ?? .null
+            await refreshFiles()
+            Launcher.shared.remember(folder)
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    func refreshFiles() async {
+        guard let engine else { return }
+        guard let r = try? await engine.get("/api/fs/list") else { return }
+        files = r["entries"].array.map {
+            FileEntry(path: $0["path"].str, dir: $0["dir"].isTrue, size: $0["size"].int ?? 0, modified: $0["modified"].double ?? 0)
+        }
+    }
+
+    func refreshStatus() async {
+        if let s = try? await engine?.get("/api/status") { status = s }
+    }
+
+    // MARK: - Navigation
+
+    func go(_ r: Route) {
+        if r == route { return }
+        back.append(route)
+        if back.count > 50 { back.removeFirst() }
+        route = r
+        paletteShown = false
+    }
+
+    var canGoBack: Bool { !back.isEmpty }
+
+    func goBack() {
+        guard let r = back.popLast() else { return }
+        route = r
+    }
+
+    func open(_ path: String, line: Int? = nil) {
+        guard Paths.kind(path) != .other else {
+            toast("Kurt cannot open .\(Paths.ext(path)) files", .error, action: ("Open in Finder", { [folder] in
+                NSWorkspace.shared.activateFileViewerSelecting([folder.appendingPathComponent(path)])
+            }))
+            return
+        }
+        if case .file(let p) = route, p == path {
+            if let line { document?.goto(line: line) }
+            return
+        }
+        pendingLine = line
+        outline = []
+        go(.file(path))
+        var recent = self.recent.filter { $0 != path }
+        recent.insert(path, at: 0)
+        UserDefaults.standard.set(Array(recent.prefix(12)), forKey: recentKey)
+    }
+
+    func ask(_ q: String) { go(.ask(q)) }
+
+    func showAtlas(focus: String? = nil, footprint: [String]? = nil) {
+        atlasFocus = focus
+        atlasFootprint = footprint
+        if route != .atlas { go(.atlas) }
+    }
+
+    func toggleAtlas() {
+        if route == .atlas { goBack() } else { showAtlas() }
+    }
+
+    func home() { go(.desk) }
+
+    func openPalette(_ prefill: String = "") {
+        palettePrefill = prefill
+        paletteShown = true
+    }
+
+    private var recentKey: String { "recent:\(folder.path)" }
+    var recent: [String] { UserDefaults.standard.stringArray(forKey: recentKey) ?? [] }
+
+    // MARK: - The inspector
+
+    func show(_ page: InspectorPage, push: Bool = false) {
+        if push && inspectorShown { inspector.append(page) } else { inspector = [page] }
+        inspectorShown = true
+    }
+
+    func showConcept(_ id: String, push: Bool = false) { show(.concept(id), push: push) }
+
+    func inspectorBack() {
+        if inspector.count > 1 { inspector.removeLast() }
+    }
+
+    // MARK: - Messages
+
+    func toast(_ message: String, _ kind: Toast.Kind = .info, action: (String, () -> Void)? = nil) {
+        let t = Toast(message: message, kind: kind, actionLabel: action?.0, action: action?.1)
+        toasts.append(t)
+        let delay: UInt64 = kind == .error ? 7_000_000_000 : 3_500_000_000
+        Task {
+            try? await Task.sleep(nanoseconds: delay)
+            toasts.removeAll { $0.id == t.id }
+        }
+    }
+
+    func fail(_ error: Error) { toast(error.localizedDescription, .error) }
+
+    // MARK: - Shared lookups
+
+    /// The surface forms of every concept, to recognise terms in text.
+    func lexicon() async -> JSON {
+        if let t = lexiconTask { return await t.value }
+        let engine = self.engine
+        let t = Task { (try? await engine?.get("/api/kb/lexicon")) ?? .null }
+        lexiconTask = t
+        return await t.value
+    }
+
+    /// The formal tools and whether each is installed.
+    func tools(refresh: Bool = false) async -> [JSON] {
+        if !refresh, let t = toolsTask { return await t.value }
+        let engine = self.engine
+        let t = Task { (try? await engine?.get("/api/tools", refresh ? ["refresh": "true"] : [:]))?.array ?? [] }
+        toolsTask = t
+        return await t.value
+    }
+
+    func toolInstalled(_ id: String) async -> Bool {
+        await tools().contains { $0["tool"]["id"].string == id && $0["status"]["available"].isTrue }
+    }
+
+    // MARK: - Files
+
+    func url(_ path: String) -> URL { folder.appendingPathComponent(path) }
+
+    var paths: Set<String> { Set(files.map(\.path)) }
+
+    func createFile(_ name: String, content: String? = nil, open: Bool = true) async {
+        guard let engine else { return }
+        let path = content == nil ? Paths.fresh(name, taken: paths) : name
+        do {
+            if !paths.contains(path) || content == nil {
+                var body: [String: JSON] = ["path": .string(path)]
+                if let content { body["content"] = .string(content) }
+                _ = try await engine.post("/api/fs/create", .object(body))
+            }
+            await refreshFiles()
+            if open { self.open(path) }
+        } catch {
+            fail(error)
+        }
+    }
+
+    /// Opens a file Kurt wrote (a model, a skeleton, an export), making it first.
+    func newFile(_ path: String, _ content: String) {
+        Task { await createFile(path, content: content) }
+    }
+
+    func openExample() async {
+        guard let engine else { return }
+        do {
+            let r = try await engine.post("/api/fs/example")
+            await refreshFiles()
+            open(r["open"].str)
+        } catch {
+            fail(error)
+        }
+    }
+
+    func fetchPaper(_ q: String) async {
+        guard let engine else { return }
+        toast("Fetching \(q)…")
+        do {
+            let r = try await engine.post("/api/fs/fetch", ["url": .string(q)])
+            await refreshFiles()
+            open(r["path"].str)
+        } catch {
+            fail(error)
+        }
+    }
+
+    func fetchCorpusPaper(_ p: JSON) async {
+        guard let engine else { return }
+        guard !p["pdf_url"].str.isEmpty else {
+            if let u = URL(string: p["url"].str) { _ = NSWorkspace.shared.open(u) }
+            return
+        }
+        toast("Fetching \(p["title"].str)…")
+        do {
+            let r = try await engine.post("/api/fs/fetch", ["corpus_id": p["id"]])
+            await refreshFiles()
+            open(r["path"].str)
+        } catch {
+            var action: (String, () -> Void)?
+            if let page = URL(string: p["url"].str), !p["url"].str.isEmpty {
+                action = ("Open the page", { _ = NSWorkspace.shared.open(page) })
+            }
+            toast(error.localizedDescription, .error, action: action)
+        }
+    }
+
+    func syncCorpus() async {
+        guard let engine else { return }
+        toast("Syncing the corpus…")
+        do {
+            let r = try await engine.post("/api/corpus/sync", [:])
+            toast("Corpus: \(r["stats"]["added"].int ?? 0) new papers")
+            await refreshStatus()
+        } catch {
+            fail(error)
+        }
+    }
+
+    func rename(_ from: String, to: String) async {
+        guard let engine, from != to, !to.isEmpty else { return }
+        do {
+            _ = try await engine.post("/api/fs/rename", ["from": .string(from), "to": .string(to)])
+            await refreshFiles()
+            if case .file(let p) = route, p == from { route = .file(to) }
+        } catch {
+            fail(error)
+        }
+    }
+
+    /// Moves a file or folder to the Trash.
+    func trash(_ path: String) async {
+        do {
+            try FileManager.default.trashItem(at: url(path), resultingItemURL: nil)
+            if case .file(let p) = route, p == path || p.hasPrefix(path + "/") { route = .desk }
+            await refreshFiles()
+        } catch {
+            fail(error)
+        }
+    }
+
+    /// Copies files dropped on the window into the folder (PDFs into
+    /// `papers/`) and opens the first.
+    func add(_ urls: [URL]) async {
+        var first: String?
+        for u in urls {
+            let isPDF = u.pathExtension.lowercased() == "pdf"
+            let dir = isPDF ? "papers" : ""
+            if u.path.hasPrefix(folder.path + "/") {
+                first = first ?? String(u.path.dropFirst(folder.path.count + 1))
+                continue
+            }
+            let destDir = dir.isEmpty ? folder : folder.appendingPathComponent(dir)
+            try? FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+            let taken = Set((try? FileManager.default.contentsOfDirectory(atPath: destDir.path)) ?? [])
+            let name = Paths.fresh(u.lastPathComponent, taken: taken)
+            do {
+                try FileManager.default.copyItem(at: u, to: destDir.appendingPathComponent(name))
+                first = first ?? Paths.join(dir, name)
+            } catch {
+                fail(error)
+            }
+        }
+        await refreshFiles()
+        if let first { open(first) }
+    }
+}
+
+struct OutlineItem: Identifiable, Hashable {
+    let id = UUID()
+    let label: String
+    let level: Int
+    let verdict: String
+    let run: () -> Void
+
+    static func == (a: OutlineItem, b: OutlineItem) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
+}

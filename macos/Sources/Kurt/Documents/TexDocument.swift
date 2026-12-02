@@ -1,0 +1,320 @@
+import AppKit
+import KurtKit
+import PDFKit
+import SwiftUI
+
+@MainActor
+@Observable
+final class TexModel: DocumentModel {
+    enum Pane { case preview, pdf }
+
+    var pane: Pane = .preview
+    var analysis: JSON?
+    var canCompile = false
+    var hasPDF = false
+    var compiling = false
+    var failure: String?
+    @ObservationIgnored var preview: PreviewController!
+    @ObservationIgnored let pdf = KurtPDFView(frame: .zero)
+    @ObservationIgnored private var tex: JSON = .null
+    @ObservationIgnored private var root = ""
+    @ObservationIgnored private var bibliography: JSON = []
+    @ObservationIgnored private var outline: JSON = []
+    @ObservationIgnored private var labels: [String] = []
+    @ObservationIgnored private var macros: [String] = []
+    @ObservationIgnored private var buildMarks: [Mark] = []
+    @ObservationIgnored private var sourceMarks: [Mark] = []
+    @ObservationIgnored private let renderSoon = Debouncer(milliseconds: 60)
+    @ObservationIgnored private let analyzeSoon = Debouncer(milliseconds: 450)
+    @ObservationIgnored private let popover = ConceptPopover()
+    @ObservationIgnored private var lexicon: JSON = .null
+
+    override var commands: [DocCommand] {
+        var list = [
+            DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass") { [weak self] in self?.overview() },
+        ]
+        if canCompile {
+            list.append(DocCommand(label: "Compile to PDF", symbol: "play") { [weak self] in self?.primary() })
+            list.append(DocCommand(label: "Show this line in the PDF", symbol: "arrow.right.doc.on.clipboard") { [weak self] in Task { await self?.forward() } })
+        }
+        return list
+    }
+
+    override func primary() {
+        if canCompile { Task { await compile() } } else { overview() }
+    }
+
+    func overview() {
+        if let analysis { workspace.show(.overview(analysis: analysis, dir: dir)) }
+    }
+
+    func load() async {
+        preview = PreviewController(workspace: workspace.folder)
+        preview.onMessage = { [weak self] m in self?.heard(m) }
+        do {
+            let editor = try await loadEditor { [weak self] _ in
+                self?.renderSoon.call { self?.render() }
+                self?.analyzeSoon.call { await self?.analyze() }
+            }
+            editor.onCursorLine = { [weak self] line in
+                guard let self, self.pane == .preview else { return }
+                self.preview.sync(line: line)
+            }
+            editor.completions = { [weak self] kind, _ in
+                guard let self else { return [] }
+                switch kind {
+                case .label: return self.labels
+                case .citation: return self.bibliography.array.compactMap { $0["key"].string }
+                case .macro: return self.macros
+                }
+            }
+        } catch {
+            failure = error.localizedDescription
+            return
+        }
+        pdf.autoScales = true
+        pdf.displayMode = .singlePageContinuous
+        pdf.backgroundColor = Palette.paper2
+        pdf.onSourceClick = { [weak self] page, x, y in Task { await self?.inverse(page: page, x: x, y: y) } }
+        render()
+        lexicon = await workspace.lexicon()
+        preview.lexicon(lexicon)
+        await analyze()
+        await probeBuild()
+    }
+
+    private func render() {
+        guard let editor else { return }
+        preview.render(text: editor.text, bibliography: bibliography, dir: dir)
+    }
+
+    /// What the page reports.
+    private func heard(_ m: JSON) {
+        switch m["type"].str {
+        case "goto", "ref":
+            if let l = m["line"].int {
+                editor?.goto(line: l)
+                if m["type"].str == "ref" { preview.sync(line: l, force: true) }
+            }
+        case "cite":
+            let key = m["key"].str
+            let b = bibliography.array.first { $0["key"].string == key }
+            workspace.show(.citation(key: key, text: b?["text"].string ?? "This key is not in the bibliography.", url: b?["url"].string))
+        case "statement":
+            if let analysis { workspace.show(.statement(analysis: analysis, id: m["id"].str, dir: dir)) }
+        case "concept":
+            popover.close()
+            workspace.showConcept(m["id"].str)
+        case "hover":
+            let r = NSRect(x: m["x"].double ?? 0, y: m["y"].double ?? 0, width: m["w"].double ?? 1, height: m["h"].double ?? 1)
+            // The page is flipped against the web view's coordinates.
+            let flipped = preview.webView.isFlipped ? r : NSRect(x: r.minX, y: preview.webView.bounds.height - r.maxY, width: r.width, height: r.height)
+            popover.show(m["id"].str, lexicon: lexicon, at: flipped, in: preview.webView) { [weak self] id in self?.workspace.showConcept(id) }
+        case "unhover":
+            break
+        case "rendered":
+            outline = m["outline"]
+            labels = m["labels"].array.compactMap { $0["name"].string }
+            macros = m["macros"].strings.map { $0.hasPrefix("\\") ? String($0.dropFirst()) : $0 }.filter { $0.range(of: "^[A-Za-z]+$", options: .regularExpression) != nil }
+            paintOutline()
+        default:
+            break
+        }
+    }
+
+    /// Statements of this file by the line they start on.
+    private func statementsByLine() -> [Int: JSON] {
+        guard let analysis else { return [:] }
+        var out: [Int: JSON] = [:]
+        for e in analysis["elements"].array {
+            let anchor = e["anchor"]
+            guard let file = anchor["file"].int, analysis["files"][file].string == path, let line = anchor["line"].int else { continue }
+            out[line] = e
+        }
+        return out
+    }
+
+    private func paintOutline() {
+        let byLine = statementsByLine()
+        workspace.outline = outline.array.map { o in
+            let line = o["line"].int ?? 1
+            let e = o["kind"].string == "statement" ? byLine[line] : nil
+            let v = e.map { Verdict.of(analysis ?? .null, $0["id"].str).cls.rawValue } ?? "none"
+            let number = o["kind"].string == "section" && !(o["number"].str.isEmpty) ? o["number"].str + "  " : ""
+            return OutlineItem(label: number + o["title"].str, level: o["level"].int ?? 1, verdict: v) { [weak self] in
+                self?.editor?.goto(line: line)
+                self?.preview.sync(line: line, force: true)
+            }
+        }
+    }
+
+    private func analyze() async {
+        guard let engine = workspace.engine, let editor else { return }
+        guard let r = try? await engine.post("/api/tex/analyze", ["path": .string(path), "text": .string(editor.text)]) else { return }
+        analysis = r["analysis"]
+        tex = r["tex"]
+        root = r["root"].string ?? root
+        let fileIndex = tex["files"].array.firstIndex { $0.string == path }
+        sourceMarks = tex["diagnostics"].array.compactMap { d in
+            guard d["loc"]["file"].int == fileIndex, let line = d["loc"]["line"].int else { return nil }
+            return Mark(line: line, severity: d["severity"].str, message: d["message"].str)
+        }
+        editor.setMarks(sourceMarks + buildMarks)
+        let bib: JSON = .array(tex["bibliography"].array.map { b in
+            ["key": b["key"], "text": b["text"], "url": b["url"]]
+        })
+        if bib != bibliography {
+            bibliography = bib
+            render()
+        }
+        let byLine = statementsByLine()
+        preview.badges(.array(byLine.compactMap { line, e in
+            let v = Verdict.of(analysis ?? .null, e["id"].str)
+            guard v.cls != .none else { return nil }
+            return ["line": .number(Double(line)), "cls": .string(v.cls.rawValue), "id": e["id"], "title": .string(v.word)]
+        }))
+        paintOutline()
+        updateToolbar()
+    }
+
+    private func probeBuild() async {
+        guard let engine = workspace.engine else { return }
+        guard let r = try? await engine.post("/api/tex/built", ["path": .string(path)]) else { return }
+        root = r["root"].string ?? root
+        canCompile = !r["engines"]["engines"].array.isEmpty
+        if let v = r["pdf_version"].string { await showPDF(version: v, switchTo: false) }
+        updateToolbar()
+    }
+
+    func updateToolbar() {
+        var items: [ToolbarAction] = []
+        if let analysis, !(analysis["elements"].array.isEmpty && analysis["concepts"].array.isEmpty) {
+            let alert = analysis["claims"].array.contains { $0["checks"].array.contains { $0["status"].string == "separated" } }
+            items.append(ToolbarAction(id: "glance", label: "At a glance", symbol: alert ? "exclamationmark.triangle" : "text.magnifyingglass", help: "The paper at a glance: verdicts, advice, concepts") { [weak self] in self?.overview() })
+        }
+        if hasPDF {
+            items.append(ToolbarAction(id: "pane", label: pane == .pdf ? "Preview" : "PDF", symbol: pane == .pdf ? "doc.richtext" : "doc.text.image", help: pane == .pdf ? "Show the typeset preview" : "Show the compiled PDF") { [weak self] in
+                guard let self else { return }
+                self.pane = self.pane == .pdf ? .preview : .pdf
+                self.updateToolbar()
+            })
+        }
+        if canCompile {
+            items.append(ToolbarAction(id: "compile", label: "Compile", symbol: "play.fill", busy: compiling, help: "Compile to PDF  ⌘↵") { [weak self] in self?.primary() })
+        }
+        workspace.toolbar.items = items
+    }
+
+    func compile() async {
+        guard let engine = workspace.engine, !compiling else { return }
+        await buffer?.save(force: true)
+        compiling = true
+        updateToolbar()
+        defer {
+            compiling = false
+            updateToolbar()
+        }
+        do {
+            let r = try await engine.post("/api/tex/compile", ["path": .string(path)])
+            root = r["root"].string ?? root
+            let items = r["log"]["items"].array
+            buildMarks = items.compactMap { i in
+                guard i["file"].string == path, let line = i["line"].int, i["severity"].string != "info" else { return nil }
+                return Mark(line: line, severity: i["severity"].str, message: i["message"].str)
+            }
+            editor?.setMarks(sourceMarks + buildMarks)
+            let errors = r["log"]["errors"].int ?? 0
+            if errors > 0, let first = items.first(where: { $0["severity"].string == "error" }) {
+                var action: (String, () -> Void)?
+                if let line = first["line"].int {
+                    let file = first["file"].str
+                    action = ("Line \(line)", { [weak self] in
+                        guard let self else { return }
+                        if file == self.path { self.editor?.goto(line: line) } else { self.workspace.open(file, line: line) }
+                    })
+                }
+                workspace.toast("\(errors) error\(errors > 1 ? "s" : ""): \(first["message"].str)", .error, action: action)
+            }
+            if let v = r["pdf_version"].string {
+                await showPDF(version: v, switchTo: true)
+                if errors == 0 { await forward() }
+            } else if errors == 0 {
+                workspace.toast("No PDF was produced", .error)
+            }
+        } catch {
+            workspace.fail(error)
+        }
+    }
+
+    private func showPDF(version: String, switchTo: Bool) async {
+        guard let engine = workspace.engine else { return }
+        let reply = await engine.send("GET", Engine.uri("/api/tex/pdf", ["root": root, "v": version]))
+        guard reply.ok, let doc = PDFDocument(data: reply.body) else { return }
+        // Stay on the same page across builds.
+        let keepIndex = pdf.currentPage.flatMap { pdf.document?.index(for: $0) }
+        let keepPoint = pdf.currentDestination?.point
+        pdf.document = doc
+        if let i = keepIndex, let p = doc.page(at: i) {
+            pdf.go(to: PDFDestination(page: p, at: keepPoint ?? .zero))
+        }
+        hasPDF = true
+        if switchTo { pane = .pdf }
+        updateToolbar()
+    }
+
+    func forward() async {
+        guard let engine = workspace.engine, hasPDF, let editor else { return }
+        guard let r = try? await engine.post("/api/tex/forward", ["root": .string(root), "file": .string(path), "line": .number(Double(editor.line))]) else { return }
+        let s = r["spots"][0]
+        guard let page = s["page"].int else { return }
+        pane = .pdf
+        updateToolbar()
+        let h = s["height"].double ?? 10
+        pdf.flash(page: page, x: s["h"].double ?? 0, y: (s["v"].double ?? 0) - h, width: s["width"].double ?? 200, height: h + 3)
+    }
+
+    private func inverse(page: Int, x: Double, y: Double) async {
+        guard let engine = workspace.engine else { return }
+        guard let r = try? await engine.post("/api/tex/inverse", ["root": .string(root), "page": .number(Double(page)), "x": .number(x), "y": .number(y)]) else { return }
+        let spot = r["spot"]
+        guard let file = spot["file"].string, let line = spot["line"].int else { return }
+        if file == path { editor?.goto(line: line) } else { workspace.open(file, line: line) }
+    }
+}
+
+struct TexDocumentView: View {
+    let path: String
+    @Environment(Workspace.self) private var workspace
+    @State private var model: TexModel?
+
+    var body: some View {
+        Group {
+            if let model, let editor = model.editor {
+                HSplitView {
+                    SourceEditor(controller: editor)
+                        .frame(minWidth: 320, idealWidth: 560)
+                    ZStack {
+                        PreviewPane(controller: model.preview)
+                            .opacity(model.pane == .preview ? 1 : 0)
+                        PDFPane(view: model.pdf)
+                            .opacity(model.pane == .pdf ? 1 : 0)
+                            .allowsHitTesting(model.pane == .pdf)
+                    }
+                    .frame(minWidth: 320, idealWidth: 620)
+                    .background(Color.paper2)
+                }
+            } else if let failure = model?.failure {
+                LoadFailure(message: failure)
+            } else {
+                Loading()
+            }
+        }
+        .task {
+            let m = TexModel(path: path, workspace: workspace)
+            await m.load()
+            model = m
+            m.attach()
+        }
+        .onDisappear { model?.detach() }
+    }
+}

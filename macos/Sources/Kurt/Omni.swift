@@ -1,0 +1,220 @@
+import AppKit
+import KurtKit
+import SwiftUI
+
+/// One line of the search: a file, a command, a concept, a paper, a question.
+struct OmniItem: Identifiable {
+    let id = UUID()
+    let group: String
+    let label: String
+    var detail: String = ""
+    let symbol: String
+    var tag: String?
+    let run: () -> Void
+}
+
+/// The one input: find a file, run a command, fetch a paper, look up a
+/// concept or a paper of the corpus, or ask a question.
+@MainActor
+@Observable
+final class OmniModel {
+    var query = ""
+    var items: [OmniItem] = []
+    var selected = 0
+    private var seq = 0
+    private let commandsOnEmpty: Bool
+
+    init(commandsOnEmpty: Bool) {
+        self.commandsOnEmpty = commandsOnEmpty
+    }
+
+    func commands(_ w: Workspace) -> [OmniItem] {
+        var list: [OmniItem] = [
+            OmniItem(group: "Command", label: "Atlas", detail: "the map of concepts", symbol: "point.3.connected.trianglepath.dotted") { w.showAtlas() },
+            OmniItem(group: "Command", label: "New paper", symbol: "plus") { Task { await w.createFile("paper.tex") } },
+            OmniItem(group: "Command", label: "New file…", detail: "name.tex · .hop · .anb · .lean · .v · .smt2", symbol: "plus") { w.openPalette("new ") },
+            OmniItem(group: "Command", label: "Open the example", symbol: "doc.text") { Task { await w.openExample() } },
+            OmniItem(group: "Command", label: "Open a folder…", symbol: "folder") { Launcher.shared.chooseFolder() },
+            OmniItem(group: "Command", label: "Sync the corpus", detail: w.status["corpus"]["url"].str, symbol: "arrow.triangle.2.circlepath") { Task { await w.syncCorpus() } },
+            OmniItem(group: "Command", label: "Home", symbol: "house") { w.home() },
+        ]
+        for c in w.document?.commands ?? [] {
+            list.insert(OmniItem(group: "Command", label: c.label, symbol: c.symbol, run: c.run), at: 0)
+        }
+        return list
+    }
+
+    private func fileItem(_ f: FileEntry, _ w: Workspace, group: String = "File") -> OmniItem {
+        OmniItem(group: group, label: f.name, detail: Paths.dirname(f.path), symbol: fileSymbol(f.path)) { w.open(f.path) }
+    }
+
+    func update(_ w: Workspace) {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        seq += 1
+        let mine = seq
+        var items: [OmniItem] = []
+        if q.isEmpty {
+            let recent = w.recent.compactMap { p in w.files.first { $0.path == p } }
+            items += recent.prefix(6).map { fileItem($0, w, group: "Recent") }
+            if commandsOnEmpty { items += commands(w) }
+            self.items = items
+            selected = 0
+            return
+        }
+        if let name = Paths.newFileName(q, existing: w.paths) {
+            items.append(OmniItem(group: "Command", label: "Create \(name)", symbol: "plus") { Task { await w.createFile(name) } })
+        }
+        if Paths.isPaperReference(q) {
+            items.append(OmniItem(group: "Fetch", label: q, detail: "download into papers/", symbol: "arrow.down.doc") { Task { await w.fetchPaper(q) } })
+        }
+        let ranked = w.files.filter { !$0.dir }.map { ($0, fuzzyScore(q, $0.path)) }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(6)
+        items += ranked.map { fileItem($0.0, w) }
+        let cmds = commands(w).map { ($0, fuzzyScore(q, $0.label)) }.filter { $0.1 > 4 }.sorted { $0.1 > $1.1 }.prefix(3)
+        items += cmds.map(\.0)
+        let question = OmniItem(group: "Ask", label: q, detail: "↵", symbol: "questionmark.bubble") { w.ask(q) }
+        let asksFirst = Paths.looksLikeQuestion(q)
+        self.items = asksFirst ? [question] + items : items + [question]
+        selected = 0
+        guard q.count >= 2, let engine = w.engine else { return }
+        let found = items
+        Task {
+            guard let r = try? await engine.get("/api/search", ["q": q]), mine == seq else { return }
+            let concepts = r["concepts"].array.map { c in
+                OmniItem(group: "Concept", label: c["name"].str, detail: c["kind"].str, symbol: "circle.hexagongrid") {
+                    if w.route == .desk { w.showAtlas(focus: c["id"].str) } else { w.showConcept(c["id"].str) }
+                }
+            }
+            let papers = r["papers"].array.map { x -> OmniItem in
+                let p = x["paper"]
+                let authors = p["authors"].strings
+                let by = authors.prefix(2).joined(separator: ", ") + (authors.count > 2 ? " et al." : "")
+                let year = p["year"].string.map { " \($0)" } ?? ""
+                let broken = p["relations"].array.contains { ($0["kind"].string ?? "").range(of: "break|broken", options: [.regularExpression, .caseInsensitive]) != nil }
+                return OmniItem(group: "Paper", label: p["title"].str, detail: by + year, symbol: "doc.richtext", tag: broken ? "reported broken" : nil) {
+                    Task { await w.fetchCorpusPaper(p) }
+                }
+            }
+            self.items = (asksFirst ? [question] : []) + found + concepts + papers + (asksFirst ? [] : [question])
+        }
+    }
+
+    func move(_ d: Int) {
+        guard !items.isEmpty else { return }
+        selected = (selected + d + items.count) % items.count
+    }
+
+    func run(_ index: Int? = nil) {
+        let i = index ?? selected
+        guard items.indices.contains(i) else { return }
+        items[i].run()
+    }
+}
+
+struct OmniField: View {
+    @Environment(Workspace.self) private var workspace
+    @Bindable var model: OmniModel
+    let placeholder: String
+    var large = false
+    var onRun: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: large ? 18 : 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                TextField(placeholder, text: $model.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: large ? 19 : 16))
+                    .focused($focused)
+                    .onSubmit {
+                        model.run()
+                        onRun()
+                    }
+                    .onKeyPress(.downArrow) { model.move(1); return .handled }
+                    .onKeyPress(.upArrow) { model.move(-1); return .handled }
+                    .onKeyPress(.escape) { onRun(); return .handled }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, large ? 15 : 12)
+            if !model.items.isEmpty {
+                Divider()
+                OmniList(model: model, onRun: onRun)
+            }
+        }
+        .onChange(of: model.query) { model.update(workspace) }
+        .onAppear {
+            model.update(workspace)
+            DispatchQueue.main.async { focused = true }
+        }
+        .onChange(of: workspace.files) { model.update(workspace) }
+    }
+}
+
+struct OmniList: View {
+    @Bindable var model: OmniModel
+    var onRun: () -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(model.items.enumerated()), id: \.element.id) { i, item in
+                        if i == 0 || model.items[i - 1].group != item.group {
+                            Text(item.group.uppercased())
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .tracking(0.6)
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 14)
+                                .padding(.top, i == 0 ? 6 : 10)
+                                .padding(.bottom, 3)
+                        }
+                        row(item, selected: i == model.selected)
+                            .id(item.id)
+                            .onTapGesture {
+                                model.run(i)
+                                onRun()
+                            }
+                            .onHover { if $0 { model.selected = i } }
+                    }
+                }
+                .padding(6)
+            }
+            .frame(maxHeight: 380)
+            .onChange(of: model.selected) {
+                if model.items.indices.contains(model.selected) { proxy.scrollTo(model.items[model.selected].id) }
+            }
+        }
+    }
+
+    private func row(_ item: OmniItem, selected: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.symbol)
+                .frame(width: 18)
+                .foregroundStyle(selected ? Color.kurtAccent : .secondary)
+            Text(item.label).lineLimit(1).truncationMode(.tail)
+            if let tag = item.tag { Badge(text: tag, cls: "bad") }
+            Spacer(minLength: 8)
+            Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.accentSoft : .clear))
+        .contentShape(Rectangle())
+    }
+}
+
+/// ⌘K: the same input over whatever is open.
+struct Palette: View {
+    @Environment(Workspace.self) private var workspace
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = OmniModel(commandsOnEmpty: true)
+    let prefill: String
+
+    var body: some View {
+        OmniField(model: model, placeholder: "Search or ask…", onRun: { dismiss() })
+            .frame(width: 620)
+            .onAppear { if !prefill.isEmpty { model.query = prefill } }
+    }
+}

@@ -1,0 +1,265 @@
+import AppKit
+import KurtKit
+import PDFKit
+import SwiftUI
+
+/// A verdict beside a statement of a paper: a small disc in the margin.
+final class BadgeAnnotation: PDFAnnotation {
+    let elementId: String
+    let cls: String
+
+    init(at point: CGPoint, elementId: String, cls: String, title: String) {
+        self.elementId = elementId
+        self.cls = cls
+        super.init(bounds: CGRect(x: point.x, y: point.y, width: 16, height: 16), forType: .square, withProperties: nil)
+        toolTip = title
+        shouldDisplay = true
+        shouldPrint = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        let colors = Palette.verdict(cls)
+        let fill = cls == "bad" ? colors.fg : colors.bg
+        context.saveGState()
+        context.setFillColor(fill.cgColor)
+        context.fillEllipse(in: bounds)
+        let symbol = cls == "ok" ? "✓" : cls == "bad" ? "✗" : cls == "open" ? "?" : "·"
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10, weight: .bold),
+            .foregroundColor: cls == "bad" ? NSColor.white : colors.fg,
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: symbol, attributes: attrs))
+        let w = CTLineGetTypographicBounds(line, nil, nil, nil)
+        context.textPosition = CGPoint(x: bounds.midX - w / 2, y: bounds.minY + 4.5)
+        CTLineDraw(line, context)
+        context.restoreGState()
+    }
+}
+
+/// A passage linked to a formal source: its lines, tinted by status.
+final class RegionAnnotation: PDFAnnotation {
+    let linkId: String
+    let rects: [CGRect]
+    let cls: String
+
+    init(rects: [CGRect], linkId: String, cls: String, title: String) {
+        self.linkId = linkId
+        self.rects = rects
+        self.cls = cls
+        let all = rects.dropFirst().reduce(rects.first ?? .zero) { $0.union($1) }
+        super.init(bounds: all, forType: .highlight, withProperties: nil)
+        toolTip = title
+        shouldPrint = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(with box: PDFDisplayBox, in context: CGContext) {
+        let color = Palette.verdict(cls).fg
+        context.saveGState()
+        for r in rects {
+            context.setFillColor(color.withAlphaComponent(0.12).cgColor)
+            context.fill(r)
+            context.setFillColor(color.withAlphaComponent(0.75).cgColor)
+            context.fill(CGRect(x: r.minX, y: r.minY - 0.5, width: r.width, height: 1.2))
+        }
+        context.restoreGState()
+    }
+
+    func contains(_ p: CGPoint) -> Bool { rects.contains { $0.insetBy(dx: -1, dy: -2).contains(p) } }
+}
+
+/// PDFKit's view with what Kurt adds: clicks on its marks, ⌘-click to go
+/// to the source, a menu for selected passages, and concepts under the
+/// pointer.
+final class KurtPDFView: PDFView {
+    var onBadge: ((String) -> Void)?
+    var onRegion: ((String) -> Void)?
+    /// ⌘-click: 1-based page, and the point from the page's top left, in points.
+    var onSourceClick: ((Int, Double, Double) -> Void)?
+    var onAsk: ((String) -> Void)?
+    var onLink: (() -> Void)?
+    var onHover: ((PDFPage, CGPoint) -> Void)?
+    var onSelectionChange: ((String) -> Void)?
+    private var hoverTimer: Timer?
+    private var hidesRegions = false
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    @objc private func selectionChanged() {
+        onSelectionChange?(selectedText)
+    }
+
+    var selectedText: String {
+        (currentSelection?.string ?? "").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let page = page(for: point, nearest: false) {
+            let p = convert(point, to: page)
+            if event.modifierFlags.contains(.command) || event.clickCount == 2, let onSourceClick, let doc = document {
+                let h = page.bounds(for: displayBox).height
+                onSourceClick(doc.index(for: page) + 1, Double(p.x), Double(h - p.y))
+                if event.modifierFlags.contains(.command) { return }
+            }
+            for a in page.annotations.reversed() {
+                if let b = a as? BadgeAnnotation, b.bounds.insetBy(dx: -3, dy: -3).contains(p) {
+                    onBadge?(b.elementId)
+                    return
+                }
+                if !hidesRegions, let r = a as? RegionAnnotation, r.contains(p), event.clickCount == 1 {
+                    // A click on a linked passage shows the link; a drag still selects.
+                    super.mouseDown(with: event)
+                    if selectedText.isEmpty { onRegion?(r.linkId) }
+                    return
+                }
+            }
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        hoverTimer?.invalidate()
+        guard onHover != nil else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        hoverTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let page = self.page(for: point, nearest: false) else { return }
+                self.onHover?(page, self.convert(point, to: page))
+            }
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        if !selectedText.isEmpty {
+            menu.insertItem(.separator(), at: 0)
+            let link = NSMenuItem(title: "Link to Formal Source…", action: #selector(linkSelection), keyEquivalent: "")
+            link.target = self
+            menu.insertItem(link, at: 0)
+            let ask = NSMenuItem(title: "Ask Kurt About “\(selectedText.prefix(28))\(selectedText.count > 28 ? "…" : "")”", action: #selector(askSelection), keyEquivalent: "")
+            ask.target = self
+            menu.insertItem(ask, at: 0)
+        }
+        return menu
+    }
+
+    @objc private func askSelection() { onAsk?(selectedText) }
+    @objc private func linkSelection() { onLink?() }
+
+    /// The selection as the links file records it: page, box and one quad
+    /// per line, as fractions of the page from its top left.
+    func selectionRegion() -> PaperLink.Subject? {
+        guard let sel = currentSelection, let page = sel.pages.first, let doc = document else { return nil }
+        let pb = page.bounds(for: displayBox)
+        let lines = sel.selectionsByLine().filter { $0.pages.first == page }.map { $0.bounds(for: page) }.filter { $0.width > 0.5 }
+        guard !lines.isEmpty else { return nil }
+        func f(_ v: CGFloat) -> Double { (Double(v) * 1e6).rounded() / 1e6 }
+        let nx = { (x: CGFloat) in f((x - pb.minX) / pb.width) }
+        let ny = { (y: CGFloat) in f((pb.maxY - y) / pb.height) }
+        let quads = lines.map { r in [nx(r.minX), ny(r.maxY), nx(r.maxX), ny(r.maxY), nx(r.maxX), ny(r.minY), nx(r.minX), ny(r.minY)] }
+        let all = lines.dropFirst().reduce(lines[0]) { $0.union($1) }
+        return PaperLink.Subject(page: doc.index(for: page) + 1, rect: [nx(all.minX), ny(all.maxY), f(all.width / pb.width), f(all.height / pb.height)], quads: quads, text: selectedText)
+    }
+
+    func clearMarks<T: PDFAnnotation>(_ type: T.Type) {
+        guard let doc = document else { return }
+        for i in 0..<doc.pageCount {
+            guard let page = doc.page(at: i) else { continue }
+            for a in page.annotations where a is T { page.removeAnnotation(a) }
+        }
+    }
+
+    func showRegions(_ links: [PaperLink]) {
+        clearMarks(RegionAnnotation.self)
+        guard !hidesRegions, let doc = document else { return }
+        for l in links {
+            guard let page = doc.page(at: l.subject.page - 1) else { continue }
+            let pb = page.bounds(for: displayBox)
+            let quads = l.subject.quads.isEmpty ? [[l.subject.rect[0], l.subject.rect[1], l.subject.rect[0] + l.subject.rect[2], l.subject.rect[1], 0, 0, 0, l.subject.rect[1] + l.subject.rect[3]]] : l.subject.quads
+            let rects = quads.compactMap { q -> CGRect? in
+                guard q.count == 8 else { return nil }
+                let x = pb.minX + CGFloat(q[0]) * pb.width
+                let top = pb.maxY - CGFloat(q[1]) * pb.height
+                let w = CGFloat(q[2] - q[0]) * pb.width
+                let h = CGFloat(q[7] - q[1]) * pb.height
+                return CGRect(x: x, y: top - h, width: w, height: h)
+            }
+            guard !rects.isEmpty else { continue }
+            let title = l.statusWord + (l.object.first?.declaration.map { " · \($0)" } ?? "")
+            page.addAnnotation(RegionAnnotation(rects: rects, linkId: l.id, cls: l.verdictClass.rawValue, title: title))
+        }
+    }
+
+    func setRegionsHidden(_ hidden: Bool, _ links: [PaperLink]) {
+        hidesRegions = hidden
+        showRegions(links)
+    }
+
+    var regionsHidden: Bool { hidesRegions }
+
+    /// Scrolls to a place given from the page's top left, as a fraction of its height.
+    func scroll(toPage number: Int, fraction: Double = 0) {
+        guard let doc = document, let page = doc.page(at: max(0, number - 1)) else { return }
+        let pb = page.bounds(for: displayBox)
+        go(to: PDFDestination(page: page, at: CGPoint(x: pb.minX, y: pb.maxY - CGFloat(fraction) * pb.height + 30)))
+    }
+
+    /// Briefly marks a box given in points from the page's top left.
+    func flash(page number: Int, x: Double, y: Double, width: Double, height: Double) {
+        guard let doc = document, let page = doc.page(at: max(0, number - 1)) else { return }
+        let pb = page.bounds(for: displayBox)
+        let r = CGRect(x: pb.minX + x, y: pb.maxY - y - height, width: max(width, 40), height: max(height, 10))
+        let a = PDFAnnotation(bounds: r, forType: .highlight, withProperties: nil)
+        a.color = Palette.accent.withAlphaComponent(0.35)
+        page.addAnnotation(a)
+        go(to: PDFDestination(page: page, at: CGPoint(x: pb.minX, y: min(pb.maxY, r.maxY + 120))))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { page.removeAnnotation(a) }
+    }
+}
+
+struct PDFPane: NSViewRepresentable {
+    let view: KurtPDFView
+    func makeNSView(context: Context) -> KurtPDFView { view }
+    func updateNSView(_ nsView: KurtPDFView, context: Context) {}
+}
+
+/// Finds a concept named by the words under a point of a page: the
+/// longest phrase of up to six words around it that the lexicon knows.
+func conceptAt(_ page: PDFPage, _ point: CGPoint, lexicon: JSON) -> (id: String, range: NSRange)? {
+    let index = page.characterIndex(at: point)
+    guard index >= 0, let text = page.string else { return nil }
+    let ns = text as NSString
+    guard index < ns.length else { return nil }
+    // Words of the surrounding stretch.
+    let start = max(0, index - 120)
+    let stretch = NSRange(location: start, length: min(ns.length - start, 240))
+    let regex = try? NSRegularExpression(pattern: #"[\p{L}\p{N}][\p{L}\p{N}'’-]*"#)
+    let words = regex?.matches(in: text, range: stretch).map(\.range) ?? []
+    guard let at = words.firstIndex(where: { index >= $0.location && index <= NSMaxRange($0) }) else { return nil }
+    var best: (Int, Int, String)?
+    for i in max(0, at - 5)...at {
+        for j in stride(from: min(words.count - 1, i + 5), through: at, by: -1) {
+            let r = NSRange(location: words[i].location, length: NSMaxRange(words[j]) - words[i].location)
+            let phrase = ns.substring(with: r)
+                .replacingOccurrences(of: #"[‐-—]"#, with: "-", options: .regularExpression)
+                .replacingOccurrences(of: "’", with: "'")
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            let id = lexicon["exact"][phrase].string ?? lexicon["folded"][phrase.lowercased()].string
+            if let id, best == nil || r.length > best!.1 - best!.0 {
+                best = (r.location, NSMaxRange(r), id)
+            }
+        }
+    }
+    guard let best else { return nil }
+    return (best.2, NSRange(location: best.0, length: best.1 - best.0))
+}
