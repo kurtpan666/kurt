@@ -1,0 +1,32 @@
+[package]
+name = "kurt-ffi"
+description = "The C interface to Kurt's engine, linked into the macOS application."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "kurt_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+kurt-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# The one crate that needs `unsafe`: it reads C strings and hands out
+# buffers across the boundary. Everything else keeps the workspace lints.
+[lints.rust]
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"

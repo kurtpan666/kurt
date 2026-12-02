@@ -1,6 +1,6 @@
 [package]
-name = "kurt-server"
-description = "Kurt's local web server: the JSON API over the kernel, knowledge base, paper analysis, corpus and formal tools, and the embedded web interface."
+name = "kurt-engine"
+description = "Kurt's engine: the API over the kernel, knowledge base, paper analysis, corpus and formal tools, answered in process."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -28,12 +28,11 @@ chrono.workspace = true
 axum.workspace = true
 tokio.workspace = true
 tower.workspace = true
-rust-embed.workspace = true
+http-body-util.workspace = true
 mime_guess.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-http-body-util.workspace = true
 tempfile.workspace = true
 
 [lints]

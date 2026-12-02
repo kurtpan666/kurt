@@ -45,6 +45,11 @@ pub struct AtlasNode {
     /// `broken`, `vulnerable` or `plausible` against quantum adversaries.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quantum: Option<&'static str>,
+    /// The place on the map (see [`place`]), y growing downwards.
+    pub x: f64,
+    pub y: f64,
+    /// The radius of the dot, from the weight.
+    pub r: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -384,6 +389,9 @@ pub fn build(kb: &KnowledgeBase) -> AtlasBase {
             summary: c.summary.clone(),
             weight: weight.get(&c.id).copied().unwrap_or(0),
             quantum,
+            x: 0.0,
+            y: 0.0,
+            r: 0.0,
         });
     }
     // Tools appear only through `formalized` edges; keep those whose other
@@ -392,7 +400,147 @@ pub fn build(kb: &KnowledgeBase) -> AtlasBase {
     edges.retain(|e| on_map.contains(e.from.as_str()) && on_map.contains(e.to.as_str()));
     joints.retain(|j| on_map.contains(j.output.as_str()) && j.inputs.iter().all(|i| on_map.contains(i.as_str())));
 
+    place(&mut nodes, &edges, &joints);
     AtlasBase { digest: kb.theory().digest().to_string(), nodes, edges, joints }
+}
+
+/// The height of a row of ranked concepts.
+const ROW: f64 = 92.0;
+
+fn region_x(region: &str) -> f64 {
+    match region {
+        "complexity" => 2300.0,
+        "notions" => -1500.0,
+        _ => 0.0,
+    }
+}
+
+/// A number in [0, 1) that depends only on the text (FNV-1a), so that the
+/// map is the same every time.
+fn hash01(s: &str) -> f64 {
+    let mut x: u32 = 2166136261;
+    for c in s.encode_utf16() {
+        x = (x ^ u32::from(c)).wrapping_mul(16777619);
+    }
+    f64::from(x % 100000) / 100000.0
+}
+
+/// Places the concepts: a force layout in which ranked concepts keep to
+/// their row, so that height carries meaning (what is higher yields what is
+/// lower), equivalent concepts cluster and satellites sit beside what they
+/// are attached to. Deterministic, so that places can be learnt.
+pub fn place(nodes: &mut [AtlasNode], edges: &[AtlasEdge], joints: &[Joint]) {
+    let index: HashMap<&str, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
+    let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); nodes.len()];
+    // Every link with its kind; joint constructions link each input to the output.
+    let pairs = edges
+        .iter()
+        .map(|e| (e.from.as_str(), e.to.as_str(), e.kind.as_str()))
+        .chain(joints.iter().flat_map(|j| j.inputs.iter().map(move |i| (i.as_str(), j.output.as_str(), "joint"))));
+    let mut links: Vec<(usize, usize, &str)> = Vec::new();
+    for (a, b, kind) in pairs {
+        let (Some(&i), Some(&j)) = (index.get(a), index.get(b)) else { continue };
+        if i != j {
+            adj[i].insert(j);
+            adj[j].insert(i);
+            links.push((i, j, kind));
+        }
+    }
+    let mut max_rank: HashMap<&'static str, u32> = HashMap::new();
+    for n in nodes.iter() {
+        if let Some(r) = n.rank {
+            let m = max_rank.entry(n.region).or_insert(0);
+            *m = (*m).max(r);
+        }
+    }
+    let target_y =
+        |n: &AtlasNode| n.rank.map(|r| (f64::from(*max_rank.get(n.region).unwrap_or(&0)) / 2.0 - f64::from(r)) * ROW);
+    for n in nodes.iter_mut() {
+        n.x = region_x(n.region) + (hash01(&n.id) - 0.5) * 1500.0;
+        n.y = target_y(n).unwrap_or((hash01(&format!("{}y", n.id)) - 0.5) * 700.0);
+        n.r = 3.2 + 7.0_f64.min(f64::from(n.weight).sqrt() * 1.15);
+    }
+    // Satellites start next to what they are attached to.
+    for _ in 0..3 {
+        for i in 0..nodes.len() {
+            if nodes[i].rank.is_some() || adj[i].is_empty() {
+                continue;
+            }
+            let (mut sx, mut sy) = (0.0, 0.0);
+            for &j in &adj[i] {
+                sx += nodes[j].x;
+                sy += nodes[j].y;
+            }
+            let k = adj[i].len() as f64;
+            let id = nodes[i].id.clone();
+            nodes[i].x = sx / k + (hash01(&id) - 0.5) * 160.0;
+            nodes[i].y = sy / k + (hash01(&format!("{id}y")) - 0.5) * 120.0;
+        }
+    }
+    let strong: Vec<(usize, usize)> = links
+        .iter()
+        .filter(|(_, _, k)| {
+            !matches!(*k, "bb_separated" | "not_subset" | "notion_separated" | "pq_alternative" | "formalized")
+        })
+        .map(|&(a, b, _)| (a, b))
+        .collect();
+    const ITERATIONS: usize = 420;
+    let n = nodes.len();
+    for it in 0..ITERATIONS {
+        let alpha = 1.0 - it as f64 / ITERATIONS as f64;
+        for i in 0..n {
+            for j in i + 1..n {
+                if nodes[i].region != nodes[j].region {
+                    continue;
+                }
+                let mut dx = nodes[j].x - nodes[i].x;
+                let dy = nodes[j].y - nodes[i].y;
+                if dy.abs() > 150.0 || dx.abs() > 520.0 {
+                    continue;
+                }
+                if dx == 0.0 {
+                    dx = 0.5;
+                }
+                let d2 = dx * dx + dy * dy * 6.0 + 60.0;
+                // Equivalent concepts cluster; others keep a label's width apart.
+                let f = (if nodes[i].group == nodes[j].group { 15000.0 } else { 30000.0 }) / d2 * alpha;
+                let d = d2.sqrt();
+                let ux = dx / d;
+                nodes[i].x -= ux * f;
+                nodes[j].x += ux * f;
+                if nodes[i].rank.is_none() {
+                    nodes[i].y -= dy / d * f * 0.6;
+                }
+                if nodes[j].rank.is_none() {
+                    nodes[j].y += dy / d * f * 0.6;
+                }
+            }
+        }
+        for &(a, b) in &strong {
+            let k = (if nodes[a].group == nodes[b].group { 0.03 } else { 0.014 }) * alpha;
+            let dx = (nodes[b].x - nodes[a].x) * k;
+            nodes[a].x += dx;
+            nodes[b].x -= dx;
+            let dy = (nodes[b].y - nodes[a].y) * k;
+            if nodes[a].rank.is_none() {
+                nodes[a].y += dy * 2.0;
+            }
+            if nodes[b].rank.is_none() {
+                nodes[b].y -= dy * 2.0;
+            }
+        }
+        for node in nodes.iter_mut() {
+            if let Some(y) = target_y(node) {
+                node.y += (y - node.y) * 0.3;
+            }
+            node.x += (region_x(node.region) - node.x) * 0.0035 * alpha;
+        }
+    }
+    for node in nodes.iter_mut() {
+        node.x = node.x.round();
+        node.y = node.y.round();
+        node.r = (node.r * 100.0).round() / 100.0;
+    }
 }
 
 #[derive(Debug, Deserialize, Default)]

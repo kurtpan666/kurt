@@ -1,11 +1,10 @@
 //! `kurt`: the command line of Kurt, a cryptographic research assistant.
 
-use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use clap::{Args, Parser, Subcommand};
+use clap::{Parser, Subcommand};
 use kurt_kb::{KnowledgeBase, reason};
 
 #[derive(Parser, Debug)]
@@ -14,7 +13,6 @@ use kurt_kb::{KnowledgeBase, reason};
     version,
     about = "Kurt, a workbench for reading, writing and verifying cryptography papers. Every answer comes with a certificate the kernel has checked.",
     long_about = None,
-    args_conflicts_with_subcommands = true
 )]
 struct Cli {
     /// Extra knowledge-base files to load (a directory of `.kl` and `.toml` files).
@@ -23,17 +21,12 @@ struct Cli {
     /// Where Kurt keeps builds, caches and the corpus.
     #[arg(long, global = true, env = "KURT_DATA")]
     data_dir: Option<PathBuf>,
-    /// A folder or a file to open: `kurt .`, `kurt paper.tex`. Without it,
-    /// Kurt opens its own desk folder.
-    path: Option<PathBuf>,
     #[command(subcommand)]
-    command: Option<Command>,
+    command: Command,
 }
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Open a folder or a file in the interface (the default command).
-    Serve(ServeArgs),
     /// Ask a question in English or as a Kurt Logic query.
     Ask {
         question: String,
@@ -103,33 +96,6 @@ enum Command {
         #[command(subcommand)]
         command: KbCommand,
     },
-}
-
-#[derive(Args, Debug)]
-struct ServeArgs {
-    /// The folder to work in, or a file to open in its folder.
-    path: Option<PathBuf>,
-    #[arg(long, default_value = "127.0.0.1:7878", env = "KURT_ADDR")]
-    addr: SocketAddr,
-    /// Do not open the browser.
-    #[arg(long)]
-    no_open: bool,
-    /// Serve the interface from a directory (for development).
-    #[arg(long)]
-    web_dir: Option<PathBuf>,
-    /// The paper site to sync by default.
-    #[arg(long, default_value = kurt_corpus::SNARK_EXPRESS, env = "KURT_CORPUS_URL")]
-    corpus_url: String,
-    /// The SNARK Express API origin (found from the site when omitted).
-    #[arg(long, env = "KURT_SNARK_EXPRESS_API")]
-    snark_express_api: Option<String>,
-    /// Allow serving on a non-loopback address. The API runs local proof
-    /// assistants; only use this on a trusted network.
-    #[arg(long)]
-    allow_remote: bool,
-    /// Network timeout in seconds for corpus syncs and PDF downloads.
-    #[arg(long, default_value_t = 30)]
-    timeout: u64,
 }
 
 #[derive(Subcommand, Debug)]
@@ -204,23 +170,12 @@ fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "kurt=info,kurt_server=info".into()),
+                .unwrap_or_else(|_| "kurt=info,kurt_engine=info".into()),
         )
         .with_target(false)
         .init();
-    let command = match &cli.command {
-        Some(c) => c,
-        None => {
-            // `kurt` and `kurt PATH` are `kurt serve [PATH]`.
-            let mut args = vec!["kurt".to_string(), "serve".to_string()];
-            args.extend(cli.path.iter().map(|p| p.display().to_string()));
-            let again = Cli::parse_from(args);
-            let Some(Command::Serve(a)) = &again.command else { bail!("could not start") };
-            return serve(&cli, a);
-        }
-    };
+    let command = &cli.command;
     match command {
-        Command::Serve(a) => serve(&cli, a),
         Command::Ask { question, assume, limit, json } => ask(&cli, question, assume, *limit, *json),
         Command::Export { atom, assume, target, run } => export(&cli, atom, assume, target, *run),
         Command::Check { certificate } => check(&cli, certificate),
@@ -231,67 +186,6 @@ fn main() -> anyhow::Result<()> {
         Command::Corpus { command } => corpus(&cli, command),
         Command::Kb { command } => kb(&cli, command),
     }
-}
-
-fn serve(cli: &Cli, a: &ServeArgs) -> anyhow::Result<()> {
-    let mut config = kurt_server::Config::new(data_dir(cli));
-    // A file opens in its folder.
-    let mut open: Option<String> = None;
-    if let Some(p) = &a.path {
-        let abs = std::path::absolute(p).with_context(|| format!("resolving {}", p.display()))?;
-        if abs.is_file() {
-            open = abs.file_name().map(|n| n.to_string_lossy().into_owned());
-            config.workspace = abs.parent().map(Path::to_path_buf).unwrap_or(abs);
-        } else if abs.is_dir() {
-            config.workspace = abs;
-        } else {
-            bail!("{} is neither a folder nor a file", p.display());
-        }
-    }
-    config.addr = a.addr;
-    config.web_dir = a.web_dir.clone();
-    config.corpus_url = a.corpus_url.clone();
-    config.snark_express_api = a.snark_express_api.clone();
-    config.kb_extra = cli.kb.clone();
-    config.allow_remote = a.allow_remote;
-    config.fetch_timeout = Duration::from_secs(a.timeout.max(1));
-    let state = kurt_server::load_state(config)?;
-    let url = match &open {
-        Some(file) => format!("http://{}/#/open/{}", a.addr, file.replace(' ', "%20")),
-        None => format!("http://{}", a.addr),
-    };
-    println!(
-        "Kurt {}: {} concepts, {} facts, {} rules (theory {}).",
-        env!("CARGO_PKG_VERSION"),
-        state.kb.concepts().len(),
-        state.kb.theory().facts().len(),
-        state.kb.theory().rules().len(),
-        &state.kb.theory().digest()[..16]
-    );
-    println!("Workspace: {}", state.workspace.root().display());
-    println!("Open {url}");
-    if !a.no_open && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-        open_browser(&url);
-    }
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
-    rt.block_on(kurt_server::serve(state))
-}
-
-/// Best effort: a failure only means the user opens the address by hand.
-fn open_browser(url: &str) {
-    let (program, args): (&str, Vec<&str>) = if cfg!(target_os = "macos") {
-        ("open", vec![url])
-    } else if cfg!(target_os = "windows") {
-        ("cmd", vec!["/C", "start", "", url])
-    } else {
-        ("xdg-open", vec![url])
-    };
-    let _ = std::process::Command::new(program)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
 }
 
 fn print_proof(p: &reason::Proof, indent: &str) {

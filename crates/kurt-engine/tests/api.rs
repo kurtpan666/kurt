@@ -12,8 +12,8 @@ use tower::ServiceExt;
 
 fn app() -> (axum::Router, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let state = kurt_server::load_state(kurt_server::Config::new(dir.path().to_path_buf())).unwrap();
-    (kurt_server::router(Arc::new(state)), dir)
+    let state = kurt_engine::load_state(kurt_engine::Config::new(dir.path().to_path_buf())).unwrap();
+    (kurt_engine::router(Arc::new(state)), dir)
 }
 
 async fn send(app: &axum::Router, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
@@ -23,9 +23,9 @@ async fn send(app: &axum::Router, req: Request<Body>) -> (StatusCode, axum::http
 }
 
 async fn call(app: &axum::Router, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-    let mut req = Request::builder().method(method).uri(uri).header("host", "127.0.0.1:7878");
+    let mut req = Request::builder().method(method).uri(uri);
     if method != "GET" {
-        req = req.header("x-kurt", "test").header("content-type", "application/json");
+        req = req.header("content-type", "application/json");
     }
     let req = req.body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty)).unwrap();
     let (status, _, bytes) = send(app, req).await;
@@ -33,17 +33,13 @@ async fn call(app: &axum::Router, method: &str, uri: &str, body: Option<Value>) 
 }
 
 async fn put(app: &axum::Router, uri: &str, body: &str) -> (StatusCode, Value) {
-    let req = Request::put(uri)
-        .header("host", "127.0.0.1:7878")
-        .header("x-kurt", "test")
-        .body(Body::from(body.to_string()))
-        .unwrap();
+    let req = Request::put(uri).body(Body::from(body.to_string())).unwrap();
     let (status, _, bytes) = send(app, req).await;
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }
 
 #[tokio::test]
-async fn answers_are_checked_and_requests_are_guarded() {
+async fn answers_are_checked() {
     let (app, _dir) = app();
     let (s, v) = call(&app, "GET", "/api/status", None).await;
     assert_eq!(s, StatusCode::OK);
@@ -101,29 +97,6 @@ async fn answers_are_checked_and_requests_are_guarded() {
     assert_eq!(v["folded"]["one-way functions"], "owf");
     assert_eq!(v["exact"]["PRG"], "prg");
     assert_eq!(v["concepts"]["owf"]["name"], "One-way function");
-
-    // Guard: no X-Kurt header, foreign Host, foreign Origin.
-    let req = Request::post("/api/ask")
-        .header("host", "127.0.0.1:7878")
-        .header("content-type", "application/json")
-        .body(Body::from("{}"))
-        .unwrap();
-    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
-    let req = Request::get("/api/status").header("host", "evil.example").body(Body::empty()).unwrap();
-    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
-    let req = Request::post("/api/ask")
-        .header("host", "127.0.0.1:7878")
-        .header("x-kurt", "1")
-        .header("origin", "http://evil.example")
-        .header("content-type", "application/json")
-        .body(Body::from("{\"question\":\"x\"}"))
-        .unwrap();
-    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::FORBIDDEN);
-
-    // The interface is served, with the fallback for its own routes.
-    let req = Request::get("/atlas").header("host", "localhost:7878").body(Body::empty()).unwrap();
-    let res = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(res.status(), StatusCode::OK);
 }
 
 #[tokio::test]
@@ -153,10 +126,7 @@ async fn the_workspace_is_a_folder() {
     );
 
     // Read, write with a version, and refuse a write over a newer file.
-    let req = Request::get("/api/fs/read?path=kurt-example/hiding.hop")
-        .header("host", "127.0.0.1:7878")
-        .body(Body::empty())
-        .unwrap();
+    let req = Request::get("/api/fs/read?path=kurt-example/hiding.hop").body(Body::empty()).unwrap();
     let (s, headers, bytes) = send(&app, req).await;
     assert_eq!(s, StatusCode::OK);
     let version = headers["x-kurt-version"].to_str().unwrap().to_string();
@@ -194,8 +164,6 @@ async fn the_workspace_is_a_folder() {
 
     // An upload of bytes already present opens the existing file.
     let req = Request::post("/api/fs/upload?dir=kurt-example")
-        .header("host", "127.0.0.1:7878")
-        .header("x-kurt", "test")
         .header("x-filename", "copy%20of%20refs.bib")
         .body(Body::from(std::fs::read(desk.join("kurt-example/refs.bib")).unwrap()))
         .unwrap();
@@ -271,10 +239,7 @@ async fn documents_compile_when_tex_is_installed() {
     assert!(v["pdf_version"].is_string());
     // The folder holds the sources only.
     assert!(!dir.path().join("desk/kurt-example/paper.aux").exists());
-    let req = Request::get("/api/tex/pdf?root=kurt-example/paper.tex")
-        .header("host", "127.0.0.1:7878")
-        .body(Body::empty())
-        .unwrap();
+    let req = Request::get("/api/tex/pdf?root=kurt-example/paper.tex").body(Body::empty()).unwrap();
     let (s, _, bytes) = send(&app, req).await;
     assert_eq!(s, StatusCode::OK);
     assert!(bytes.starts_with(b"%PDF"));
@@ -323,6 +288,14 @@ async fn the_atlas_and_the_tools() {
     assert_eq!(s, StatusCode::OK);
     let nodes = v["base"]["nodes"].as_array().unwrap();
     assert!(nodes.len() > 150);
+    // Every concept has its place; ranked ones keep to their rows.
+    let owf = nodes.iter().find(|n| n["id"] == "owf").unwrap();
+    let pke = nodes.iter().find(|n| n["id"] == "pke").unwrap();
+    assert!(
+        owf["y"].as_f64().unwrap() > pke["y"].as_f64().unwrap(),
+        "public-key encryption sits above one-way functions"
+    );
+    assert!(nodes.iter().all(|n| n["x"].as_f64().unwrap().is_finite() && n["r"].as_f64().unwrap() > 3.0));
     assert!(v["state"]["status"].as_object().unwrap().is_empty());
     assert_eq!(v["state"]["worlds"].as_array().unwrap().len(), 6);
 
@@ -370,4 +343,37 @@ async fn the_atlas_and_the_tools() {
     }
     let (s, _) = call(&app, "POST", "/api/tools/run", Some(json!({ "path": "notes.txt" }))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+/// The engine answers the same requests in process, from any thread.
+#[test]
+fn the_engine_answers_in_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = kurt_engine::Engine::open(kurt_engine::Config::new(dir.path().to_path_buf())).unwrap();
+    let r = engine.request("GET", "/api/status", &[], Vec::new());
+    assert_eq!(r.status, 200);
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v["workspace"]["name"], "desk");
+
+    let body = json!({ "question": "Does OWF imply PRG?" }).to_string().into_bytes();
+    let r = engine.request("POST", "/api/ask", &[], body);
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+
+    let r = engine.request("PUT", "/api/fs/write?path=notes.txt", &[], b"hello".to_vec());
+    assert_eq!(r.status, 200);
+    let r = engine.request("GET", "/api/fs/read?path=notes.txt", &[], Vec::new());
+    assert_eq!(r.body, b"hello");
+    assert!(r.headers.iter().any(|(k, _)| k == "x-kurt-version"));
+
+    let engine = std::sync::Arc::new(engine);
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let e = engine.clone();
+            std::thread::spawn(move || e.request("GET", "/api/kb/concept/owf", &[], Vec::new()).status)
+        })
+        .collect();
+    for t in threads {
+        assert_eq!(t.join().unwrap(), 200);
+    }
+    assert_eq!(engine.request("GET", "/api/nothing", &[], Vec::new()).status, 404);
 }
