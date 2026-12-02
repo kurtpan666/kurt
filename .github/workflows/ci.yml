@@ -8,7 +8,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
+  engine:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,8 +24,47 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Interface
-        working-directory: web
+      - name: Typeset preview
+        working-directory: preview
         run: npm ci && npm run check && npm test && npm run build
       - name: Offline build of the corpus crate
         run: cargo build -p kurt-corpus --no-default-features
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Build Kurt.app and the disk image
+        run: macos/scripts/build-app.sh
+      - name: Native libraries the engine needs
+        run: cargo rustc --release -p kurt-ffi --target aarch64-apple-darwin --crate-type staticlib -- --print native-static-libs 2>&1 | grep -i native-static || true
+      - name: Unit tests
+        working-directory: macos
+        env:
+          KURT_LIB_DIR: ${{ github.workspace }}/target/aarch64-apple-darwin/release
+        run: swift test
+      - name: Launch and take pictures
+        run: macos/scripts/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kurt-macos
+          path: |
+            macos/build/*.dmg
+            macos/build/AppIcon-1024.png
+            macos/build/shots/
+          if-no-files-found: warn

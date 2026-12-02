@@ -1,0 +1,88 @@
+/* The typeset page: paper, ink and one accent, in both appearances. */
+
+:root {
+  --paper-2: #f4f2ec; --panel: #ffffff; --ink: #1b1b1f; --ink-2: #45454c; --muted: #77767d;
+  --rule: #e6e2d8; --rule-2: #d6d1c4; --accent: #3b4fc4; --accent-soft: #e8ebfa;
+  --ok: #2f7a48; --ok-soft: #e3f1e6; --bad: #b8402f; --warn: #9a6a12; --warn-soft: #f6eeda;
+  --shadow-1: 0 1px 2px rgb(20 20 30 / .05), 0 1px 6px rgb(20 20 30 / .04);
+  --sans: -apple-system, "SF Pro Text", system-ui, "PingFang TC", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --tex: KaTeX_Main, "Latin Modern Roman", "Computer Modern", "Iowan Old Style", Georgia, "Songti TC", serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper-2: #17181d; --panel: #1f2026; --ink: #e9e6df; --ink-2: #bdbab2; --muted: #8b8982;
+    --rule: #2c2d34; --rule-2: #3a3b43; --accent: #9aa6ff; --accent-soft: #2a2f57;
+    --ok: #7fca96; --ok-soft: #17291d; --bad: #f08c7a; --warn: #e2bb62; --warn-soft: #2e2716;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / .4);
+  }
+}
+
+* { box-sizing: border-box; }
+html { background: var(--paper-2); }
+body { margin: 0; padding: 28px 24px 30vh; color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+.paper { max-width: 720px; margin: 0 auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; box-shadow: var(--shadow-1); padding: 56px 64px 72px; font: 16.5px/1.52 var(--tex); color: var(--ink); text-align: justify; hyphens: auto; }
+.paper .blk { border-radius: 3px; transition: background .5s; margin-left: -10px; padding-left: 10px; margin-right: -10px; padding-right: 10px; }
+.paper .here, .paper .blk.here { background: var(--accent-soft); transition: background .1s; }
+.paper p { margin: 0; text-indent: 1.4em; }
+.paper .blk:first-child p, .paper h2 + .blk p, .paper .thm p:first-of-type, .paper .proof p:first-of-type, .paper li p, .paper .abstract p, .paper .blk p:only-child { text-indent: 0; }
+.paper .blk + .blk > p { text-indent: 1.4em; }
+.paper .blk:has(> h2, > h3, > h4, > header, > section) + .blk > p { text-indent: 0; }
+.paper h1 { font: 400 1.62em/1.25 var(--tex); text-align: center; margin: 0 0 .7em; hyphens: none; }
+.paper .title { margin-bottom: 1.8em; text-align: center; }
+.paper .authors { font-size: 1.12em; }
+.paper .date { margin-top: .5em; color: var(--ink-2); }
+.paper h2 { font: 700 1.3em/1.3 var(--tex); margin: 1.5em 0 .6em; text-align: left; }
+.paper h3 { font: 700 1.12em/1.3 var(--tex); margin: 1.2em 0 .5em; text-align: left; }
+.paper h4, .paper h5 { font: 700 1em/1.3 var(--tex); margin: 1em 0 .3em; text-transform: none; letter-spacing: 0; color: inherit; }
+.paper .num { margin-right: .9em; }
+.paper .abstract { margin: 0 2.4em 1.6em; font-size: .92em; }
+.paper .abstract h6 { text-align: center; font: 700 1em var(--tex); margin: 0 0 .5em; }
+.paper .thm, .paper .proof { margin: .85em 0; position: relative; }
+.paper .thm { font-style: italic; }
+.paper .thm.upright { font-style: normal; }
+.paper .thm-head { font-weight: 700; font-style: normal; }
+.paper .thm-name { font-weight: 400; }
+.paper .proof-head { font-style: italic; }
+.paper .qed { float: right; margin-left: 1em; }
+.paper .thm p, .paper .proof p { display: inline; }
+.paper .thm p + p, .paper .proof p + p { display: block; text-indent: 1.4em; margin-top: 0; }
+.paper .math { margin: .75em 0; overflow-x: auto; overflow-y: hidden; text-indent: 0; }
+.paper .katex { font-size: 1.04em; }
+.paper .katex-display { margin: 0; }
+.paper ul, .paper ol { margin: .5em 0; padding-left: 2em; }
+.paper li { margin: .15em 0; }
+.paper a.ref, .paper a.cite { color: var(--accent); text-decoration: none; }
+.paper a.ref:hover, .paper a.cite:hover { text-decoration: underline; }
+.paper .missing { color: var(--bad); }
+.paper .sc { font-variant: small-caps; }
+.paper .sf { font-family: var(--sans); font-size: .92em; }
+.paper .nw { white-space: nowrap; }
+.paper code, .paper pre { font-family: var(--mono); font-size: .8em; }
+.paper pre { background: var(--paper-2); padding: 10px 12px; border-radius: 6px; overflow: auto; text-align: left; }
+.paper .bib h2 { margin-top: 1.6em; }
+.paper .bib ul { list-style: none; padding: 0; font-size: .92em; text-align: left; }
+.paper .bib li { padding-left: 4.6em; text-indent: -4.6em; margin: .35em 0; }
+.paper .bibkey { display: inline-block; min-width: 4.2em; text-indent: 0; }
+.paper figure { margin: 1.2em 0; text-align: center; }
+.paper figcaption { font-size: .92em; margin-top: .5em; }
+.paper img { max-width: 100%; }
+.paper table { border-collapse: collapse; margin: .8em auto; font-size: .95em; }
+.paper td { padding: 3px 12px; border-bottom: 1px solid var(--rule); }
+.paper .placeholder { display: inline-block; padding: 14px 22px; border: 1px dashed var(--rule-2); border-radius: 6px; color: var(--muted); font: 13px var(--sans); }
+.paper .pseudo { display: inline-block; border: 1px solid var(--ink-2); padding: 8px 14px; margin: .6em 0; text-align: left; }
+.paper .pseudo-title { border-bottom: 1px solid var(--ink-2); margin: -2px -6px 6px; padding: 0 6px 4px; }
+.paper .footnotes { border-top: 1px solid var(--rule-2); margin-top: 2em; padding-top: .6em; font-size: .86em; }
+.paper .footnotes p { text-indent: 0; }
+.paper .center { text-align: center; }
+.paper blockquote { margin: .8em 2em; }
+.paper .tex-a { font-size: .72em; vertical-align: .32em; margin: 0 -.12em 0 -.3em; }
+.paper .tex-e { vertical-align: -.22em; margin: 0 -.1em 0 -.12em; }
+.paper .stmt-badge { position: absolute; left: -44px; top: 1px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; font: 600 12px/22px var(--sans); font-style: normal; text-align: center; text-indent: 0; cursor: pointer; transition: transform .15s; }
+.paper .stmt-badge:hover { transform: scale(1.15); }
+.paper .stmt-badge.ok { background: var(--ok-soft); color: var(--ok); }
+.paper .stmt-badge.bad { background: var(--bad); color: #fff; }
+.paper .stmt-badge.open { background: var(--warn-soft); color: var(--warn); }
+.concept-under { position: absolute; height: 1.5px; background: var(--accent); pointer-events: none; }
+::selection { background: var(--accent-soft); }

@@ -1,0 +1,19 @@
+{
+  "name": "kurt-preview",
+  "private": true,
+  "version": "0.2.0",
+  "description": "The typeset preview of LaTeX sources inside Kurt for macOS: the document rendered with KaTeX on every keystroke.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node build.mjs --test && node --test dist-test/render.test.mjs"
+  },
+  "dependencies": {
+    "katex": "^0.19.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
