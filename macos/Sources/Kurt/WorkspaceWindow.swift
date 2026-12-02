@@ -85,7 +85,7 @@ struct WorkspaceWindow: View {
         }
         .toolbar { WindowToolbar() }
         .sheet(isPresented: $workspace.paletteShown) {
-            Palette(prefill: workspace.palettePrefill)
+            CommandPalette(prefill: workspace.palettePrefill)
         }
         .overlay {
             if dropping {

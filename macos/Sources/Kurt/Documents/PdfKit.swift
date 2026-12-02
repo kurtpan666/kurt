@@ -12,7 +12,7 @@ final class BadgeAnnotation: PDFAnnotation {
         self.elementId = elementId
         self.cls = cls
         super.init(bounds: CGRect(x: point.x, y: point.y, width: 16, height: 16), forType: .square, withProperties: nil)
-        toolTip = title
+        contents = title
         shouldDisplay = true
         shouldPrint = false
     }
@@ -50,7 +50,7 @@ final class RegionAnnotation: PDFAnnotation {
         self.cls = cls
         let all = rects.dropFirst().reduce(rects.first ?? .zero) { $0.union($1) }
         super.init(bounds: all, forType: .highlight, withProperties: nil)
-        toolTip = title
+        contents = title
         shouldPrint = false
     }
 

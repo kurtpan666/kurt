@@ -206,7 +206,7 @@ struct OmniList: View {
 }
 
 /// ⌘K: the same input over whatever is open.
-struct Palette: View {
+struct CommandPalette: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
     @State private var model = OmniModel(commandsOnEmpty: true)
