@@ -63,7 +63,7 @@ struct Highlighter {
     ])
 
     static let anb = Highlighter(rules: [
-        Rule(regex: rx(keywords(["protocol", "roles", "role", "knowledge", "knows", "fresh", "public", "private", "secret", "goals", "goal", "authenticates", "agree", "on", "between", "weakly", "strongly", "secrecy", "of", "aenc", "senc", "sign", "pk", "sk", "h", "mac", "exp", "dh"])), color: Palette.synKeyword),
+        Rule(regex: rx(keywords(["protocol", "title", "roles", "role", "knowledge", "knows", "authenticate", "secret", "fresh", "public", "private", "secret", "goals", "goal", "authenticates", "agree", "on", "between", "weakly", "strongly", "secrecy", "of", "aenc", "senc", "sign", "pk", "sk", "h", "mac", "exp", "dh"])), color: Palette.synKeyword),
         Rule(regex: rx(#"^\s*\w+\s*->\s*\w+"#), color: Palette.synCommand),
         Rule(regex: rx(#""[^"\n]*""#), color: Palette.synString),
         Rule(regex: rx(#"(//|#).*$"#), color: Palette.synComment, italic: true),

@@ -10,7 +10,7 @@ for line in open(log, encoding="utf-8", errors="replace"):
     if line.startswith("KURT-SHOT-BEGIN "):
         name, buf = line.split(" ", 1)[1].strip(), []
     elif line.startswith("KURT-SHOT-END ") and name:
-        with open(os.path.join(out, name + ".jpg"), "wb") as f:
+        with open(os.path.join(out, name if "." in name else name + ".jpg"), "wb") as f:
             f.write(base64.b64decode("".join(buf)))
         print(name)
         name = None

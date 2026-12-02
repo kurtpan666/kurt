@@ -78,12 +78,12 @@ struct WorkspaceWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Toasts()
             }
+            .toolbar { WindowToolbar() }
             .inspector(isPresented: $workspace.inspectorShown) {
                 InspectorView()
                     .inspectorColumnWidth(min: 300, ideal: 380, max: 560)
             }
         }
-        .toolbar { WindowToolbar() }
         .sheet(isPresented: $workspace.paletteShown) {
             CommandPalette(prefill: workspace.palettePrefill)
         }

@@ -1,41 +1,90 @@
 name: Release
 
-# On a version tag (v0.1.0, ...): build Kurt for macOS and Linux, and deploy
-# kurt.expert (site/ plus the builds under /download) to Cloudflare Pages.
-# Needs the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID,
-# and a Pages project named `kurt` with kurt.expert as its custom domain.
+# On a version tag (v0.2.0, ...): build Kurt.app for Apple silicon, put it in
+# a disk image, and deploy kurt.expert (site/ with the disk image under
+# /download) to Cloudflare Pages.
+#
+# Deploying needs the repository secrets CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID, and a Pages project named `kurt` with kurt.expert
+# as its custom domain.
+#
+# Signing and notarization are optional. With these secrets the application
+# is signed with a Developer ID and the disk image notarized, so that it
+# opens without a warning:
+#   MACOS_CERTIFICATE_P12       the "Developer ID Application" certificate
+#                               and key, exported as .p12, in base64
+#   MACOS_CERTIFICATE_PASSWORD  its password
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+#                               an Apple ID, its team, and an app-specific
+#                               password, for the notary service
+# Without them the application is signed ad hoc, and the homepage tells
+# people how to open it the first time.
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
+env:
+  CARGO_TERM_COLOR: always
+  MACOSX_DEPLOYMENT_TARGET: "14.0"
+
 jobs:
   build:
-    strategy:
-      matrix:
-        include:
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-          - { os: macos-14, target: aarch64-apple-darwin }
-          - { os: macos-14, target: x86_64-apple-darwin }
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
+    outputs:
+      notarized: ${{ steps.build.outputs.notarized }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
-      - run: cargo build --release --locked -p kurt --target ${{ matrix.target }}
-      - name: Package
+          key: macos-release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The signing identity, when there is one
+        env:
+          P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          mkdir -p out
-          tar -czf out/kurt-${{ matrix.target }}.tar.gz -C target/${{ matrix.target }}/release kurt
+          if [[ -z "$P12" ]]; then echo "No certificate: the build is signed ad hoc."; exit 0; fi
+          KEYCHAIN="$RUNNER_TEMP/kurt.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 16)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          echo "KURT_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          if [[ -n "$APPLE_ID" && -n "$APPLE_APP_PASSWORD" && -n "$APPLE_TEAM_ID" ]]; then
+            xcrun notarytool store-credentials kurt-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --keychain "$KEYCHAIN"
+            echo "KURT_NOTARY_PROFILE=kurt-notary" >> "$GITHUB_ENV"
+            echo "KURT_NOTARY_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          fi
+      - name: Build Kurt.app and the disk image
+        id: build
+        run: |
+          macos/scripts/build-app.sh
+          echo "notarized=${KURT_NOTARY_PROFILE:+true}" >> "$GITHUB_OUTPUT"
+      - name: Launch it once
+        run: macos/scripts/smoke.sh > /dev/null
       - uses: actions/upload-artifact@v4
         with:
-          name: kurt-${{ matrix.target }}
-          path: out/*.tar.gz
+          name: kurt-dmg
+          path: |
+            macos/build/*.dmg
+            macos/build/AppIcon-1024.png
 
   deploy:
     needs: build
@@ -44,14 +93,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: kurt-dmg
           path: builds
-          merge-multiple: true
       - name: Assemble the site
+        env:
+          NOTARIZED: ${{ needs.build.outputs.notarized }}
         run: |
+          VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p site/download
-          cp builds/*.tar.gz site/download/
-          (cd site/download && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
-          echo "${GITHUB_REF_NAME}" > site/download/VERSION
+          DMG="$(ls builds/*.dmg | head -1)"
+          cp "$DMG" "site/download/Kurt-$VERSION.dmg"
+          cp "$DMG" site/download/Kurt.dmg
+          (cd site/download && sha256sum Kurt-*.dmg Kurt.dmg > SHA256SUMS && cat SHA256SUMS)
+          SIZE="$(stat -c %s site/download/Kurt.dmg)"
+          printf '{"version":"%s","size":%s,"notarized":%s,"file":"Kurt-%s.dmg"}\n' "$VERSION" "$SIZE" "${NOTARIZED:-false}" "$VERSION" > site/download/latest.json
+          echo "$VERSION" > site/download/VERSION
+          cat site/download/latest.json
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

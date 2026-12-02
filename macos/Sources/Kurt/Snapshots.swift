@@ -42,6 +42,14 @@ enum Snapshots {
         w.open("kurt-example/paper.pdf")
         await pause(8)
         shoot("04-pdf", out)
+        if let pdf = w.document as? PdfModel, let a = pdf.analysis,
+           let bad = a["elements"].array.first(where: { Verdict.of(a, $0["id"].str).cls == .bad }) {
+            pdf.gotoElement(bad["id"].str)
+            pdf.showStatement(bad["id"].str)
+            await pause(3)
+            shoot("04b-pdf-statement", out)
+        }
+        w.inspectorShown = false
 
         w.open("kurt-example/hiding.hop")
         await pause(3)
@@ -57,6 +65,21 @@ enum Snapshots {
         w.showAtlas(focus: "pke")
         await pause(4)
         shoot("08-atlas-focus", out)
+
+        w.home()
+        w.hypotheses = ["holds(io)", "holds(owf)"]
+        await pause(1)
+        w.showAtlas()
+        await pause(5)
+        shoot("08b-atlas-assumed", out)
+        w.hypotheses = []
+        w.inspectorShown = false
+
+        w.openPalette("one-way")
+        await pause(3)
+        shoot("08c-palette", out)
+        w.paletteShown = false
+        await pause(1)
 
         w.ask("Does iO plus one-way functions give public-key encryption?")
         await pause(4)

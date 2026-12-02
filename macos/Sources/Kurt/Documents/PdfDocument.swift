@@ -209,6 +209,14 @@ final class PdfModel: DocumentModel {
         }
     }
 
+    /// Where a heading starts on a page, as a fraction of its height from the top.
+    private func locate(_ text: String, onPage number: Int, in doc: PDFDocument) -> Double? {
+        guard !text.isEmpty, let page = doc.page(at: number - 1) else { return nil }
+        let pb = page.bounds(for: view.displayBox)
+        let hit = doc.findString(text, withOptions: [.caseInsensitive]).first { $0.pages.contains(page) }
+        return hit.map { Double((pb.maxY - $0.bounds(for: page).maxY) / pb.height) }
+    }
+
     /// Puts each statement's verdict in the margin beside its heading and
     /// fills the outline with sections and statements in reading order.
     private func placeMarks(_ a: JSON) {
@@ -236,7 +244,10 @@ final class PdfModel: DocumentModel {
         struct Entry { let label: String; let level: Int; let page: Int; let y: Double; let verdict: String; let run: () -> Void }
         var entries: [Entry] = a["sections"].array.map { s in
             let page = s["page"].int ?? 1
-            return Entry(label: "\(s["number"].str)  \(s["title"].str)", level: s["level"].int ?? 1, page: page, y: 0, verdict: "none") { [weak self] in self?.view.scroll(toPage: page) }
+            let y = locate(s["title"].str, onPage: page, in: doc) ?? 0
+            return Entry(label: "\(s["number"].str)  \(s["title"].str)", level: s["level"].int ?? 1, page: page, y: y, verdict: "none") { [weak self] in
+                self?.view.scroll(toPage: page, fraction: max(0, y - 0.03))
+            }
         }
         for e in a["elements"].array {
             let id = e["id"].str

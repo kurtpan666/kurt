@@ -76,7 +76,7 @@ if [[ "$MAKE_DMG" == 1 ]]; then
   if [[ -n "${KURT_SIGN_IDENTITY:-}" ]]; then
     codesign --force --timestamp --sign "$KURT_SIGN_IDENTITY" "$DMG"
     if [[ -n "${KURT_NOTARY_PROFILE:-}" ]]; then
-      xcrun notarytool submit "$DMG" --keychain-profile "$KURT_NOTARY_PROFILE" --wait
+      xcrun notarytool submit "$DMG" --keychain-profile "$KURT_NOTARY_PROFILE" ${KURT_NOTARY_KEYCHAIN:+--keychain "$KURT_NOTARY_KEYCHAIN"} --wait
       xcrun stapler staple "$DMG"
     fi
   fi

@@ -109,6 +109,8 @@ final class Workspace {
 
     /// The outline of the open document, shown in the sidebar.
     var outline: [OutlineItem] = []
+    /// Folders open in the sidebar.
+    var expanded: Set<String> = []
     @ObservationIgnored weak var document: (any DocumentCommands)?
 
     /// The atlas: what is assumed, and what to show.
@@ -187,6 +189,11 @@ final class Workspace {
         }
         pendingLine = line
         outline = []
+        var dir = Paths.dirname(path)
+        while !dir.isEmpty {
+            expanded.insert(dir)
+            dir = Paths.dirname(dir)
+        }
         go(.file(path))
         var recent = self.recent.filter { $0 != path }
         recent.insert(path, at: 0)

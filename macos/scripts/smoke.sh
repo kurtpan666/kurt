@@ -31,11 +31,17 @@ ls -la "$SHOTS"
 for f in "$SHOTS"/shot-*.png; do
   [[ -f "$f" ]] || continue
   name="$(basename "$f" .png)"
-  sips -Z 1500 -s format jpeg -s formatOptions 62 "$f" --out "$SHOTS/$name.jpg" >/dev/null 2>&1 || continue
+  sips -Z 1800 -s format jpeg -s formatOptions 74 "$f" --out "$SHOTS/$name.jpg" >/dev/null 2>&1 || continue
   echo "KURT-SHOT-BEGIN $name"
   base64 -b 120 -i "$SHOTS/$name.jpg"
   echo "KURT-SHOT-END $name"
 done
+if [[ -f build/AppIcon-1024.png && -n "${KURT_PRINT_ICON:-1}" ]]; then
+  sips -Z 512 build/AppIcon-1024.png --out "$SHOTS/icon.png" >/dev/null 2>&1
+  echo "KURT-SHOT-BEGIN icon.png"
+  base64 -b 120 -i "$SHOTS/icon.png"
+  echo "KURT-SHOT-END icon.png"
+fi
 for r in ~/Library/Logs/DiagnosticReports/*Kurt*; do
   [[ -f "$r" ]] || continue
   echo "--- crash report $r"; head -120 "$r"

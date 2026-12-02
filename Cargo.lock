@@ -896,7 +896,7 @@ dependencies = [
 
 [[package]]
 name = "kurt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -918,7 +918,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-corpus"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "hex",
@@ -936,7 +936,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kurt-engine",
  "serde",
@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-formal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kurt-kb",
  "kurt-kernel",
@@ -989,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-games"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-kb"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aho-corasick",
  "kurt-kernel",
@@ -1013,7 +1013,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-kernel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "serde",
@@ -1024,7 +1024,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-logic"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kurt-kernel",
  "serde",
@@ -1034,7 +1034,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-oracle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1044,7 +1044,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-paper"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "kurt-games",
@@ -1064,7 +1064,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-tex"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "kurt-formal",
  "regex",
@@ -1075,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "kurt-viz"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]

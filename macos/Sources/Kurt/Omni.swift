@@ -181,11 +181,18 @@ struct OmniList: View {
                 }
                 .padding(6)
             }
-            .frame(maxHeight: 380)
+            .frame(height: listHeight)
             .onChange(of: model.selected) {
                 if model.items.indices.contains(model.selected) { proxy.scrollTo(model.items[model.selected].id) }
             }
         }
+    }
+
+    /// As tall as the rows, up to a limit: a short list does not leave a hole.
+    private var listHeight: CGFloat {
+        var groups = 0
+        for (i, item) in model.items.enumerated() where i == 0 || model.items[i - 1].group != item.group { groups += 1 }
+        return min(380, CGFloat(model.items.count) * 31 + CGFloat(groups) * 26 + 12)
     }
 
     private func row(_ item: OmniItem, selected: Bool) -> some View {

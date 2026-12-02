@@ -94,9 +94,7 @@ struct Sidebar: View {
                 }
             }
             Section(workspace.name) {
-                OutlineGroup(tree, children: \.children) { node in
-                    row(node)
-                }
+                FileTree(nodes: tree) { node in AnyView(row(node)) }
             }
         }
         .listStyle(.sidebar)
@@ -184,6 +182,32 @@ struct Sidebar: View {
                 renaming = node.path
             }
             Button("Move to Trash", role: .destructive) { Task { await workspace.trash(node.path) } }
+        }
+    }
+}
+
+/// The folders of the workspace, opened down to the file being read.
+struct FileTree: View {
+    let nodes: [FileNode]
+    let row: (FileNode) -> AnyView
+    @Environment(Workspace.self) private var workspace
+
+    var body: some View {
+        ForEach(nodes) { node in
+            if let kids = node.children {
+                DisclosureGroup(isExpanded: Binding(
+                    get: { workspace.expanded.contains(node.path) },
+                    set: { open in
+                        if open { workspace.expanded.insert(node.path) } else { workspace.expanded.remove(node.path) }
+                    }
+                )) {
+                    FileTree(nodes: kids, row: row)
+                } label: {
+                    row(node)
+                }
+            } else {
+                row(node)
+            }
         }
     }
 }
