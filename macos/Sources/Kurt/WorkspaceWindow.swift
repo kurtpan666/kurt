@@ -156,7 +156,7 @@ struct WindowToolbar: ToolbarContent {
                 .disabled(!workspace.canGoBack)
                 .help("Back  ⌘[")
         }
-        ToolbarItem(placement: .principal) {
+        ToolbarItem(placement: .navigation) {
             Button { workspace.openPalette() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
