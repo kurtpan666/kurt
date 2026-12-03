@@ -66,6 +66,17 @@ struct WorkspaceWindow: View {
     @Environment(Workspace.self) private var workspace
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var dropping = false
+    @State private var searchText = ""
+    @State private var searching = false
+
+    private var crumb: String {
+        switch workspace.route {
+        case .desk: return "Search or ask  ⌘K"
+        case .file(let p): return p
+        case .atlas: return "Atlas"
+        case .ask(let q): return q
+        }
+    }
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -79,6 +90,21 @@ struct WorkspaceWindow: View {
                 Toasts()
             }
             .toolbar { WindowToolbar() }
+            .searchable(text: $searchText, isPresented: $searching, placement: .toolbar, prompt: Text(crumb))
+            .onChange(of: searching) {
+                // The field in the toolbar opens the palette, where results live.
+                guard searching else { return }
+                searching = false
+                workspace.openPalette(searchText)
+                searchText = ""
+            }
+            .onChange(of: searchText) {
+                guard !searchText.isEmpty else { return }
+                let typed = searchText
+                searchText = ""
+                searching = false
+                workspace.openPalette(typed)
+            }
             .inspector(isPresented: $workspace.inspectorShown) {
                 InspectorView()
                     .inspectorColumnWidth(min: 300, ideal: 380, max: 560)
@@ -156,37 +182,12 @@ struct WindowToolbar: ToolbarContent {
                 .disabled(!workspace.canGoBack)
                 .help("Back  ⌘[")
         }
-        ToolbarItem(placement: .navigation) {
-            Button { workspace.openPalette() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    Text(crumb).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 12)
-                    Text("⌘K").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
-                }
-                .frame(width: 340, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
-            }
-            .buttonStyle(.plain)
-            .help("Search files, concepts and papers, or ask a question")
-        }
         ToolbarItemGroup(placement: .primaryAction) {
             DocumentActions()
             Button { workspace.toggleAtlas() } label: { Label("Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
                 .help("The atlas of concepts  ⌘G")
             Button { workspace.inspectorShown.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
                 .help("Show or hide the inspector  ⌥⌘I")
-        }
-    }
-
-    private var crumb: String {
-        switch workspace.route {
-        case .desk: return "Search or ask…"
-        case .file(let p): return "\(workspace.name) / \(p)"
-        case .atlas: return "Atlas"
-        case .ask(let q): return q
         }
     }
 }
