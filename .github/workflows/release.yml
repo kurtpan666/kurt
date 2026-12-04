@@ -4,9 +4,10 @@ name: Release
 # a disk image, and deploy kurt.expert (site/ with the disk image under
 # /download) to Cloudflare Pages.
 #
-# Deploying needs the repository secrets CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID, and a Pages project named `kurt` with kurt.expert
-# as its custom domain.
+# Deploying needs the repository secret CLOUDFLARE_API_TOKEN (a token with
+# Cloudflare Pages edit permission). The Pages project `kurt` and its
+# custom domains kurt.expert and www.kurt.expert are set up on the account
+# below.
 #
 # Signing and notarization are optional. With these secrets the application
 # is signed with a Developer ID and the disk image notarized, so that it
@@ -112,5 +113,5 @@ jobs:
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          accountId: bff3f9109fb98ce05e1dd53e74b183e4
           command: pages deploy site --project-name=kurt --branch=main
