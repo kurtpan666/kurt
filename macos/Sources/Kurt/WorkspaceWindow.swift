@@ -34,7 +34,15 @@ struct WorkspaceRoot: View {
             }
         }
         .environment(workspace)
-        .focusedSceneValue(\.workspace, workspace)
+        .modifier(InFront(workspace: workspace))
+        .background {
+            WindowFinder { workspace.window = $0 }
+            // ⌘+ without the shift key, as people press it.
+            Button("Zoom In") { workspace.document?.zoom(.larger) }
+                .keyboardShortcut("=")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         .navigationTitle(workspace.name)
         .navigationSubtitle(subtitle)
         .frame(minWidth: 820, minHeight: 520)
@@ -67,6 +75,24 @@ struct WorkspaceRoot: View {
         case .papers: return "Papers"
         }
     }
+}
+
+/// Says which window it is in.
+private struct WindowFinder: NSViewRepresentable {
+    let found: (NSWindow?) -> Void
+
+    final class Finder: NSView {
+        var found: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() { found?(window) }
+    }
+
+    func makeNSView(context: Context) -> Finder {
+        let view = Finder()
+        view.found = found
+        return view
+    }
+
+    func updateNSView(_ nsView: Finder, context: Context) {}
 }
 
 struct WorkspaceWindow: View {

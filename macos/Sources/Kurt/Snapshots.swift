@@ -45,19 +45,152 @@ enum Snapshots {
         check("\(what) (\(text.utf16.count) characters instead of \(expected.utf16.count), the first \(same) alike)", false)
     }
 
-    /// The menus know the document that is open.
-    private static func menus() {
-        func item(_ title: String, in menu: NSMenu?) -> NSMenuItem? {
-            menu?.update()
-            return menu?.items.first { $0.title == title }
+    /// The menus know the document that is open. Some of them are filled only
+    /// when they are about to be shown.
+    private static func menus() async {
+        let all = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        let before = all.map(\.items.count)
+        for menu in all { menu.delegate?.menuNeedsUpdate?(menu) }
+        await pause(0.3)
+        var keys: [String: [String]] = [:]
+        for (menu, count) in zip(all, before) {
+            menu.update()
+            let items = menu.items.map { item -> String in
+                if item.isSeparatorItem { return "|" }
+                let signs: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+                let key = item.keyEquivalent.isEmpty ? "" : signs.map { item.keyEquivalentModifierMask.contains($0.0) ? $0.1 : "" }.joined() + item.keyEquivalent.replacingOccurrences(of: "\r", with: "↵")
+                if !key.isEmpty { keys[key, default: []].append(item.title) }
+                return item.title + (key.isEmpty ? "" : " " + key) + (item.isEnabled ? "" : " (off)")
+            }
+            say("the menu \(menu.title), of \(count) items before it was asked for: \(items.joined(separator: ", "))")
         }
-        let bar = NSApp.mainMenu
-        let document = item("Document", in: bar)?.submenu
-        document?.update()
-        let titles = document?.items.map(\.title) ?? []
-        say("the Document menu: \(titles.joined(separator: ", "))")
-        check("the Document menu has the commands of the document", titles.contains("Show the paper at a glance"))
-        check("the document can be saved from the menu", item("Save", in: item("File", in: bar)?.submenu)?.isEnabled == true)
+        for (key, titles) in keys where titles.count > 1 { say("\(key) stands for \(titles.joined(separator: " and "))") }
+        func isOn(_ title: String, in menu: String) -> Bool {
+            all.first { $0.title == menu }?.items.first { $0.title == title }?.isEnabled == true
+        }
+        check("the Document menu has the commands of the document", isOn("Show the paper at a glance", in: "Document"))
+        check("the document can be saved from the menu", isOn("Save", in: "File"))
+        check("and searched", isOn("Find…", in: "Edit"))
+        check("and be set larger", isOn("Zoom In", in: "View"))
+    }
+
+    /// A key, as the keyboard sends it.
+    private static func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command) async {
+        let codes: [String: UInt16] = [
+            "s": 1, "f": 3, "g": 5, "=": 24, "+": 24, "-": 27, "0": 29, "]": 30, "[": 33, "i": 34, "\r": 36, "l": 37, "\u{1B}": 53,
+        ]
+        guard let window = NSApp.keyWindow else { return check("a window for the keys", false) }
+        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(
+                with: kind, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: codes[key] ?? 0)
+            if let event { NSApp.postEvent(event, atStart: false) }
+        }
+        await pause(0.35)
+    }
+
+    /// Writes into the field that has the cursor, over what is there.
+    private static func fill(_ text: String) async {
+        guard let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isFieldEditor else {
+            return check("a field to write \(text) into, instead of \(String(describing: NSApp.keyWindow?.firstResponder.map { Swift.type(of: $0) }))", false)
+        }
+        field.insertText(text, replacementRange: NSRange(location: 0, length: (field.string as NSString).length))
+        await pause(0.7)
+    }
+
+    /// The keys of the menus, with a source open.
+    private static func keys(_ w: Workspace, _ out: URL) async {
+        guard let tex = w.document as? TexModel, let editor = tex.editor, let view = editor.textView else { return check("a source for the keys", false) }
+        w.inspectorShown = false
+        editor.place(at: (editor.text as NSString).range(of: "\\begin{construction}").location)
+        await pause(0.5)
+        await press("\r")
+        check("⌘↵ does what the document is there for", w.inspectorShown || tex.compiling)
+        await press("i", [.command, .option])
+        check("⌥⌘I puts the inspector away", !w.inspectorShown)
+        await pause(0.4)
+
+        view.insertText("% Typed.\n", replacementRange: NSRange(location: 0, length: 0))
+        NSApp.endUndoStep()
+        await press("s")
+        check("⌘S saves at once", (try? String(contentsOf: w.url(tex.path), encoding: .utf8)) == editor.text)
+        view.undoManager?.undo()
+        await tex.buffer?.save()
+
+        // Larger and smaller, with the cursor where it was.
+        func look() async -> (size: CGFloat, line: CGFloat, page: Double) {
+            (view.font?.pointSize ?? 0, view.top(of: editor.location) - view.visibleRect.minY, await measure("innerWidth", in: tex.preview.webView))
+        }
+        let usual = await look()
+        await press("=")
+        await press("+", [.command, .shift])
+        await pause(0.4)
+        let large = await look()
+        say("the source in \(usual.size) and \(large.size) points, its line at \(usual.line) and \(large.line), the page \(usual.page) and \(large.page) wide")
+        check("⌘+ sets the source and the page larger", large.size > usual.size + 2 && large.page < usual.page - 40)
+        check("the line with the cursor stays", abs(large.line - usual.line) < 2)
+        shoot("02c-larger", out)
+        await press("0")
+        await press("-")
+        let small = await look()
+        await press("0")
+        await pause(0.4)
+        let again = await look()
+        check("⌘− sets them smaller, and ⌘0 as before", small.size < usual.size && again.size == usual.size && again.page == usual.page)
+
+        // Searching the source.
+        await press("f")
+        check("⌘F shows the field to search the source", view.enclosingScrollView?.isFindBarVisible == true)
+        await fill("commitment scheme")
+        shoot("02b-find-in-source", out)
+        await press("g")
+        let first = view.selectedRange()
+        await press("g")
+        let second = view.selectedRange()
+        let found = [first, second].map { (editor.text as NSString).substring(with: $0).lowercased() }
+        say("⌘G found \(found) at \(first.location) and \(second.location)")
+        check("⌘G goes from place to place", found == ["commitment scheme", "commitment scheme"] && first != second && w.route != .atlas)
+        await press("\u{1B}", [])
+        check("Esc puts the field away", view.enclosingScrollView?.isFindBarVisible == false)
+
+        let here = w.route
+        await press("l")
+        check("⌘L shows the library", w.route.isPapers)
+        await press("[")
+        check("⌘[ goes back", w.route == here)
+        await press("]")
+        check("⌘] goes forward again", w.route.isPapers)
+        await press("[")
+        check("a source is open again", await wait(10, until: { (w.document as? TexModel)?.analysis != nil }))
+        await pause(1)
+    }
+
+    /// Searching a PDF, and looking at it more closely.
+    private static func finding(_ pdf: PdfModel, _ w: Workspace, _ out: URL) async {
+        let view = pdf.view
+        w.inspectorShown = false
+        await pause(0.5)
+        view.scroll(toPage: 1)
+        await press("f")
+        await fill("identification")
+        say("identification: \(view.search.standing), in “\(view.page(2)?.string?.components(separatedBy: "Schnorr iden").last?.prefix(24) ?? "")”")
+        check("a word that a line divides is found", view.search.count == 1 && view.search.current == 0 && view.place?.page == 2)
+        await press("f")
+        await fill("pseudorandom generator")
+        shoot("04e-find-in-pdf", out)
+        let first = view.search.current ?? -1
+        say("pseudorandom generator: \(view.search.standing)")
+        check("so are words in two lines", view.search.count >= 8 && first >= 0)
+        await press("g")
+        check("⌘G goes to the next place, and not to the atlas", view.search.current == (first + 1) % max(1, view.search.count) && w.route != .atlas)
+        await press("\u{1B}", [])
+        check("Esc puts the search away and selects what it found", !view.search.shown && view.selectedText.lowercased().hasPrefix("pseudorandom gen"))
+        let (scale, place) = (view.scaleFactor, view.place)
+        await press("=")
+        let (larger, there) = (view.scaleFactor, view.place)
+        check("⌘+ makes a PDF larger, around what is read", larger > scale * 1.05 && same(place, there))
+        await press("0")
+        check("⌘0 fits it into its view", abs(view.scaleFactor - scale) < 0.001 && view.autoScales)
     }
 
     /// A walk through the application without a plan, the same in every run.
@@ -77,7 +210,7 @@ enum Snapshots {
         var way: [String] = []
         for _ in 0..<steps {
             let doc = w.document as? DocumentModel
-            switch random(18) {
+            switch random(21) {
             case 0...3:
                 if let file = pick(files) { way.append(Paths.basename(file)); w.open(file) }
             case 4: way.append("back"); w.goBack()
@@ -107,12 +240,28 @@ enum Snapshots {
                 if let item = pick(w.outline) { way.append("outline"); item.run() }
             case 16:
                 if let c = pick((w.document?.commands ?? []).filter { c in !apart.contains { c.label.hasPrefix($0) } }) { way.append(c.label); c.run() }
+            case 17:
+                guard let search = (doc as? PdfModel)?.view.search else { continue }
+                way.append("find")
+                search.open()
+                search.words = pick(["game", "the", "zero knowledge", "x", ""]) ?? ""
+                await pause(Double(random(3)) / 10)
+                search.step(random(2) == 0 ? 1 : -1)
+                if random(2) == 0 { search.close() }
+            case 18:
+                guard let editor = doc?.editor, editor.ready else { continue }
+                way.append("find in the source")
+                editor.find(replacing: random(3) == 0)
+            case 19:
+                way.append("zoom")
+                w.document?.zoom(pick([Zoom.larger, .larger, .smaller, .usual]) ?? .usual)
             default:
                 way.append("scroll")
                 scroll(to: CGFloat(random(11)) / 10, inspector: random(3) == 0)
             }
             await pause(Double(random(40)) / 100)
         }
+        TextSize.change(.usual)
         say("walked: \(way.joined(separator: ", "))")
         await pause(2)
         for file in files where [.tex, .hop, .anb, .text, .formal].contains(Paths.kind(file)) {
@@ -524,7 +673,8 @@ enum Snapshots {
         await w.openExample()
         await pause(7)
         shoot("02-tex", out)
-        menus()
+        await menus()
+        await keys(w, out)
         w.document?.commands.first { $0.label.hasPrefix("Show the paper") }?.run()
         await pause(2)
         shoot("03-tex-overview", out)
@@ -554,6 +704,7 @@ enum Snapshots {
                 shoot("04d-pdf-proof-end", out)
             }
             await still(pdf, w)
+            await finding(pdf, w, out)
         }
         w.inspectorShown = false
 
@@ -571,6 +722,17 @@ enum Snapshots {
         w.showAtlas()
         await pause(5)
         shoot("07-atlas", out)
+        if let map = w.document as? AtlasCanvas {
+            let size = map.view.k
+            await press("=")
+            await pause(0.8)
+            check("⌘+ makes the atlas larger", map.view.k > size * 1.2)
+            await press("0")
+            await pause(0.8)
+            check("⌘0 fits it into the window", abs(map.view.k - size) < 0.01)
+        } else {
+            check("the menus know the atlas", false)
+        }
         w.showAtlas(focus: "pke")
         await pause(4)
         shoot("08-atlas-focus", out)

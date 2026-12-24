@@ -120,17 +120,24 @@ final class PdfModel: DocumentModel {
 
     override var commands: [DocCommand] {
         [
-            DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass") { [weak self] in self?.overview() },
+            DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass", isMain: true) { [weak self] in self?.overview() },
             DocCommand(label: "Explain the main proof with Claude…", symbol: "sparkles") { [weak self] in self?.explain() },
             DocCommand(label: "Show the links to formal sources", symbol: "link") { [weak self] in self?.showLinks() },
             DocCommand(label: "Ask Kurt about the selection", symbol: "questionmark.bubble") { [weak self] in self?.askSelection() },
             DocCommand(label: "Link the selection to a formal source", symbol: "link.badge.plus") { [weak self] in self?.links.createFromSelection() },
-            DocCommand(label: "Fit the page width", symbol: "arrow.left.and.right") { [weak self] in self?.view.autoScales = true },
+            DocCommand(label: "Fit the page width", symbol: "arrow.left.and.right") { [weak self] in self?.zoom(.usual) },
         ]
     }
 
-    override func primary() { overview() }
     override func save() {}
+
+    override func find(replacing: Bool) -> Bool {
+        view.search.open()
+        return true
+    }
+
+    override var usualSize: String? { "Zoom to Fit" }
+    override func zoom(_ way: Zoom) { view.zoom(way) }
 
     func overview() {
         if let analysis { workspace.show(.overview(analysis: analysis, path: path, dir: "")) }

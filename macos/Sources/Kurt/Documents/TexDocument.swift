@@ -47,18 +47,39 @@ final class TexModel: DocumentModel {
 
     override var commands: [DocCommand] {
         var list = [
-            DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass") { [weak self] in self?.overview() },
+            DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass", isMain: !canCompile) { [weak self] in self?.overview() },
             DocCommand(label: "Explain the main proof with Claude…", symbol: "sparkles") { [weak self] in self?.explain() },
         ]
+        if hasPDF {
+            list.append(DocCommand(label: pane == .pdf ? "Show the typeset page" : "Show the PDF", symbol: "doc.richtext") { [weak self] in self?.switchPane() })
+        }
         if canCompile {
-            list.append(DocCommand(label: "Compile to PDF", symbol: "play") { [weak self] in self?.primary() })
+            list.append(DocCommand(label: "Compile to PDF", symbol: "play", isMain: true) { [weak self] in Task { await self?.compile() } })
             list.append(DocCommand(label: "Show this line in the PDF", symbol: "arrow.right.doc.on.clipboard") { [weak self] in Task { await self?.forward() } })
         }
         return list
     }
 
-    override func primary() {
-        if canCompile { Task { await compile() } } else { overview() }
+    /// Between the typeset page and the PDF that was compiled.
+    private func switchPane() {
+        pane = pane == .pdf ? .preview : .pdf
+        updateToolbar()
+    }
+
+    /// Searches what the person reads: the source, unless the PDF beside it
+    /// or in its place was clicked last. The typeset page follows the source.
+    override func find(replacing: Bool) -> Bool {
+        if let beside { return beside.find(replacing: replacing) }
+        if pane == .pdf, editor?.hasKeys != true, !replacing {
+            pdf.search.open()
+            return true
+        }
+        return super.find(replacing: replacing)
+    }
+
+    override func zoom(_ way: Zoom) {
+        if let beside, beside.view.hasKeys { return beside.zoom(way) }
+        if pane == .pdf, editor?.hasKeys != true { pdf.zoom(way) } else { super.zoom(way) }
     }
 
     func overview() {
@@ -223,10 +244,7 @@ final class TexModel: DocumentModel {
             popover.close()
             workspace.showConcept(m["id"].str)
         case "hover":
-            let r = NSRect(x: m["x"].double ?? 0, y: m["y"].double ?? 0, width: m["w"].double ?? 1, height: m["h"].double ?? 1)
-            // The page is flipped against the web view's coordinates.
-            let flipped = preview.webView.isFlipped ? r : NSRect(x: r.minX, y: preview.webView.bounds.height - r.maxY, width: r.width, height: r.height)
-            popover.show(m["id"].str, lexicon: lexicon, at: flipped, in: preview.webView) { [weak self] id in self?.workspace.showConcept(id) }
+            popover.show(m["id"].str, lexicon: lexicon, at: preview.box(m), in: preview.webView) { [weak self] id in self?.workspace.showConcept(id) }
         case "read":
             let line = m["line"].int ?? 0
             read = line > 0 ? (line, m["part"].double ?? 0) : nil
@@ -352,13 +370,11 @@ final class TexModel: DocumentModel {
         }
         if hasPDF {
             items.append(ToolbarAction(id: "pane", label: pane == .pdf ? "Preview" : "PDF", symbol: pane == .pdf ? "doc.richtext" : "doc.text.image", help: pane == .pdf ? "Show the typeset preview" : "Show the compiled PDF") { [weak self] in
-                guard let self else { return }
-                self.pane = self.pane == .pdf ? .preview : .pdf
-                self.updateToolbar()
+                self?.switchPane()
             })
         }
         if canCompile {
-            items.append(ToolbarAction(id: "compile", label: "Compile", symbol: "play.fill", busy: compiling, help: "Compile to PDF  ⌘↵") { [weak self] in self?.primary() })
+            items.append(ToolbarAction(id: "compile", label: "Compile", symbol: "play.fill", busy: compiling, help: "Compile to PDF  ⌘↵") { [weak self] in Task { await self?.compile() } })
         }
         show(toolbar: items)
     }

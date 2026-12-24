@@ -233,7 +233,7 @@ extension PapersModel: DocumentCommands {
         var list: [DocCommand] = []
         if let id = chosen, let workspace {
             if let p = known(id) {
-                list.append(DocCommand(label: "Open the PDF", symbol: "doc.richtext") { [weak workspace] in
+                list.append(DocCommand(label: "Open the PDF", symbol: "doc.richtext", isMain: true) { [weak workspace] in
                     Task { await workspace?.openPDF(of: p["paper"], file: p["file"].string) }
                 })
             }
@@ -252,9 +252,9 @@ extension PapersModel: DocumentCommands {
         return list
     }
 
-    func primary() {
-        guard let id = chosen, let p = known(id) else { return }
-        Task { await workspace?.openPDF(of: p["paper"], file: p["file"].string) }
+    func find(replacing: Bool) -> Bool {
+        searches += 1
+        return true
     }
 
     func save() {}

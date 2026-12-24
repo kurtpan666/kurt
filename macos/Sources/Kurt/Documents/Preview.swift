@@ -26,11 +26,23 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
         webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsMagnification = true
+        resize()
+        NotificationCenter.default.addObserver(self, selector: #selector(resize), name: TextSize.changed, object: nil)
         if let dir = PreviewController.resources {
             webView.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
         } else {
             webView.loadHTMLString("<p style='font:13px -apple-system;color:#888;padding:30px'>The typeset preview is missing from this build (Resources/Preview).</p>", baseURL: nil)
         }
+    }
+
+    @objc private func resize() { webView.pageZoom = TextSize.scale }
+
+    /// Where something on the page is in its view. The page is flipped
+    /// against that, and counts in points of its own.
+    func box(_ m: JSON) -> NSRect {
+        let k = Double(webView.pageZoom)
+        let r = NSRect(x: (m["x"].double ?? 0) * k, y: (m["y"].double ?? 0) * k, width: (m["w"].double ?? 1) * k, height: (m["h"].double ?? 1) * k)
+        return webView.isFlipped ? r : NSRect(x: r.minX, y: webView.bounds.height - r.maxY, width: r.width, height: r.height)
     }
 
     static var resources: URL? {

@@ -42,6 +42,8 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         initialText = text
         self.ext = ext
         highlighter = Highlighter.forExtension(ext)
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(resize), name: TextSize.changed, object: nil)
     }
 
     var text: String { textView?.string ?? initialText }
@@ -118,6 +120,15 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
 
     func focus() {
         if let tv = textView { tv.window?.makeFirstResponder(tv) }
+    }
+
+    /// Whether what is typed goes to it.
+    var hasKeys: Bool { textView.map { $0.window?.firstResponder === $0 } ?? false }
+
+    /// Shows the field to search the text, or to replace something in it.
+    func find(replacing: Bool) {
+        focus()
+        textView?.find(replacing ? .showReplaceInterface : .showFindInterface)
     }
 
     /// Whether something else is shown in its place. Nothing is typed into it
@@ -231,18 +242,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         tv.isContinuousSpellCheckingEnabled = false
         tv.smartInsertDeleteEnabled = false
         tv.textContainerInset = NSSize(width: 10, height: 14)
-        let font = Self.font
-        tv.font = font
-        let para = NSMutableParagraphStyle()
-        para.minimumLineHeight = Self.row.height
-        para.maximumLineHeight = Self.row.height
-        tv.defaultParagraphStyle = para
-        tv.typingAttributes = [.font: font, .foregroundColor: Palette.ink, .paragraphStyle: para]
         tv.backgroundColor = Palette.paper
         tv.insertionPointColor = Palette.accent
         tv.selectedTextAttributes = [.backgroundColor: Palette.accentSoft]
         tv.string = initialText
-        storage.setAttributes([.font: font, .foregroundColor: Palette.ink, .paragraphStyle: para], range: NSRange(location: 0, length: storage.length))
+        letters = Letters(scale: TextSize.scale)
+        letters.set(tv)
         tv.delegate = self
         textView = tv
 
@@ -260,17 +265,48 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         return scroll
     }
 
-    private static let font = Fonts.mono(13)
+    /// How the text is set. Every line is as high as the others, in whole
+    /// points, whatever fonts its letters come from, and the letters stand in
+    /// its middle: what hangs below them stays within the line and is not cut
+    /// when only the next line is drawn again.
+    @MainActor
+    private struct Letters {
+        let font: NSFont
+        let italic: NSFont
+        let height: CGFloat
+        let baseline: CGFloat
 
-    /// Every line is as high as the others, in whole points, whatever fonts
-    /// its letters come from, and the letters stand in its middle: what hangs
-    /// below them stays within the line and is not cut when only the next
-    /// line is drawn again.
-    private static let row: (height: CGFloat, baseline: CGFloat) = {
-        let letters = font.ascender - font.descender
-        let height = (letters * 1.2).rounded(.up)
-        return (height, ((height - letters) / 2 + font.ascender).rounded())
-    }()
+        init(scale: Double) {
+            font = Fonts.mono((26 * scale).rounded() / 2)
+            italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+            let letters = font.ascender - font.descender
+            height = (letters * 1.2).rounded(.up)
+            baseline = ((height - letters) / 2 + font.ascender).rounded()
+        }
+
+        func set(_ tv: NSTextView) {
+            let lines = NSMutableParagraphStyle()
+            lines.minimumLineHeight = height
+            lines.maximumLineHeight = height
+            let all: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Palette.ink, .paragraphStyle: lines]
+            tv.font = font
+            tv.defaultParagraphStyle = lines
+            tv.typingAttributes = all
+            tv.textStorage?.setAttributes(all, range: NSRange(location: 0, length: tv.textStorage?.length ?? 0))
+        }
+    }
+
+    private var letters = Letters(scale: 1)
+
+    /// The person wants the text larger or smaller. The line with the cursor
+    /// stays where it is.
+    @objc private func resize() {
+        guard let tv = textView else { return }
+        letters = Letters(scale: TextSize.scale)
+        tv.steady(moved: { $0 }) { letters.set(tv) }
+        (tv.enclosingScrollView?.verticalRulerView as? LineNumberRuler)?.resize()
+        highlightAll()
+    }
 
     func layoutManager(
         _ layoutManager: NSLayoutManager,
@@ -280,20 +316,16 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         in textContainer: NSTextContainer,
         forGlyphRange glyphRange: NSRange
     ) -> Bool {
-        lineFragmentRect.pointee.size.height = Self.row.height
-        lineFragmentUsedRect.pointee.size.height = Self.row.height
-        baselineOffset.pointee = Self.row.baseline
+        lineFragmentRect.pointee.size.height = letters.height
+        lineFragmentUsedRect.pointee.size.height = letters.height
+        baselineOffset.pointee = letters.baseline
         return true
-    }
-
-    private var italicFont: NSFont {
-        NSFontManager.shared.convert(Self.font, toHaveTrait: .italicFontMask)
     }
 
     func highlightAll() {
         guard let tv = textView, let lm = tv.layoutManager else { return }
         let s = tv.string as NSString
-        highlighter.apply(to: lm, text: s, range: NSRange(location: 0, length: s.length), italic: italicFont)
+        highlighter.apply(to: lm, text: s, range: NSRange(location: 0, length: s.length), italic: letters.italic)
     }
 
     private func scheduleHighlight() {
@@ -454,6 +486,31 @@ final class KurtTextView: NSTextView {
         NSApp.endUndoStep()
     }
 
+    func find(_ action: NSTextFinder.Action) {
+        // The action is asked of what sends it.
+        let sender = NSMenuItem()
+        sender.tag = action.rawValue
+        performTextFinderAction(sender)
+    }
+
+    /// While the field of the search is there, ⌘G goes to the next place, as
+    /// everywhere on a Mac, and not to the atlas.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if enclosingScrollView?.isFindBarVisible == true, event.charactersIgnoringModifiers?.lowercased() == "g" {
+            switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
+            case .command:
+                find(.nextMatch)
+                return true
+            case [.command, .shift]:
+                find(.previousMatch)
+                return true
+            default:
+                break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         // Tab inserts two spaces in sources; with a selection it indents.
         if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, selectedRange().length == 0 {
@@ -488,13 +545,19 @@ final class LineNumberRuler: NSRulerView {
         self.textView = textView
         super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
         clientView = textView
-        ruleThickness = 46
+        resize()
         NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: NSView.boundsDidChangeNotification, object: nil)
     }
 
     required init(coder: NSCoder) { fatalError("not used") }
 
     @objc private func redraw() { needsDisplay = true }
+
+    /// The numbers are as large as the text, in proportion.
+    func resize() {
+        ruleThickness = (46 * max(1, TextSize.scale)).rounded()
+        needsDisplay = true
+    }
 
     override var isFlipped: Bool { true }
 
@@ -516,7 +579,7 @@ final class LineNumberRuler: NSRulerView {
             i = r.location + 1
         }
         let cursor = (tv.delegate as? EditorController)?.line ?? 0
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 10.5 * TextSize.scale, weight: .regular)
         let byLine = Dictionary(marks.map { ($0.line, $0) }, uniquingKeysWith: { a, b in a.severity == "error" ? a : b })
         var index = chars.location
         let relative = convert(NSPoint.zero, from: tv)

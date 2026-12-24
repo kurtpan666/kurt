@@ -130,7 +130,11 @@ final class OmniModel {
             guard let r = try? await engine.get("/api/search", ["q": q]), mine == seq else { return }
             let concepts = r["concepts"].array.map { c in
                 OmniItem(group: "Concept", label: c["name"].str, detail: c["kind"].str, symbol: "circle.hexagongrid") {
-                    if w.route == .desk { w.showAtlas(focus: c["id"].str) } else { w.showConcept(c["id"].str) }
+                    switch w.route {
+                    case .desk: w.showAtlas(focus: c["id"].str)
+                    case .atlas: w.atlasFocus = c["id"].str
+                    default: w.showConcept(c["id"].str)
+                    }
                 }
             }
             let papers = r["papers"].array.map { PaperHit($0) }.map { hit in

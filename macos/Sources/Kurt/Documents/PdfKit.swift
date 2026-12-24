@@ -117,6 +117,7 @@ final class KurtPDFView: PDFView {
     var onSelectionChange: ((String) -> Void)?
     /// A link to another file, and the place in it.
     var onFile: ((URL, PaperPlace) -> Void)?
+    let search = PdfSearch()
     /// What the link says that was clicked last.
     fileprivate var clicked = ""
     private let links = LinkFollower()
@@ -132,14 +133,27 @@ final class KurtPDFView: PDFView {
         super.init(frame: frame)
         links.view = self
         delegate = links
+        search.view = self
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(pagesChanged), name: .PDFViewVisiblePagesChanged, object: self)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    override var document: PDFDocument? {
+        didSet { search.renew() }
+    }
+
     @objc private func selectionChanged() {
         onSelectionChange?(selectedText)
     }
+
+    @objc private func pagesChanged() { search.paint() }
+
+    /// Whether what is typed goes to it.
+    var hasKeys: Bool { (window?.firstResponder as? NSView)?.isDescendant(of: self) ?? false }
+
+    func takeKeys() { window?.makeFirstResponder(documentView ?? self) }
 
     var selectedText: String { plain(currentSelection) }
 
@@ -274,6 +288,9 @@ final class KurtPDFView: PDFView {
         return place(down: 0.4)
     }
 
+    /// What stands at the upper edge.
+    var top: Place? { place(down: 0) }
+
     private func place(down: Double) -> Place? {
         guard bounds.height > 20, let doc = document, let page = page(for: point(down: down), nearest: true) else { return nil }
         let box = page.bounds(for: displayBox)
@@ -335,6 +352,31 @@ final class KurtPDFView: PDFView {
     func letGo() {
         holdEnds?.cancel()
         held = nil
+    }
+
+    /// Larger and smaller, or as wide as the view. What is read stays where
+    /// it is.
+    func zoom(_ way: Zoom) {
+        let there = place
+        switch way {
+        case .larger: zoomIn(nil)
+        case .smaller: zoomOut(nil)
+        case .usual: autoScales = true
+        }
+        layoutDocumentView()
+        if let there { turn(to: there) }
+    }
+
+    /// Scrolls to a passage, unless it is in sight.
+    func bring(_ passage: PDFSelection) {
+        guard let page = passage.pages.first, let doc = document else { return }
+        let box = passage.bounds(for: page)
+        // Not so near to the edge that the field of the search covers it.
+        if bounds.insetBy(dx: 0, dy: 56).contains(convert(box, from: page)) { return }
+        let all = page.bounds(for: displayBox)
+        turn(to: Place(page: doc.index(for: page) + 1, part: Double((all.maxY - box.midY) / all.height), down: 0.35))
+        // A page may be wider than the view.
+        if !bounds.contains(convert(box, from: page)) { go(to: passage) }
     }
 
     /// The page with this number, if there is one.
@@ -399,10 +441,25 @@ final class KurtPDFView: PDFView {
     }
 }
 
-struct PDFPane: NSViewRepresentable {
+/// A PDF, and over it the field to search it.
+struct PDFPane: View {
     let view: KurtPDFView
-    func makeNSView(context: Context) -> KurtPDFView { view }
-    func updateNSView(_ nsView: KurtPDFView, context: Context) {}
+
+    var body: some View {
+        Pages(view: view)
+            .overlay(alignment: .topTrailing) {
+                if view.search.shown {
+                    FindBar(search: view.search).transition(.opacity.combined(with: .offset(y: -6)))
+                }
+            }
+            .animation(.easeOut(duration: 0.12), value: view.search.shown)
+    }
+
+    private struct Pages: NSViewRepresentable {
+        let view: KurtPDFView
+        func makeNSView(context: Context) -> KurtPDFView { view }
+        func updateNSView(_ nsView: KurtPDFView, context: Context) {}
+    }
 }
 
 /// Finds a concept named by the words under a point of a page: the

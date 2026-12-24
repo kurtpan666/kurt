@@ -187,8 +187,16 @@ class DocumentModel: DocumentCommands {
     var dir: String { Paths.dirname(path) }
 
     var commands: [DocCommand] { [] }
-    func primary() {}
     func save() { Task { await buffer?.save() } }
+
+    func find(replacing: Bool) -> Bool {
+        editor?.find(replacing: replacing)
+        return editor != nil
+    }
+
+    var usualSize: String? { editor == nil ? nil : "Actual Size" }
+    func zoom(_ way: Zoom) { TextSize.change(way) }
+
     func goto(line: Int) { editor?.goto(line: line) }
 
     func visit(_ goal: Goal) {

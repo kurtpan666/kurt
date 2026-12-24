@@ -38,6 +38,8 @@ struct AtlasScreen: View {
             .padding(14)
         }
         .task { await load() }
+        .onAppear { workspace.document = canvas }
+        .onDisappear { if workspace.document === canvas { workspace.document = nil } }
         .onChange(of: workspace.atlasFocus) { focus() }
         .onChange(of: workspace.atlasFootprint) { footprint() }
         .onChange(of: workspace.atlasPath) { showPath(workspace.atlasPath) }

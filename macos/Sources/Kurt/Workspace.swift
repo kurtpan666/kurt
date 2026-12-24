@@ -92,13 +92,17 @@ struct Toast: Identifiable, Equatable {
     static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
 }
 
-/// The commands a document adds while it is open: compile, check, save.
+/// What the menus and the window ask of the open document.
 @MainActor
 protocol DocumentCommands: AnyObject {
+    /// What it adds to the menus and to the palette: compile, check, explain.
     var commands: [DocCommand] { get }
     func save()
-    /// The main action, bound to ⌘↵: compile, check, re-run.
-    func primary()
+    /// Shows the field to search it, if there is something to search.
+    func find(replacing: Bool) -> Bool
+    /// What its usual size is called, if it can be set larger and smaller.
+    var usualSize: String? { get }
+    func zoom(_ way: Zoom)
     func goto(line: Int)
     func visit(_ goal: Goal)
     /// Shows a statement of the paper that was analysed.
@@ -109,6 +113,8 @@ protocol DocumentCommands: AnyObject {
 }
 
 extension DocumentCommands {
+    var usualSize: String? { nil }
+    func zoom(_ way: Zoom) {}
     func visit(_ goal: Goal) {
         if case .line(let line) = goal { goto(line: line) }
     }
@@ -119,6 +125,8 @@ extension DocumentCommands {
 struct DocCommand: Identifiable {
     let label: String
     let symbol: String
+    /// What the document is there for. It is bound to ⌘↵.
+    var isMain = false
     let run: () -> Void
     var id: String { label }
 }
@@ -179,12 +187,13 @@ final class Workspace {
         }
     }
     private var changes = 0
-    /// The same for the menus, which are drawn again when another document
-    /// is open.
+    /// The same for whatever is drawn again when another document is open.
     var current: (any DocumentCommands)? {
         _ = changes
         return document
     }
+    /// The window it is in.
+    @ObservationIgnored weak var window: NSWindow?
 
     /// The atlas: what is assumed, and what to show.
     var hypotheses: [String] {
@@ -313,6 +322,11 @@ final class Workspace {
     /// Where the person was in a document when they left it.
     func bookmark(in path: String) -> Bookmark? { Self.bookmarks[url(path).path] }
     func keep(_ mark: Bookmark, in path: String) { Self.bookmarks[url(path).path] = mark }
+
+    /// Looks for something in what is open, or else everywhere.
+    func find(replacing: Bool = false) {
+        if document?.find(replacing: replacing) != true { openPalette() }
+    }
 
     func ask(_ q: String) { go(.ask(q)) }
 

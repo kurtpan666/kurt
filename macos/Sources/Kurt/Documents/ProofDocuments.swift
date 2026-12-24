@@ -22,7 +22,9 @@ final class CheckedSourceModel: DocumentModel {
         super.init(path: path, workspace: workspace)
     }
 
-    override func primary() { Task { await check() } }
+    override var commands: [DocCommand] {
+        [DocCommand(label: "Check", symbol: "checkmark.seal", isMain: true) { [weak self] in Task { await self?.check() } }]
+    }
 
     func load() async throws {
         _ = try await loadEditor { [weak self] _ in
