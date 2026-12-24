@@ -4,8 +4,8 @@
 //! text, decompose it into definitions, theorems, lemmas and proofs, recover
 //! the dependency graph, recognise the concepts, assumptions, models and
 //! techniques it uses, extract its claims, confront them with the knowledge
-//! base, and go through each proof sentence by sentence. The output is a [`PaperAnalysis`] that the web interface
-//! renders next to the PDF.
+//! base, and go through each proof sentence by sentence. The output is a
+//! [`PaperAnalysis`], which the application shows beside the paper.
 
 /// Changes whenever the reading of a PDF changes, so that cached analyses
 /// made by an older reader are not reused.

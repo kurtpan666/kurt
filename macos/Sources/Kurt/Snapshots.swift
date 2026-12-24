@@ -213,6 +213,9 @@ enum Snapshots {
         w.showAtlas(focus: "pke")
         await pause(4)
         shoot("08-atlas-focus", out)
+        scroll(to: 0.45, inspector: true)
+        await pause(1)
+        shoot("08a-concept", out)
 
         w.home()
         w.hypotheses = ["holds(io)", "holds(owf)"]
