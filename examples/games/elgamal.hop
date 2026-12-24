@@ -17,5 +17,6 @@ proof elgamal_ind_cpa {
   advantage = |Pr[G0] - 1/2|
   claim Adv[DDH](B)
 
-  concrete Adv[DDH] = 2^-128
+  price DDH = 128   # bits; a 256-bit elliptic curve
+  target 128
 }

@@ -19,5 +19,6 @@ proof naor_hiding {
   advantage = |Pr[G0] - Pr[G3]|
   claim Adv[PRG](D1) + Adv[PRG](D2)
 
-  concrete Adv[PRG] = 2^-128
+  price PRG = 128
+  target 128
 }

@@ -16,5 +16,9 @@ proof selective_to_adaptive {
   advantage = |Pr[G0] - 1/2|
   claim 2^n * Adv[SelIBE](B)
 
-  concrete n = 64, Adv[SelIBE] = 2^-128
+  # Guessing the identity costs its whole length: to keep 128 bits the
+  # selective scheme has to be 192 bits strong.
+  concrete n = 64
+  price SelIBE = 128
+  target 128
 }

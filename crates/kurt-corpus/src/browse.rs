@@ -141,10 +141,9 @@ pub struct Facets {
     pub show: Vec<Count>,
 }
 
-/// A paper somebody broke, and by what.
+/// A question or a doubt nobody has answered, and the paper it is about.
 #[derive(Clone, Debug, Serialize)]
 pub struct OpenConcern {
-    #[serde(flatten)]
     pub concern: Concern,
     pub paper: Paper,
 }
@@ -159,6 +158,10 @@ pub struct OpenProblems {
 
 static YEARED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(.*?)[\s,'’]*\b((?:19|20)\d{2})\b.*$").expect("valid regex"));
+
+/// "ePrint 2019/550", "Cryptology ePrint Archive, Paper 2019/550".
+static EPRINT_NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)eprint[^\n]{0,40}?\b((?:19|20)\d{2})/(\d{1,5})\b").expect("valid regex"));
 
 /// "CRYPTO 2025" → ("CRYPTO", 2025). Preprint archives are not venues.
 pub fn venue_parts(venue: &str) -> Option<(String, Option<u16>)> {
@@ -516,6 +519,32 @@ impl Corpus {
             return None;
         }
         self.papers.iter().find(|p| normalize::title_key(&p.title) == key)
+    }
+
+    /// The papers behind the entries of a bibliography, where the corpus has
+    /// them: known by the title in an entry, or by its ePrint number.
+    pub fn cited(&self, entries: &[&str]) -> Vec<Option<&Paper>> {
+        let titles: Vec<(String, &Paper)> = self
+            .papers
+            .iter()
+            .map(|p| (format!(" {} ", normalize::title_key(&p.title)), p))
+            .filter(|(t, _)| t.len() >= 18 && t.split_whitespace().count() >= 3)
+            .collect();
+        entries
+            .iter()
+            .map(|entry| {
+                let text = format!(" {} ", normalize::title_key(entry));
+                titles
+                    .iter()
+                    .filter(|(t, _)| text.contains(t.as_str()))
+                    .max_by_key(|(t, _)| t.len())
+                    .map(|x| x.1)
+                    .or_else(|| {
+                        let number = EPRINT_NUMBER.captures(entry)?;
+                        self.get(&format!("eprint:{}/{}", &number[1], &number[2]))
+                    })
+            })
+            .collect()
     }
 
     /// Papers related to `id`: linked to it, on the same subjects, by the

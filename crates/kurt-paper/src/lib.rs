@@ -3,16 +3,17 @@
 //! Reading a cryptography paper the way a careful referee would: extract the
 //! text, decompose it into definitions, theorems, lemmas and proofs, recover
 //! the dependency graph, recognise the concepts, assumptions, models and
-//! techniques it uses, extract its claims, and confront them with the
-//! knowledge base. The output is a [`PaperAnalysis`] that the web interface
+//! techniques it uses, extract its claims, confront them with the knowledge
+//! base, and go through each proof sentence by sentence. The output is a [`PaperAnalysis`] that the web interface
 //! renders next to the PDF.
 
 /// Changes whenever the reading of a PDF changes, so that cached analyses
 /// made by an older reader are not reused.
-pub const READER_VERSION: u32 = 2;
+pub const READER_VERSION: u32 = 3;
 
 pub mod claims;
 pub mod critique;
+pub mod explain;
 pub mod extract;
 pub mod games;
 pub mod layout;
@@ -28,6 +29,7 @@ use sha2::{Digest, Sha256};
 
 pub use claims::{Claim, extract_claim};
 pub use critique::{AdviceItem, CheckStatus, ClaimCheck, ClaimReport, Direction};
+pub use explain::{Explanation, Footing, Reading};
 pub use extract::{ExtractError, ExtractedText, PdfMeta, extract, has_pdftotext};
 pub use games::{GameSketch, SketchCheck, game_names};
 pub use segment::{Anchor, BibEntry, Element, ElementKind, ProofBlock, Section, Structure, segment};
@@ -116,6 +118,9 @@ pub struct PaperAnalysis {
     pub advice: Vec<AdviceItem>,
     pub directions: Vec<Direction>,
     pub game_sketches: Vec<GameSketch>,
+    /// A close reading of every statement: what it rests on and how its proof
+    /// goes.
+    pub reading: Reading,
     pub bibliography: Vec<BibEntry>,
     pub warnings: Vec<String>,
     pub kb_digest: String,
@@ -340,6 +345,8 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
     let mentioned: Vec<String> = uses.keys().cloned().collect();
     let directions = critique::directions(kb, &claim_reports, &mentioned);
 
+    let reading = explain::read(kb, &elements, &sketches, &structure.bibliography);
+
     let mut concepts: Vec<ConceptUse> = uses.into_values().collect();
     concepts.sort_by(|a, b| b.in_statements.cmp(&a.in_statements).then(b.count.cmp(&a.count)));
 
@@ -366,6 +373,7 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
         advice,
         directions,
         game_sketches: sketches,
+        reading,
         bibliography: structure.bibliography.clone(),
         warnings,
         kb_digest: kb.theory().digest().to_string(),

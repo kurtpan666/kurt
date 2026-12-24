@@ -330,6 +330,16 @@ fn looking_through_the_corpus() {
     assert_eq!(open.concerns[0].concern.anchor.as_deref(), Some("§3.1"));
     assert_eq!(c.open_problems(Some("lattice")).broken.len(), 0);
 
+    // The works in a bibliography, by title or by ePrint number.
+    let cited = c.cited(&[
+        "Ada Example. A Hash-Based Argument with an Invented Weakness. Preprint, 2024.",
+        "Cryptology ePrint Archive, Paper 2023/573, 2023.",
+        "Nobody. A paper that is not here.",
+    ]);
+    let ids: Vec<Option<&str>> = cited.iter().map(|p| p.map(|p| p.id.as_str())).collect();
+    assert_eq!(ids, [Some("eprint:2024/9001"), Some("eprint:2023/573"), None]);
+    assert!(cited[0].unwrap().reported()[0].starts_with("broken by "));
+
     // Linked papers are not repeated among the related ones.
     let related = c.related("eprint:2023/9004", 5);
     assert!(related.iter().all(|h| h.paper.id != "eprint:2025/9003" && h.paper.id != "eprint:2025/9002"));

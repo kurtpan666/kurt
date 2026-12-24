@@ -139,6 +139,15 @@ fn short_hash(s: &str) -> String {
 }
 
 impl Paper {
+    /// What was reported about this paper itself, in words ("broken by X").
+    pub fn reported(&self) -> Vec<String> {
+        self.relations
+            .iter()
+            .filter(|r| r.direction == "in" && matches!(r.kind.as_str(), "breaks" | "fixes" | "supersedes"))
+            .map(Relation::describe)
+            .collect()
+    }
+
     /// Fills derived fields: identifiers found in links and text, PDF and
     /// page links, the stable id, and cleaned-up text.
     pub fn finish(mut self) -> Paper {

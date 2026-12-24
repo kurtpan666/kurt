@@ -350,14 +350,15 @@ impl Poly {
 impl Poly {
     /// Terms in display order: positive before negative, then higher degree,
     /// advantage terms and larger powers of two first. Small constant powers
-    /// of two are folded back into the coefficient.
+    /// of two are folded back into the coefficient, but h/2^20 stays as it is.
     pub fn display_terms(&self) -> Vec<(Mono, Q)> {
         let mut items: Vec<(Mono, Q)> = self
             .terms
             .iter()
             .map(|(m, q)| {
-                if m.pow2.coeffs.is_empty() && m.pow2.constant != 0 && m.pow2.constant.abs() <= 20 {
-                    let k = m.pow2.constant;
+                let k = m.pow2.constant;
+                let least = if m.vars.is_empty() && m.advs.is_empty() { -20 } else { -6 };
+                if m.pow2.coeffs.is_empty() && k != 0 && (least..=20).contains(&k) {
                     let p = Q::int(1i128 << k.unsigned_abs());
                     let folded = if k > 0 { q.mul(p) } else { q.div(p) };
                     if let Ok(c) = folded {

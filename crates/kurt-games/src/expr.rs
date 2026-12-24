@@ -414,8 +414,8 @@ pub fn eval_log2(ast: &Ast, a: &Assignment) -> Result<f64, ExprError> {
     })
 }
 
-/// Evaluates an expression that may be negative (used for exponents).
-fn eval_signed(ast: &Ast, a: &Assignment) -> Result<f64, ExprError> {
+/// Evaluates an expression that may be negative (exponents, prices in bits).
+pub fn eval_signed(ast: &Ast, a: &Assignment) -> Result<f64, ExprError> {
     Ok(match ast {
         Ast::Num { value } => Q::parse(value).map(Q::to_f64).ok_or_else(|| ExprError::Semantic("bad number".into()))?,
         Ast::Var { name } => *a.vars.get(name).ok_or_else(|| ExprError::Semantic(format!("no value for `{name}`")))?,

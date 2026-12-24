@@ -46,9 +46,10 @@ pub async fn analyze(State(s): State<Shared>, Json(b): Json<PdfBody>) -> ApiResu
         };
         // The corpus record of the same paper, for what was reported about
         // it (broken, fixed, superseded): known from the download, or by
-        // its title.
+        // its title; and what was reported about the works it cites.
         let corpus = {
             let c = s.corpus.read().map_err(ApiError::internal)?;
+            super::evidence::confront(&c, &mut out);
             let title = out["analysis"]["title"].as_str().unwrap_or("");
             s.downloads.id_of(&digest).and_then(|id| c.get(&id)).or_else(|| c.by_title(title)).cloned()
         };

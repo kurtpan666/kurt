@@ -59,6 +59,19 @@ async fn answers_are_checked() {
     assert_eq!(proof["verified"], true);
     assert!(!proof["steps"].as_array().unwrap().is_empty());
 
+    // What the answer rests on: here every hypothesis is needed.
+    let ask = json!({ "goal": proof["goal"], "hypotheses": v["hypotheses"] });
+    let (s, e) = call(&app, "POST", "/api/ask/evidence", Some(ask)).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    let e = &e["evidence"];
+    assert_eq!(e["hypotheses"].as_array().unwrap().len(), 2);
+    assert!(e["hypotheses"].as_array().unwrap().iter().all(|h| h["needed"] == true), "{e}");
+    assert!(!e["results"].as_array().unwrap().is_empty());
+    let (s, _) = call(&app, "POST", "/api/ask/evidence", Some(json!({ "goal": "implies(owf, X)" }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = call(&app, "POST", "/api/ask/evidence", Some(json!({ "goal": "holds(pke)" }))).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
     // The certificate exports and re-checks.
     let cert = proof["certificate"].clone();
     let (s, v) = call(&app, "POST", "/api/proof/check", Some(json!({ "certificate": cert }))).await;

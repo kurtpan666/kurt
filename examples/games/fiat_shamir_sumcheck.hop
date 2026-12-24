@@ -4,13 +4,16 @@
 # probability at most (q + 1) · v · d / |F|, for v variables of individual
 # degree d over a field of size |F| = 2^f.
 #
-# The concrete numbers show why 64-bit fields are far too small and why even
-# a 128-bit field leaves only about 57 bits against 2^64 hash queries.
+# The queries are the attacker's own hashing, so they grow with its work and
+# the bound has a level: with a 128-bit field it reaches 1 only after about
+# 2^121 hash calls, a little short of 128 bits. A 64-bit field would fall to
+# 2^57 calls. At the 2^64 queries given below the bound is 2^-57.
 
 proof fs_sumcheck_soundness {
   title "Fiat-Shamir sumcheck: state-restoration soundness"
   adversary P
-  poly q, v, d
+  work q
+  poly v, d
   bits f
 
   game G0 "FS-sumcheck with a random oracle; P outputs a proof of a false claim"
@@ -23,4 +26,5 @@ proof fs_sumcheck_soundness {
   claim (q + 1) * v * d / 2^f
 
   concrete q = 2^64, v = 30, d = 3, f = 128
+  target 128
 }

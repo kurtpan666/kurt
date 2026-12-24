@@ -83,6 +83,7 @@ async fn the_library_follows_snark_express() {
     let v = app.get("/api/corpus/open").await;
     assert_eq!((v["broken"].as_array().unwrap().len(), v["concerns"].as_array().unwrap().len()), (1, 1));
     assert_eq!(v["concerns"][0]["paper"]["id"], "eprint:2024/9001");
+    assert_eq!(v["concerns"][0]["concern"]["anchor"], "§3.1");
     let v = app.get("/api/corpus/resolve?id=https://news.snark.express/paper/12").await;
     assert_eq!(v["id"], "eprint:2023/573");
 
@@ -151,4 +152,27 @@ async fn papers_are_cited_in_the_document() {
 
     let (s, _) = app.call("POST", "/api/corpus/cite", Some(json!({ "id": "se:24", "path": "x.hop" }))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn proofs_are_confronted_with_the_library() {
+    let app = app();
+    app.post("/api/corpus/sync", json!({})).await;
+    let tex = "\\documentclass{article}\n\\newtheorem{lemma}{Lemma}\n\\newtheorem{theorem}{Theorem}\n\\begin{document}\n\\begin{lemma}\\label{l}The argument is sound.\\end{lemma}\n\\begin{proof}By \\cite{Ex24}.\\end{proof}\n\\begin{theorem}The system is sound.\\end{theorem}\n\\begin{proof}By Lemma~\\ref{l}, a prover that cheats is caught with the probability that the lemma states, and repeating the protocol makes this probability as close to one as we like, so that the system we have described is sound against every prover that runs in polynomial time.\\end{proof}\n\\begin{thebibliography}{9}\n\\bibitem{Ex24} Ada Example. A hash-based argument with an invented weakness. ePrint 2024/9001.\n\\bibitem{KS23} A. Kothapalli and S. Setty. HyperNova: Recursive arguments for customizable constraint systems. 2023.\n\\end{thebibliography}\n\\end{document}\n";
+    std::fs::create_dir_all(&app.desk).unwrap();
+    std::fs::write(app.desk.join("p.tex"), tex).unwrap();
+    // Fresh and from memory, the analysis says the same.
+    for _ in 0..2 {
+        let v = app.post("/api/tex/analyze", json!({ "path": "p.tex" })).await;
+        assert_eq!(v["cited"]["Ex24"]["standing"], "broken", "{}", v["cited"]);
+        assert_eq!(v["cited"]["KS23"]["id"], "eprint:2023/573");
+        let reading = &v["analysis"]["reading"];
+        let note = &reading["notes"][0];
+        assert_eq!((note["kind"].as_str(), note["element"].as_str()), (Some("reported"), Some("lemma-1")), "{reading}");
+        assert!(note["text"].as_str().unwrap().contains("[Ex24], reported broken by "), "{note}");
+        // The theorem rests on it through the lemma.
+        assert_eq!(reading["statements"]["theorem-1"]["notes"][0]["kind"], "reported");
+        assert_eq!(reading["statements"]["theorem-1"]["imports"], json!(["Ex24"]));
+        assert_eq!(reading["notes"].as_array().unwrap().iter().filter(|n| n["kind"] == "reported").count(), 1);
+    }
 }

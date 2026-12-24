@@ -3,6 +3,7 @@
 pub mod atlas;
 pub mod cite;
 pub mod corpus;
+pub mod evidence;
 pub mod formal;
 pub mod fs;
 pub mod kb;
@@ -56,6 +57,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/kb/lint", get(kb::lint))
         .route("/api/search", get(kb::search))
         .route("/api/ask", post(kb::ask))
+        .route("/api/ask/evidence", post(evidence::evidence))
         .route("/api/oracle", post(oracle::propose))
         .route("/api/proof/graph", post(kb::proof_graph_handler))
         .route("/api/proof/check", post(kb::check_certificate))

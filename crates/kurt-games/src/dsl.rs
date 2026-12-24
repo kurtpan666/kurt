@@ -13,12 +13,19 @@
 //!   final G2 = 1/2
 //!   advantage = |Pr[G0] - 1/2|
 //!   claim Adv[DDH](B)
+//!   price DDH = 128
+//!   target 128
 //! }
 //! ```
+//!
+//! `poly` declares counts and `bits` lengths; `work` declares counts that grow
+//! with what the attacker computes, such as its hash queries. `price` says how
+//! many bits a problem is taken to cost, `concrete` gives the other numbers.
 
 use serde::Serialize;
 
 use crate::expr::{Ast, parse};
+use crate::margins::problem_key;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct GameDecl {
@@ -92,6 +99,15 @@ pub struct Concrete {
     pub line: usize,
 }
 
+/// What a problem is taken to cost, in bits: `price DDH = 128`.
+#[derive(Clone, Debug, Serialize)]
+pub struct Price {
+    /// `X`, or `X(B)` for one reduction only.
+    pub target: String,
+    pub value: Ast,
+    pub line: usize,
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ProofSpec {
     pub name: String,
@@ -99,6 +115,8 @@ pub struct ProofSpec {
     pub adversary: String,
     pub security: String,
     pub poly_vars: Vec<String>,
+    /// Those of the `poly_vars` that grow with the attacker's work.
+    pub work_vars: Vec<String>,
     pub bit_vars: Vec<String>,
     pub assumptions: Vec<String>,
     pub games: Vec<GameDecl>,
@@ -107,6 +125,9 @@ pub struct ProofSpec {
     pub advantage: Option<AdvantageDecl>,
     pub claim: Option<(Ast, usize)>,
     pub concrete: Vec<Concrete>,
+    pub prices: Vec<Price>,
+    /// The level wanted, in bits.
+    pub target: Option<(Ast, usize)>,
     pub line: usize,
 }
 
@@ -211,6 +232,11 @@ pub fn parse_proofs(src: &str) -> Result<Vec<ProofSpec>, DslError> {
             "adversary" => p.adversary = ident(rest, line)?,
             "security" => p.security = ident(rest, line)?,
             "poly" => p.poly_vars.extend(list(rest, line)?),
+            "work" => {
+                let names = list(rest, line)?;
+                p.poly_vars.extend(names.iter().filter(|n| !p.poly_vars.contains(n)).cloned().collect::<Vec<_>>());
+                p.work_vars.extend(names);
+            }
             "bits" => p.bit_vars.extend(list(rest, line)?),
             "assume" => p.assumptions.extend(list(rest, line)?),
             "game" => {
@@ -264,6 +290,15 @@ pub fn parse_proofs(src: &str) -> Result<Vec<ProofSpec>, DslError> {
                     p.concrete.push(Concrete { target: target.trim().to_string(), value: expr(value, line)?, line });
                 }
             }
+            "price" => {
+                for item in split_top_level(rest) {
+                    let (target, value) = item.split_once('=').ok_or_else(|| err(line, "expected `problem = bits`"))?;
+                    let target = problem_key(target);
+                    ident(target.split('(').next().unwrap_or(""), line)?;
+                    p.prices.push(Price { target, value: expr(value, line)?, line });
+                }
+            }
+            "target" => p.target = Some((expr(rest.trim_start_matches('='), line)?, line)),
             other => return Err(err(line, format!("unknown statement `{other}`"))),
         }
     }

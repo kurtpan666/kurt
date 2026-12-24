@@ -11,6 +11,7 @@
 
 pub mod advice;
 pub mod concepts;
+pub mod evidence;
 pub mod lexicon;
 pub mod lint;
 pub mod maps;

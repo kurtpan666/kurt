@@ -58,16 +58,23 @@ pub async fn analyze(State(s): State<Shared>, Json(b): Json<AnalyzeBody>) -> Api
             key_src.push_str(&load(f).unwrap_or_default());
         }
         let key = sha256_hex(key_src.as_bytes());
+        // What the library says of the works cited is not part of the
+        // analysis: papers are reported broken at any time.
+        let confront = |v: &mut Value| -> Result<(), ApiError> {
+            super::evidence::confront(&*s.corpus.read().map_err(ApiError::internal)?, v);
+            Ok(())
+        };
         if let Some(hit) = s.memo.get(&key) {
             let mut v = (*hit).clone();
             v["path"] = json!(path);
             v["cached"] = json!(true);
+            confront(&mut v)?;
             return Ok(Json(v));
         }
 
         let analysis = kurt_paper::analyze_tex(&s.kb, &doc, &key[..16]);
         let layout = dep_layout(&analysis.graph);
-        let out = json!({
+        let mut out = json!({
             "path": path,
             "root": root,
             "analysis": analysis,
@@ -87,6 +94,7 @@ pub async fn analyze(State(s): State<Shared>, Json(b): Json<AnalyzeBody>) -> Api
             "elapsed_ms": start.elapsed().as_secs_f64() * 1000.0,
         });
         s.memo.put(key, Arc::new(out.clone()));
+        confront(&mut out)?;
         Ok(Json(out))
     })
     .await

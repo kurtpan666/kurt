@@ -35,6 +35,10 @@ enum Command {
         assume: Vec<String>,
         #[arg(long, default_value_t = 20)]
         limit: usize,
+        /// Say what each answer rests on: the results and hypotheses it
+        /// cannot do without.
+        #[arg(long)]
+        evidence: bool,
         /// Print the full JSON response (certificates included).
         #[arg(long)]
         json: bool,
@@ -56,6 +60,10 @@ enum Command {
     /// Analyse a paper: a PDF or its LaTeX source.
     Analyze {
         paper: PathBuf,
+        /// Read one statement closely, e.g. `"Theorem 3.2"`: what it rests
+        /// on, and its proof sentence by sentence.
+        #[arg(long)]
+        read: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -211,10 +219,12 @@ fn main() -> anyhow::Result<()> {
         .init();
     let command = &cli.command;
     match command {
-        Command::Ask { question, assume, limit, json } => ask(&cli, question, assume, *limit, *json),
+        Command::Ask { question, assume, limit, evidence, json } => {
+            ask(&cli, question, assume, *limit, *evidence, *json)
+        }
         Command::Export { atom, assume, target, run } => export(&cli, atom, assume, target, *run),
         Command::Check { certificate } => check(&cli, certificate),
-        Command::Analyze { paper, json } => analyze(&cli, paper, *json),
+        Command::Analyze { paper, read, json } => analyze(&cli, paper, read.as_deref(), *json),
         Command::Games { file, json, easycrypt, smt } => games(file, *json, *easycrypt, *smt),
         Command::Protocol { file, out, run } => protocol(file, out.as_deref(), *run),
         Command::Tools { json } => tools(*json),
@@ -239,7 +249,7 @@ fn print_proof(p: &reason::Proof, indent: &str) {
     }
 }
 
-fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, json: bool) -> anyhow::Result<()> {
+fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: bool, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let interp = kurt_kb::nl::interpret(&kb, question);
     let Some(query) = interp.query.clone() else {
@@ -274,10 +284,35 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, json: bool) -
         println!("{}. {}", i + 1, if b.is_empty() { "yes".to_string() } else { b.join(", ") });
         for p in &a.proofs {
             print_proof(p, "   ");
+            if evidence {
+                print_evidence(&kb, &p.goal, &hyps, "     ")?;
+            }
         }
     }
     if r.truncated {
         println!("(more answers exist; raise --limit)");
+    }
+    Ok(())
+}
+
+/// What an answer hangs on: each result and hypothesis, asked for again
+/// without it.
+fn print_evidence(kb: &KnowledgeBase, goal: &kurt_kernel::Term, hyps: &[String], indent: &str) -> anyhow::Result<()> {
+    let Some(e) = kurt_kb::evidence::evidence(kb, goal, &reason::parse_hypotheses(hyps)?)? else { return Ok(()) };
+    println!("{indent}Rests on:");
+    for r in &e.results {
+        let role = if r.essential {
+            "the answer hangs on it".to_string()
+        } else {
+            format!("can do without it, by [{}]", r.instead.join("], ["))
+        };
+        println!("{indent}  [{}] for {}; {role}", r.key, r.used_for.join("; "));
+    }
+    for h in &e.hypotheses {
+        println!("{indent}  assumed: {}; {}", h.text, if h.needed { "needed" } else { "not needed" });
+    }
+    for u in &e.unproven {
+        println!("{indent}  not a theorem ({:?}): {}", u.status, u.text);
     }
     Ok(())
 }
@@ -320,7 +355,7 @@ fn check(cli: &Cli, path: &Path) -> anyhow::Result<()> {
     }
 }
 
-fn analyze(cli: &Cli, paper: &Path, json: bool) -> anyhow::Result<()> {
+fn analyze(cli: &Cli, paper: &Path, read: Option<&str>, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let is_tex = paper.extension().is_some_and(|e| e == "tex");
     let a = if is_tex {
@@ -339,6 +374,9 @@ fn analyze(cli: &Cli, paper: &Path, json: bool) -> anyhow::Result<()> {
         let text = kurt_paper::extract(&bytes)?;
         kurt_paper::analyze(&kb, &text, &kurt_paper::paper_id(&bytes))
     };
+    if let Some(name) = read {
+        return read_closely(&a, name, json);
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&a)?);
         return Ok(());
@@ -383,6 +421,12 @@ fn analyze(cli: &Cli, paper: &Path, json: bool) -> anyhow::Result<()> {
             println!("  {}: {} ({} of {} hops read); {verdict}", g.element, g.games.join(" -> "), g.hops_read, g.hops);
         }
     }
+    if !a.reading.notes.is_empty() {
+        println!("\nFor a careful reader (more with --read \"Theorem 1\"):");
+        for n in &a.reading.notes {
+            println!("  {}: {}", heading_of(&a, &n.element), n.text);
+        }
+    }
     if !a.advice.is_empty() {
         println!("\nAdvice:");
         for x in &a.advice {
@@ -391,6 +435,59 @@ fn analyze(cli: &Cli, paper: &Path, json: bool) -> anyhow::Result<()> {
     }
     for w in &a.warnings {
         println!("warning: {w}");
+    }
+    Ok(())
+}
+
+fn heading_of(a: &kurt_paper::PaperAnalysis, id: &str) -> String {
+    a.elements.iter().find(|e| e.element.id == id).map_or_else(|| id.to_string(), |e| e.heading.clone())
+}
+
+/// One statement: what it rests on, and its proof sentence by sentence.
+fn read_closely(a: &kurt_paper::PaperAnalysis, name: &str, json: bool) -> anyhow::Result<()> {
+    let id = name.trim().to_lowercase().replace(' ', "-");
+    let Some((e, x)) = a.elements.iter().find(|e| e.element.id == id).zip(a.reading.statements.get(&id)) else {
+        let known: Vec<&str> = a.reading.statements.keys().map(String::as_str).collect();
+        bail!("no statement `{name}`; the paper has {}", known.join(", "));
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(x)?);
+        return Ok(());
+    }
+    println!("{}\n{}\n\n{}", e.heading, e.element.statement, x.standing);
+    if !x.rests_on.is_empty() {
+        println!("\nRests on:");
+        for s in &x.rests_on {
+            let how = serde_json::to_value(s.footing)?;
+            let via = if s.direct { "" } else { ", through another statement" };
+            println!("  {}: {}{via}", s.heading, how.as_str().unwrap_or_default());
+        }
+    }
+    for h in &x.hypotheses {
+        let places: Vec<String> = h.steps.iter().map(|i| (i + 1).to_string()).collect();
+        let through: Vec<String> = h.through.iter().map(|id| heading_of(a, id)).collect();
+        let place = match (places.is_empty(), through.is_empty()) {
+            (true, true) => "not named by the proof".to_string(),
+            (false, _) => format!("enters in step {}", places.join(", ")),
+            (true, false) => format!("enters through {}", through.join(", ")),
+        };
+        println!("\n{}: {place}", h.name);
+    }
+    if !x.steps.is_empty() {
+        println!("\nThe proof:");
+    }
+    for (i, s) in x.steps.iter().enumerate() {
+        if let Some(part) = &s.part {
+            println!("  {part}");
+        }
+        let role = s.role.map(|r| format!("[{r}] ")).unwrap_or_default();
+        println!("  {:>2}. {role}{}", i + 1, s.text);
+    }
+    if !x.notes.is_empty() {
+        println!("\nFor a careful reader:");
+        for n in &x.notes {
+            println!("  {}{}", n.text, n.step.map(|i| format!(" (step {})", i + 1)).unwrap_or_default());
+        }
     }
     Ok(())
 }
@@ -407,12 +504,34 @@ fn games(file: &Path, json: bool, easycrypt: bool, smt: bool) -> anyhow::Result<
         println!("{}{}", r.name, r.title.as_ref().map(|t| format!(": {t}")).unwrap_or_default());
         println!("  chain: {}", r.chain.join(" -> "));
         println!("  advantage <= {}", r.derived);
-        println!("  {}", serde_json::to_string(&r.negligibility)?);
+        println!(
+            "  {}",
+            match r.negligibility {
+                kurt_games::Negligibility::Negligible => "negligible",
+                kurt_games::Negligibility::Conditional => "negligible only under sub-exponential hardness",
+                kurt_games::Negligibility::NotNegligible => "not negligible",
+            }
+        );
         if let Some(c) = &r.claim {
-            println!("  claim: {}", serde_json::to_string(c)?);
+            let rest = c.residual.as_deref().map(|x| format!(", short of {x}")).unwrap_or_default();
+            println!("  claim {}: {}{rest}", c.claim, if c.holds { "holds" } else { "NOT shown" });
+        }
+        if !r.planted.is_empty() {
+            let noticed = r.planted.iter().filter(|p| p.noticed).count();
+            println!("  planted errors: {noticed} of {} noticed", r.planted.len());
+            for p in r.planted.iter().filter(|p| !p.noticed) {
+                println!("    line {}: {}: {}", p.line, p.error, p.meaning.as_deref().unwrap_or("unnoticed"));
+            }
+        }
+        if let Some(m) = &r.margins {
+            print_margins(m);
         }
         if let Some(c) = &r.concrete {
-            println!("  concrete security: {:.1} bits", c.security_bits);
+            println!("  at the numbers given the bound is 2^{:.1}", c.log2_bound);
+        }
+        println!("  still to be proved:");
+        for s in &r.steps {
+            println!("    line {}: {}", s.line, s.lemma);
         }
         for w in &r.warnings {
             println!("  warning: {w}");
@@ -425,6 +544,29 @@ fn games(file: &Path, json: bool, easycrypt: bool, smt: bool) -> anyhow::Result<
         }
     }
     Ok(())
+}
+
+fn print_margins(m: &kurt_games::Margins) {
+    match (m.level, m.margin) {
+        (Some(l), Some(d)) => println!("  level: {l:.1} bits, {:+.1} against the target of {}", d, m.target),
+        _ => println!("  level: no amount of work helps the attacker"),
+    }
+    for t in &m.terms {
+        let on = if t.problems.is_empty() { "search".to_string() } else { t.problems.join(", ") };
+        let loss = t.loss.map(|l| format!(", loses {l:.1} bits")).unwrap_or_default();
+        let place = if t.binds { "decides the level".to_string() } else { format!("{:.1} bits to spare", t.reserve) };
+        println!("    {:6.1}  {} ({on}{loss}): {place}", t.level, t.term);
+    }
+    if let Some(e) = m.online {
+        println!("  online error: 2^{e:.1}, however much the attacker computes");
+    }
+    for n in &m.needs {
+        let what = if n.problem { format!("the price of {}", n.name) } else { n.name.clone() };
+        println!("  to reach the target: {what} from {} to {}", n.now, n.needed);
+    }
+    for t in &m.stuck {
+        println!("  no parameter of the proof makes {t} small enough");
+    }
 }
 
 fn protocol(file: &Path, out: Option<&Path>, run: bool) -> anyhow::Result<()> {
