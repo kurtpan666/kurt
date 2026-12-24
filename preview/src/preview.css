@@ -20,7 +20,7 @@
 }
 
 * { box-sizing: border-box; }
-html { background: var(--paper-2); }
+html { background: var(--paper-2); overflow-anchor: none; }
 body { margin: 0; padding: 28px 24px 30vh; color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 .paper { max-width: 720px; margin: 0 auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; box-shadow: var(--shadow-1); padding: 56px 64px 72px; font: 16.5px/1.52 var(--tex); color: var(--ink); text-align: justify; hyphens: auto; }
 .paper .blk { border-radius: 3px; transition: background .5s; margin-left: -10px; padding-left: 10px; margin-right: -10px; padding-right: 10px; }

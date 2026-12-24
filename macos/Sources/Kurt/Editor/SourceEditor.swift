@@ -85,27 +85,17 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
     /// Makes the changes of another program. The cursor stays where it is in
     /// the text, and so do the lines on screen.
     func apply(_ edits: [TextEdit]) {
-        guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else {
+        guard let tv = textView else {
             initialText = TextEdit.apply(edits, to: initialText)
             onChange?(initialText)
             return
         }
-        func top(of character: Int) -> CGFloat {
-            let length = (tv.string as NSString).length
-            guard length > 0 else { return 0 }
-            let glyph = lm.glyphIndexForCharacter(at: min(character, length - 1))
-            return lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
-        }
-        let origin = tv.textContainerOrigin
-        let seen = lm.glyphRange(forBoundingRect: tv.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
-        let first = lm.characterRange(forGlyphRange: seen, actualGlyphRange: nil).location
-        let before = top(of: first)
         let sel = tv.selectedRange()
         let from = TextEdit.moved(sel.location, by: edits)
         let to = TextEdit.moved(NSMaxRange(sel), by: edits)
-        tv.change(edits, selecting: NSRange(location: from, length: max(0, to - from)), named: "Change by Another Program")
-        let shift = top(of: TextEdit.moved(first, by: edits)) - before
-        if shift != 0 { tv.scroll(NSPoint(x: tv.visibleRect.minX, y: max(0, tv.visibleRect.minY + shift))) }
+        tv.steady(moved: { TextEdit.moved($0, by: edits) }) {
+            tv.change(edits, selecting: NSRange(location: from, length: max(0, to - from)), named: "Change by Another Program")
+        }
     }
 
     func goto(line: Int, select: Bool = true) {
@@ -395,11 +385,50 @@ final class KurtTextView: NSTextView {
         }
     }
 
-    /// Makes changes in several places as one, which is undone in one step.
+    /// How far down the text the line with `character` begins.
+    func top(of character: Int) -> CGFloat {
+        guard let lm = layoutManager, let length = textStorage?.length, length > 0 else { return 0 }
+        let glyph = lm.glyphIndexForCharacter(at: min(character, length - 1))
+        return lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+    }
+
+    /// Does `work`, which moves the lines, and scrolls so that the line with
+    /// the cursor is where it was on screen, or the first one when the cursor
+    /// is out of sight. `moved` says where a character is afterwards.
+    func steady(moved: (Int) -> Int, _ work: () -> Void) {
+        guard let lm = layoutManager, let tc = textContainer else { return work() }
+        let origin = textContainerOrigin
+        let y = visibleRect.minY
+        let glyphs = lm.glyphRange(forBoundingRect: visibleRect.offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
+        let seen = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let cursor = selectedRange().location
+        let character = cursor >= seen.location && cursor <= NSMaxRange(seen) ? cursor : seen.location
+        let before = top(of: character)
+        work()
+        let target = max(0, y + top(of: moved(character)) - before)
+        guard abs(target - visibleRect.minY) > 0.5 else { return }
+        // The view is only as high as the text that has been laid out.
+        if target + visibleRect.height > frame.height {
+            lm.ensureLayout(for: tc)
+            sizeToFit()
+        }
+        scroll(NSPoint(x: visibleRect.minX, y: target))
+    }
+
+    /// When the view gets narrower or wider, its lines break anew.
+    override func setFrameSize(_ newSize: NSSize) {
+        if newSize.width != frame.width, visibleRect.minY > 0 {
+            steady(moved: { $0 }) { super.setFrameSize(newSize) }
+        } else {
+            super.setFrameSize(newSize)
+        }
+    }
+
+    /// Makes changes in several places as one, which is undone in one step,
+    /// apart from what was typed before it and after it.
     func change(_ edits: [TextEdit], selecting selection: NSRange, named name: String) {
         guard !edits.isEmpty, let storage = textStorage else { return }
-        // What is typed next does not count as part of what was typed before.
-        breakUndoCoalescing()
+        endUndoStep()
         let ranges = edits.map { NSValue(range: NSRange(location: $0.at, length: $0.length)) }
         guard shouldChangeText(inRanges: ranges, replacementStrings: edits.map { $0.text }) else { return }
         storage.beginEditing()
@@ -411,6 +440,15 @@ final class KurtTextView: NSTextView {
         setSelectedRange(NSRange(location: start, length: min(selection.length, storage.length - start)))
         didChangeText()
         undoManager?.setActionName(name)
+        endUndoStep()
+    }
+
+    /// Ends what one undo takes back. AppKit does so after each event, which
+    /// is too late for a change that comes between two events: it would be
+    /// undone together with what was typed around it.
+    private func endUndoStep() {
+        breakUndoCoalescing()
+        if let undo = undoManager, undo.groupsByEvent, undo.groupingLevel == 1 { undo.endUndoGrouping() }
     }
 
     override func keyDown(with event: NSEvent) {

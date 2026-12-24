@@ -1,5 +1,6 @@
 import AppKit
 import KurtKit
+import PDFKit
 import SwiftUI
 import WebKit
 
@@ -28,6 +29,13 @@ enum Snapshots {
 
     /// The run fails when one of these is wrong.
     private static func check(_ what: String, _ right: Bool) { say("\(right ? "right" : "wrong"): \(what)") }
+
+    /// The same for a text. The log says where it goes wrong.
+    private static func check(_ what: String, _ text: String, is expected: String) {
+        guard text != expected else { return check(what, true) }
+        let same = zip(text.utf16, expected.utf16).prefix { $0 == $1 }.count
+        check("\(what) (\(text.utf16.count) characters instead of \(expected.utf16.count), the first \(same) alike)", false)
+    }
 
     /// The library: with the papers of the site when it answers, else with
     /// those of the knowledge base. The log says which.
@@ -137,6 +145,37 @@ enum Snapshots {
         shoot("28b-paper-got", out)
     }
 
+    private static func measure(_ script: String, in page: WKWebView) async -> Double {
+        await withCheckedContinuation { done in
+            page.evaluateJavaScript(script) { value, _ in done.resume(returning: (value as? Double) ?? .nan) }
+        }
+    }
+
+    /// The inspector goes and comes back, and the lines break anew: the line
+    /// with the cursor stays where it is, and so does its place in the page.
+    private static func steady(_ w: Workspace) async {
+        guard let tex = w.document as? TexModel, let editor = tex.editor, let view = editor.textView else {
+            return check("a document to look at", false)
+        }
+        let at = (editor.text as NSString).range(of: "\\begin{construction}").location
+        editor.place(at: at)
+        await pause(1.5)
+        let line = editor.line
+        func places() async -> (CGFloat, Double, CGFloat) {
+            let page = await measure("[...document.querySelectorAll('#paper > *')].filter((b) => +b.dataset.l <= \(line)).pop().getBoundingClientRect().top", in: tex.preview.webView)
+            return (view.top(of: at) - view.visibleRect.minY, page, view.frame.width)
+        }
+        let before = await places()
+        for (shown, what) in [(false, "goes"), (true, "comes back")] {
+            w.inspectorShown = shown
+            await pause(1)
+            let now = await places()
+            say("the inspector \(what): the line at \(now.0) and \(now.1), before \(before.0) and \(before.1), in \(now.2) points")
+            check("the line with the cursor stays when the inspector \(what)", abs(now.0 - before.0) < 2)
+            check("and so does its place in the page", abs(now.1 - before.1) < 3)
+        }
+    }
+
     /// Finding a paper from a document, and citing it where the cursor is.
     private static func citing(_ w: Workspace, _ out: URL) async {
         guard let tex = w.document as? TexModel, let editor = tex.editor else { return say("no document to cite in") }
@@ -150,9 +189,15 @@ enum Snapshots {
         guard let engine = w.engine,
               let r = try? await engine.get("/api/corpus/search", ["q": "commitment", "limit": "1"]),
               let id = r["hits"][0]["paper"]["id"].string else { return say("no paper to cite") }
+        let before = editor.text
         await w.cite(id)
         await pause(2.5)
         shoot("26-cited", out)
+        let cited = editor.text
+        editor.textView?.undoManager?.undo()
+        check("a citation is undone in one step", editor.text, is: before)
+        editor.textView?.undoManager?.redo()
+        check("and comes back in one", editor.text, is: cited)
     }
 
     /// A document that another program changes while it is being typed in.
@@ -174,10 +219,13 @@ enum Snapshots {
         await pause(2)
         check("what was typed and what was written elsewhere are both kept", editor.text == line + typed && disk() == editor.text)
         check("the cursor is still behind what was typed", editor.location == cursor + (line as NSString).length)
+        insert("% Typed after it.\n", at: (editor.text as NSString).length)
         view.undoManager?.undo()
-        check("the change from elsewhere is undone by itself", editor.text == typed)
+        check("what was typed last is undone by itself", editor.text, is: line + typed)
         view.undoManager?.undo()
-        check("and then what was typed", editor.text == before)
+        check("then the change from elsewhere", editor.text, is: typed)
+        view.undoManager?.undo()
+        check("then what was typed before it", editor.text, is: before)
         await tex.buffer?.save()
 
         insert("% Mine. ", at: 0)
@@ -215,6 +263,7 @@ enum Snapshots {
         w.document?.commands.first { $0.label.hasPrefix("Show the paper") }?.run()
         await pause(2)
         shoot("03-tex-overview", out)
+        await steady(w)
         w.inspectorShown = false
         await citing(w, out)
         await together(w, out)
@@ -239,6 +288,14 @@ enum Snapshots {
                 await pause(1)
                 shoot("04d-pdf-proof-end", out)
             }
+            func place() -> String {
+                guard let spot = pdf.view.currentDestination, let page = spot.page, let doc = pdf.view.document else { return "nowhere" }
+                return "page \(doc.index(for: page) + 1) at \(Int(spot.point.y))"
+            }
+            let before = place()
+            w.inspectorShown = false
+            await pause(1)
+            say("the PDF is on \(place()) when the inspector goes, before \(before)")
         }
         w.inspectorShown = false
 

@@ -21,7 +21,7 @@
 import "katex/dist/katex.min.css";
 import "./preview.css";
 
-import { Renderer, type BibItem } from "./render";
+import { Renderer, type BibItem, type Block } from "./render";
 
 interface Lexicon {
   folded: Record<string, string>;
@@ -50,34 +50,78 @@ let base = "";
 let badgeList: Badge[] = [];
 let lexicon: Lexicon | null = null;
 
+/** The lines of the source that a block and its parts come from. */
+const LINES = / data-(?:l|e|line|stmt)="(\d+)"/g;
+
+function element(b: Block): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "blk";
+  wrap.innerHTML = b.html;
+  for (const img of wrap.querySelectorAll<HTMLImageElement>("img[data-src]")) {
+    img.src = `kurt-file:///${encodeURI((base ? base + "/" : "") + img.dataset.src)}`;
+  }
+  return wrap;
+}
+
+/** Makes `e` show `html`, if that differs from `was` in its lines only. */
+function shifted(e: HTMLElement, was: string, html: string): boolean {
+  if (was.replace(LINES, "") !== html.replace(LINES, "")) return false;
+  const lines = [...html.matchAll(LINES)].map((m) => m[1]);
+  const marks = [...e.querySelectorAll("[data-l], [data-line], [data-stmt]")]
+    .flatMap((n) => [...n.attributes])
+    .filter((a) => /^data-(l|e|line|stmt)$/.test(a.name));
+  if (marks.length !== lines.length) return false;
+  marks.forEach((a, i) => (a.value = lines[i]));
+  return true;
+}
+
+/** Puts `b` where `e` is. A statement keeps its verdict while it is edited. */
+function replace(e: HTMLElement, b: Block): HTMLElement {
+  const other = element(b);
+  const [from, to] = [e, other].map((x) => x.querySelectorAll(".thm[data-stmt]"));
+  if (from.length === to.length) from.forEach((n, i) => to[i].append(...n.querySelectorAll(":scope > .stmt-badge")));
+  e.replaceWith(other);
+  return other;
+}
+
 function render(text: string, bib: BibItem[], dir: string): void {
   const t0 = performance.now();
+  if (base !== dir) shown = [];
   base = dir;
   const result = renderer.render(text, bib);
   const blocks = result.blocks;
-  const kids = paper.children;
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i];
-    const cur = kids[i] as HTMLElement | undefined;
-    if (cur && shown[i] === b.html) {
-      if (cur.dataset.l !== String(b.line)) ((cur.dataset.l = String(b.line)), (cur.dataset.e = String(b.end)));
-      continue;
-    }
-    const wrap = document.createElement("div");
-    wrap.className = "blk";
-    wrap.dataset.l = String(b.line);
-    wrap.dataset.e = String(b.end);
-    wrap.innerHTML = b.html;
-    for (const img of wrap.querySelectorAll<HTMLImageElement>("img[data-src]")) {
-      img.src = `kurt-file:///${encodeURI((base ? base + "/" : "") + img.dataset.src)}`;
-    }
-    if (cur) cur.replaceWith(wrap);
-    else paper.append(wrap);
-    shown[i] = b.html;
+  while (paper.children.length > shown.length) paper.lastElementChild!.remove();
+  let looked = held?.block.closest<HTMLElement>(".blk") ?? null;
+  const top = looked?.getBoundingClientRect().top ?? 0;
+  // Blocks come and go where the first difference is, and the others are
+  // compared one by one: a new paragraph costs one block, wherever it is.
+  let head = 0;
+  while (head < Math.min(shown.length, blocks.length) && shown[head] === blocks[head].html) head++;
+  for (let n = shown.length - blocks.length; n > 0; n--) {
+    const gone = paper.children[head] as HTMLElement;
+    if (looked === gone) looked = (gone.nextElementSibling ?? gone.previousElementSibling) as HTMLElement | null;
+    gone.remove();
   }
-  while (paper.children.length > blocks.length) paper.lastElementChild!.remove();
-  shown.length = blocks.length;
-  paintBadges();
+  const fresh = blocks.slice(head, head + Math.max(0, blocks.length - shown.length));
+  const next = paper.children[head] ?? null;
+  for (const b of fresh) paper.insertBefore(element(b), next);
+  shown.splice(head, Math.max(0, shown.length - blocks.length), ...fresh.map((b) => b.html));
+  blocks.forEach((b, i) => {
+    let e = paper.children[i] as HTMLElement;
+    if (shown[i] !== b.html && !shifted(e, shown[i], b.html)) {
+      const other = replace(e, b);
+      if (looked === e) looked = other;
+      e = other;
+    }
+    shown[i] = b.html;
+    if (e.dataset.l !== String(b.line)) e.dataset.l = String(b.line);
+    if (e.dataset.e !== String(b.end)) e.dataset.e = String(b.end);
+  });
+  if (looked && held) {
+    if (!held.block.isConnected) held = { block: looked, part: 0, y: top };
+    const by = looked.getBoundingClientRect().top - top;
+    if (Math.abs(by) >= 1) underway() ? keep() : jump(by);
+  }
   post({
     type: "rendered",
     ms: performance.now() - t0,
@@ -101,6 +145,63 @@ function paintBadges(): void {
     node.append(btn);
   }
 }
+
+// --- keeping the place
+//
+// WebKit lets the page slide when something above the window changes its
+// height: a paragraph is added, or the pane gets narrower and the lines break
+// anew. Here what is looked at stays where it is.
+
+/** The point `part` of the way down `block` is `y` pixels down the window. */
+let held: { block: HTMLElement; part: number; y: number } | null = null;
+/** Until when the page is on its way to what is held. */
+let arrival = 0;
+/** Where the page was put last by this code. */
+let put = -1;
+
+const underway = () => performance.now() < arrival;
+
+function hold(y: number): void {
+  const kids = paper.children;
+  if (!kids.length) return void (held = null);
+  let [from, to] = [0, kids.length - 1];
+  while (from < to) {
+    const mid = (from + to + 1) >> 1;
+    if (kids[mid].getBoundingClientRect().top <= y) from = mid;
+    else to = mid - 1;
+  }
+  const block = kids[from] as HTMLElement;
+  const r = block.getBoundingClientRect();
+  held = { block, part: r.height ? (y - r.top) / r.height : 0, y };
+}
+
+function jump(by: number): void {
+  window.scrollTo({ top: window.scrollY + by, behavior: "instant" });
+  put = window.scrollY;
+}
+
+function keep(): void {
+  if (!held?.block.isConnected) return;
+  const r = held.block.getBoundingClientRect();
+  jump(r.top + held.part * r.height - Math.min(held.y, window.innerHeight - 40));
+}
+
+window.addEventListener("resize", keep);
+document.fonts.addEventListener("loadingdone", keep);
+paper.addEventListener("load", keep, true);
+window.addEventListener("wheel", () => (arrival = 0), { passive: true });
+window.addEventListener("pointerdown", (e) => ((arrival = 0), hold(e.clientY)));
+window.addEventListener(
+  "scroll",
+  () => {
+    clearHover();
+    if (underway() || Math.abs(window.scrollY - put) < 1) return;
+    // Whoever is at the top of the page stays there.
+    if (window.scrollY <= 0) held = null;
+    else hold(window.innerHeight * 0.4);
+  },
+  { passive: true },
+);
 
 // --- where the cursor is
 
@@ -126,7 +227,15 @@ function sync(line: number, force: boolean): void {
   flashTimer = window.setTimeout(() => b.classList.remove("here"), 1400);
   const r = b.getBoundingClientRect();
   const h = window.innerHeight;
-  if (force || r.top < 40 || r.bottom > h - 40) window.scrollTo({ top: window.scrollY + r.top - h * 0.3, behavior: "smooth" });
+  held = { block: b, part: 0, y: r.top };
+  if (!force && r.top >= 40 && r.bottom <= h - 40) return;
+  held.y = h * 0.3;
+  arrival = performance.now() + 900;
+  // Of a long way, only the end is shown.
+  const way = r.top - held.y;
+  const top = window.scrollY + way;
+  if (Math.abs(way) > 2 * h) window.scrollTo({ top: top - Math.sign(way) * h * 0.7, behavior: "instant" });
+  window.scrollTo({ top, behavior: "smooth" });
 }
 
 paper.addEventListener("dblclick", (e) => {
@@ -209,7 +318,6 @@ paper.addEventListener("mouseleave", () => {
   clearTimeout(timer);
   timer = window.setTimeout(clearHover, 220);
 });
-window.addEventListener("scroll", () => clearHover(), { passive: true });
 
 window.kurt = {
   render,
