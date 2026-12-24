@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::workspace::{Workspace, sha256_hex, write_atomically};
+use crate::workspace::{Workspace, sha256_hex, turn};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Download {
@@ -37,7 +37,7 @@ impl Downloads {
         let Ok(mut list) = self.list.lock() else { return Ok(()) };
         list.retain(|x| x.digest != d.digest || x.file != d.file);
         list.push(d);
-        write_atomically(&self.path, &serde_json::to_vec(&*list)?)
+        turn().write(&self.path, &serde_json::to_vec(&*list)?).map(|_| ())
     }
 
     /// The corpus id of the paper a PDF is a copy of.

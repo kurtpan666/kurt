@@ -39,8 +39,7 @@ impl Shelf {
             return Some(bib);
         }
         // Read without the lock: other documents need not wait.
-        let bytes = std::fs::read(path).ok()?;
-        let bib = Arc::new(Bib::read(&String::from_utf8_lossy(&bytes)));
+        let bib = Arc::new(Bib::read(&kurt_tex::encoding::read(path).ok()?));
         let mut all = self.0.lock().ok()?;
         all.retain(|v| v.path != path);
         all.insert(0, Volume { path: path.to_path_buf(), version, bib: bib.clone() });

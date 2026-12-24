@@ -16,6 +16,7 @@ pub mod downloads;
 pub mod error;
 pub mod layout;
 pub mod memo;
+pub mod merge;
 pub mod shelf;
 pub mod workspace;
 

@@ -8,12 +8,14 @@ use axum::extract::State;
 use kurt_corpus::{Paper, bibtex, normalize};
 use kurt_tex::bib::{Bib, BibItem, plain};
 use kurt_tex::doc::{dir_of, join_path};
+use kurt_tex::encoding::decode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::tex::{Opened, open};
 use crate::Shared;
 use crate::error::{ApiError, ApiResult, blocking};
+use crate::workspace;
 
 #[derive(Debug, Deserialize)]
 pub struct CiteBody {
@@ -104,7 +106,7 @@ fn end_of_list(text: &str) -> Option<(usize, usize)> {
 }
 
 pub async fn cite(State(s): State<Shared>, Json(b): Json<CiteBody>) -> ApiResult<Value> {
-    let path = crate::workspace::clean(&b.path)?;
+    let path = workspace::clean(&b.path)?;
     blocking(move || {
         let p = {
             let c = s.corpus.read().map_err(ApiError::internal)?;
@@ -224,10 +226,11 @@ fn item(p: &Paper) -> String {
 /// Adds an entry at the end of a `.bib` file, creating it when needed.
 fn append(s: &Shared, rel: &str, entry: &str) -> Result<(), ApiError> {
     let abs = s.workspace.resolve(rel)?;
-    let mut text = match std::fs::read_to_string(&abs) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        // Never rewrite a file that could not be read as text.
+    let turn = workspace::turn();
+    let (mut text, encoding) = match std::fs::read(&abs) {
+        Ok(b) => decode(&b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        // Never rewrite a file that could not be read.
         Err(e) => return Err(ApiError::BadRequest(format!("`{rel}` cannot be added to: {e}"))),
     };
     if !text.is_empty() {
@@ -236,7 +239,7 @@ fn append(s: &Shared, rel: &str, entry: &str) -> Result<(), ApiError> {
     }
     text.push_str(entry.trim());
     text.push('\n');
-    crate::workspace::write_atomically(&abs, text.as_bytes()).map_err(ApiError::internal)
+    turn.write_text(&abs, &text, encoding).map(|_| ()).map_err(ApiError::internal)
 }
 
 #[cfg(test)]

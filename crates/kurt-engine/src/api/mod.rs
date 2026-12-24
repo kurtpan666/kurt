@@ -31,6 +31,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/fs/read", get(fs::read))
         .route("/api/fs/stat", get(fs::stat))
         .route("/api/fs/write", put(fs::write).layer(DefaultBodyLimit::max(64 << 20)))
+        .route("/api/fs/merge", post(fs::merge).layer(DefaultBodyLimit::max(128 << 20)))
         .route("/api/fs/create", post(fs::create))
         .route("/api/fs/rename", post(fs::rename))
         .route("/api/fs/delete", post(fs::delete))

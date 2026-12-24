@@ -231,6 +231,11 @@ async fn papers_are_cited_in_the_document() {
     let v = app.post("/api/corpus/cite", ask).await;
     assert_eq!((v["key"].as_str(), v["added"].as_bool()), (Some("KS23"), Some(false)));
     assert_eq!(read("a/local.bib"), bib);
+    // An old file takes the entry in its own encoding.
+    std::fs::write(app.desk.join("a/local.bib"), b"@misc{x, title={G\xF6del}}\n").unwrap();
+    app.post("/api/corpus/cite", json!({ "id": "eprint:2023/573", "path": "a/main.tex" })).await;
+    let old = std::fs::read(app.desk.join("a/local.bib")).unwrap();
+    assert!(old.starts_with(b"@misc{x, title={G\xF6del}}\n\n@misc{KS23,\n"));
 
     // Without one: the file, and the lines that bring it in.
     write("b.tex", body);

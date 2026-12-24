@@ -196,6 +196,11 @@ async fn the_workspace_is_a_folder() {
         call(&app, "POST", "/api/fs/rename", Some(json!({ "from": "notes/elgamal.hop", "to": "proofs/elgamal.hop" })))
             .await;
     assert_eq!(s, StatusCode::OK, "{v}");
+    // The links of a PDF to formal sources stay with it.
+    std::fs::write(desk.join("proofs/a.pdf"), "%PDF-").unwrap();
+    std::fs::write(desk.join("proofs/a.pdf.links.json"), "{}").unwrap();
+    call(&app, "POST", "/api/fs/rename", Some(json!({ "from": "proofs/a.pdf", "to": "proofs/b.pdf" }))).await;
+    assert!(desk.join("proofs/b.pdf.links.json").is_file() && !desk.join("proofs/a.pdf.links.json").exists());
     let (s, v) = call(&app, "POST", "/api/fs/delete", Some(json!({ "path": "proofs" }))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert!(!desk.join("proofs").exists());
@@ -318,6 +323,87 @@ async fn documents_compile_when_tex_is_installed() {
     assert_eq!(v["root"], "bad/main.tex");
     let item = &v["log"]["items"][0];
     assert_eq!((item["file"].as_str(), item["line"].as_u64()), (Some("bad/part.tex"), Some(3)), "{v}");
+}
+
+/// A paper from before UTF-8 is shown as it was meant, compiled, and written
+/// back as it was, byte for byte.
+#[tokio::test]
+async fn old_encodings_stay() {
+    let (app, dir) = app();
+    let file = dir.path().join("desk/old.tex");
+    let old =
+        b"\\documentclass{article}\n\\usepackage[latin1]{inputenc}\n\\begin{document}\nG\xF6del\n\\end{document}\n";
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, old).unwrap();
+    let read = || async {
+        let req = Request::get("/api/fs/read?path=old.tex&text=true").body(Body::empty()).unwrap();
+        let (s, headers, bytes) = send(&app, req).await;
+        assert_eq!(s, StatusCode::OK);
+        let header = |name: &str| headers[name].to_str().unwrap().to_string();
+        (String::from_utf8(bytes).unwrap(), header("x-kurt-encoding"), header("x-kurt-version"))
+    };
+    let (text, encoding, version) = read().await;
+    assert!(text.contains("\nGödel\n") && encoding == "windows-1252", "{encoding}: {text}");
+    if !kurt_tex::engine::detect().is_empty() {
+        let (s, v) = call(&app, "POST", "/api/tex/compile", Some(json!({ "path": "old.tex" }))).await;
+        assert!(s == StatusCode::OK && v["pdf_version"].is_string(), "{v}");
+    }
+
+    let uri = format!("/api/fs/write?path=old.tex&encoding={encoding}");
+    let (s, v) = put(&app, &format!("{uri}&base={version}"), &text.replace("Gödel", "Gödel, Erdös")).await;
+    assert_eq!((s, v["encoding"].as_str(), &v["lacked"]), (StatusCode::OK, Some("windows-1252"), &Value::Null));
+    let now = std::fs::read(&file).unwrap();
+    assert!(now.windows(11).any(|w| w == b"G\xF6del, Erd\xF6") && now.len() == old.len() + 7);
+    assert_eq!(read().await.2, v["version"].as_str().unwrap());
+
+    // What the old encoding lacks is not lost: the file becomes UTF-8.
+    let (s, v) = put(&app, &uri, "Gödel λ\n").await;
+    assert_eq!((s, v["encoding"].as_str(), v["lacked"].as_str()), (StatusCode::OK, Some("utf-8"), Some("λ")));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Gödel λ\n");
+    let (s, _) = put(&app, "/api/fs/write?path=old.tex&encoding=ebcdic", "x").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
+/// What is typed in Kurt and what another program writes both count.
+#[tokio::test]
+async fn two_changes_to_a_file_go_together() {
+    let (app, dir) = app();
+    let file = dir.path().join("desk/notes/a.tex");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let on_disk = || std::fs::read_to_string(&file).unwrap();
+    let was = "One.\n\nTwo.\n\nThree.\n";
+    let merge = |text: &str, clash: Option<&str>| {
+        let body = json!({ "path": "notes/a.tex", "text": text, "was": was, "encoding": "utf-8", "clash": clash });
+        call(&app, "POST", "/api/fs/merge", Some(body))
+    };
+    let (s, _) = merge(was, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    std::fs::write(&file, "Zero.\nOne.\n\nTwo.\n\nThree.\n").unwrap();
+    let (s, v) = put(&app, "/api/fs/write?path=notes/a.tex&base=1-1&encoding=utf-8", "One.\n\n2.\n\nThree.\n").await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    let (s, v) = merge("One.\n\n2.\n\nThree.\n", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["edits"], json!([{ "at": 0, "length": 0, "text": "Zero.\n" }]));
+    assert_eq!(on_disk(), "Zero.\nOne.\n\n2.\n\nThree.\n");
+    let uri = format!("/api/fs/write?path=notes/a.tex&encoding=utf-8&base={}", v["version"].as_str().unwrap());
+    let (s, _) = put(&app, &uri, "Zero.\nOne.\n\nzwei.\n\nThree.\n").await;
+    assert_eq!(s, StatusCode::OK);
+
+    // The same line changed twice: nothing happens until somebody decides.
+    let mine = "One.\n\ndeux.\n\nThree.\n\nFour.\n";
+    let (s, v) = merge(mine, None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert_eq!(on_disk(), "Zero.\nOne.\n\nzwei.\n\nThree.\n");
+    let (s, v) = merge(mine, Some("aside")).await;
+    assert_eq!((s, v["aside"].as_str()), (StatusCode::OK, Some("notes/a 2.tex")), "{v}");
+    assert_eq!(std::fs::read_to_string(file.with_file_name("a 2.tex")).unwrap(), mine);
+    assert_eq!(on_disk(), "Zero.\nOne.\n\nzwei.\n\nThree.\n");
+    let (s, v) = merge(mine, Some("theirs")).await;
+    assert_eq!((s, on_disk().as_str()), (StatusCode::OK, "Zero.\nOne.\n\nzwei.\n\nThree.\n\nFour.\n"), "{v}");
+    assert_eq!(v["edits"].as_array().unwrap().len(), 2);
+    let (s, _) = merge(mine, Some("mine")).await;
+    assert_eq!((s, on_disk().as_str()), (StatusCode::OK, "Zero.\nOne.\n\ndeux.\n\nThree.\n\nFour.\n"));
 }
 
 #[tokio::test]

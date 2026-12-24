@@ -1,17 +1,21 @@
 //! The files of the workspace.
 
+use std::path::Path;
+
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use kurt_corpus::Paper;
+use kurt_tex::encoding::{Encoding, decode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Shared;
 use crate::downloads::Download;
 use crate::error::{ApiError, ApiResult, blocking};
+use crate::merge::{self, Side};
 use crate::workspace::{self, EXAMPLE, version_of};
 
 #[derive(Debug, Deserialize)]
@@ -21,6 +25,17 @@ pub struct PathQuery {
     /// has changed since.
     #[serde(default)]
     base: Option<String>,
+    /// How the file is encoded that the text in the body is for.
+    #[serde(default)]
+    encoding: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReadQuery {
+    path: String,
+    /// The file is a text: send it as UTF-8, and say how it is encoded.
+    #[serde(default)]
+    text: bool,
 }
 
 pub async fn list(State(s): State<Shared>) -> ApiResult<Value> {
@@ -71,7 +86,7 @@ fn content_type(path: &str) -> String {
     if text || ct.type_() == "text" { "text/plain; charset=utf-8".to_string() } else { ct.essence_str().to_string() }
 }
 
-pub async fn read(State(s): State<Shared>, Query(q): Query<PathQuery>) -> Result<Response, ApiError> {
+pub async fn read(State(s): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Response, ApiError> {
     let abs = s.workspace.resolve(&q.path)?;
     let meta = tokio::fs::metadata(&abs).await.map_err(|_| ApiError::NotFound(format!("no file `{}`", q.path)))?;
     if meta.is_dir() {
@@ -81,12 +96,17 @@ pub async fn read(State(s): State<Shared>, Query(q): Query<PathQuery>) -> Result
         return Err(ApiError::BadRequest("the file is larger than 256 MB".into()));
     }
     let bytes = tokio::fs::read(&abs).await.map_err(ApiError::internal)?;
+    let (bytes, encoding) = match q.text.then(|| decode(&bytes)) {
+        Some((text, e)) => (text.into_bytes(), e.name()),
+        None => (bytes, "bytes"),
+    };
     Ok((
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, content_type(&q.path)),
             (header::CACHE_CONTROL, "no-store".to_string()),
             (header::HeaderName::from_static("x-kurt-version"), version_of(&meta)),
+            (header::HeaderName::from_static("x-kurt-encoding"), encoding.to_string()),
             (header::HeaderName::from_static("x-content-type-options"), "nosniff".to_string()),
         ],
         Body::from(bytes),
@@ -104,13 +124,30 @@ pub async fn stat(State(s): State<Shared>, Query(q): Query<PathQuery>) -> ApiRes
     }
 }
 
-/// `PUT /api/fs/write?path=...&base=...` with the content as the body.
+/// How a client says a file is encoded.
+fn encoding(name: &str) -> Result<Encoding, ApiError> {
+    Encoding::from_name(name).ok_or_else(|| ApiError::BadRequest(format!("no encoding `{name}`")))
+}
+
+fn cannot_write(rel: &str, e: &std::io::Error) -> ApiError {
+    let why = match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "it is protected".to_string(),
+        std::io::ErrorKind::StorageFull => "the disk is full".to_string(),
+        _ => e.to_string(),
+    };
+    ApiError::Internal(format!("{} was not saved: {why}", rel.rsplit('/').next().unwrap_or(rel)))
+}
+
+/// `PUT /api/fs/write?path=...&base=...` with the content as the body. A
+/// text comes with the `encoding` that the file was read in. When that one
+/// `lacked` a character, the file is UTF-8 from then on.
 pub async fn write(State(s): State<Shared>, Query(q): Query<PathQuery>, body: Bytes) -> Result<Response, ApiError> {
     let abs = s.workspace.resolve(&q.path)?;
     if abs == s.workspace.root() {
         return Err(ApiError::BadRequest("give a file path".into()));
     }
     blocking(move || {
+        let turn = workspace::turn();
         if let (Some(base), Ok(meta)) = (&q.base, std::fs::metadata(&abs)) {
             let current = version_of(&meta);
             if &current != base {
@@ -121,9 +158,79 @@ pub async fn write(State(s): State<Shared>, Query(q): Query<PathQuery>, body: By
                     .into_response());
             }
         }
-        workspace::write_atomically(&abs, &body).map_err(ApiError::internal)?;
-        let meta = std::fs::metadata(&abs).map_err(ApiError::internal)?;
-        Ok(Json(json!({ "version": version_of(&meta), "size": meta.len() })).into_response())
+        let Some(name) = &q.encoding else {
+            let version = turn.write(&abs, &body).map_err(|e| cannot_write(&q.path, &e))?;
+            return Ok(Json(json!({ "version": version })).into_response());
+        };
+        let text = std::str::from_utf8(&body).map_err(ApiError::bad)?;
+        let written = turn.write_text(&abs, text, encoding(name)?);
+        Ok(Json(written.map_err(|e| cannot_write(&q.path, &e))?).into_response())
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MergeBody {
+    path: String,
+    /// The text as it is in the editor,
+    text: String,
+    /// and as it was in the file when the two were last the same.
+    was: String,
+    encoding: String,
+    /// What to do when both changed the same lines: by default, nothing.
+    #[serde(default)]
+    clash: Option<Clash>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Clash {
+    /// What is in the editor counts,
+    Mine,
+    /// or what is in the file.
+    Theirs,
+    /// The text of the editor goes into a file of its own.
+    Aside,
+}
+
+/// Brings a text that is being edited and its file together when another
+/// program changed the file. The answer has what is to change in the editor.
+pub async fn merge(State(s): State<Shared>, Json(b): Json<MergeBody>) -> Result<Response, ApiError> {
+    let abs = s.workspace.resolve(&b.path)?;
+    blocking(move || {
+        let turn = workspace::turn();
+        let gone = |_| ApiError::NotFound(format!("no file `{}`", b.path));
+        let version = version_of(&std::fs::metadata(&abs).map_err(gone)?);
+        let (theirs, found) = decode(&std::fs::read(&abs).map_err(gone)?);
+        let side = match b.clash {
+            Some(Clash::Mine) => Some(Side::Mine),
+            Some(Clash::Theirs) => Some(Side::Theirs),
+            Some(Clash::Aside) | None => None,
+        };
+        let mut aside = None;
+        let now = match merge::merge(&b.was, &b.text, &theirs, side) {
+            Some(both) => both,
+            None if b.clash.is_some() => {
+                let (dir, name) = b.path.rsplit_once('/').unwrap_or(("", &b.path));
+                let rel = s.workspace.free_name(dir, name)?;
+                let written = turn.write_text(&s.workspace.resolve(&rel)?, &b.text, encoding(&b.encoding)?);
+                written.map_err(|e| cannot_write(&rel, &e))?;
+                aside = Some(rel);
+                theirs.clone()
+            }
+            None => {
+                let e = json!({ "error": "the same lines were changed elsewhere", "version": version });
+                return Ok((StatusCode::CONFLICT, Json(e)).into_response());
+            }
+        };
+        let mut answer = if now == theirs {
+            json!({ "version": version, "encoding": found.name() })
+        } else {
+            json!(turn.write_text(&abs, &now, found).map_err(|e| cannot_write(&b.path, &e))?)
+        };
+        answer["edits"] = json!(merge::edits(&b.text, &now));
+        answer["aside"] = json!(aside);
+        Ok(Json(answer).into_response())
     })
     .await
 }
@@ -168,6 +275,10 @@ pub async fn create(State(s): State<Shared>, Json(b): Json<CreateBody>) -> ApiRe
     .await
 }
 
+fn file_name_of(abs: &Path) -> String {
+    abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct RenameBody {
     from: String,
@@ -197,6 +308,11 @@ pub async fn rename(State(s): State<Shared>, Json(b): Json<RenameBody>) -> ApiRe
             std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
         }
         std::fs::rename(&from, &to).map_err(ApiError::internal)?;
+        // What a PDF says is formalized where goes with it.
+        let links = |abs: &Path| abs.with_file_name(format!("{}.links.json", file_name_of(abs)));
+        if from_rel.to_lowercase().ends_with(".pdf") && links(&from).is_file() && !links(&to).exists() {
+            std::fs::rename(links(&from), links(&to)).map_err(ApiError::internal)?;
+        }
         Ok(Json(json!({ "path": to_rel })))
     })
     .await

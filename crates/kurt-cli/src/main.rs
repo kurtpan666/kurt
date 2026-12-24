@@ -544,7 +544,7 @@ fn analyze(cli: &Cli, paper: &Path, read: Option<&str>, json: bool) -> anyhow::R
         // Included files are looked up next to the document.
         let dir = paper.parent().map(Path::to_path_buf).unwrap_or_default();
         let name = paper.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let load = |p: &str| std::fs::read_to_string(dir.join(p)).ok();
+        let load = |p: &str| kurt_tex::encoding::read(&dir.join(p)).ok();
         let text = load(&name).with_context(|| format!("reading {}", paper.display()))?;
         let doc = kurt_tex::parse(&name, &text, &load);
         for d in &doc.diagnostics {

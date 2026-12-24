@@ -15,6 +15,7 @@
 pub mod bib;
 pub mod detex;
 pub mod doc;
+pub mod encoding;
 pub mod engine;
 pub mod lex;
 pub mod log;

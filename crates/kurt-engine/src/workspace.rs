@@ -6,9 +6,10 @@
 //! it was: something that fits under Git and that other tools can use.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::UNIX_EPOCH;
 
+use kurt_tex::encoding::{self, Encoding};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -138,9 +139,7 @@ impl Workspace {
     }
 
     pub fn read_text(&self, rel: &str) -> Option<String> {
-        let p = self.resolve(rel).ok()?;
-        let bytes = std::fs::read(p).ok()?;
-        Some(String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+        encoding::read(&self.resolve(rel).ok()?).ok()
     }
 
     /// Every file and directory, depth first, directories before files.
@@ -290,12 +289,51 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The turn to write. It is taken before a file is read that is to be
+/// written again, so that nothing written through Kurt gets lost in between.
+#[derive(Debug)]
+pub struct Turn {
+    _held: MutexGuard<'static, ()>,
+}
+
+pub fn turn() -> Turn {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    Turn { _held: ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner) }
+}
+
+impl Turn {
+    /// Writes a file and says which version it is now.
+    pub fn write(&self, abs: &Path, bytes: &[u8]) -> std::io::Result<String> {
+        write(abs, bytes)
+    }
+
+    /// Writes a text in the encoding its file has. A character that this one
+    /// lacks makes the file UTF-8.
+    pub fn write_text(&self, abs: &Path, text: &str, e: Encoding) -> std::io::Result<Written> {
+        match encoding::encode(text, e) {
+            Ok(bytes) => Ok(Written { version: write(abs, &bytes)?, encoding: e.name(), lacked: None }),
+            Err(c) => {
+                let version = write(abs, text.as_bytes())?;
+                Ok(Written { version, encoding: Encoding::Utf8.name(), lacked: Some(c) })
+            }
+        }
+    }
+}
+
+/// A text as it is on disk now.
+#[derive(Clone, Debug, Serialize)]
+pub struct Written {
+    pub version: String,
+    pub encoding: &'static str,
+    /// The character that made the file change its encoding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lacked: Option<char>,
+}
+
 /// Writes beside the file and renames, so that a crash never leaves half of
 /// it. A link stays a link: what it leads to is written, as when a `.bib`
 /// file is shared by several papers.
-pub fn write_atomically(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+fn write(abs: &Path, bytes: &[u8]) -> std::io::Result<String> {
     if let Some(parent) = abs.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -306,8 +344,13 @@ pub fn write_atomically(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
     // Starting from a copy keeps the permissions and, on a Mac, the tags and
     // comments of the Finder. A file that is protected stays as it is.
     let copied = if abs.is_file() { std::fs::copy(abs, &tmp).map(|_| ()) } else { Ok(()) };
-    let written = copied.and_then(|()| std::fs::write(&tmp, bytes)).and_then(|()| std::fs::rename(&tmp, abs));
-    written.inspect_err(|_| {
+    let put = || {
+        std::fs::write(&tmp, bytes)?;
+        let version = version_of(&std::fs::metadata(&tmp)?);
+        std::fs::rename(&tmp, abs)?;
+        Ok(version)
+    };
+    copied.and_then(|()| put()).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
 }
@@ -484,7 +527,7 @@ mod tests {
     fn a_file_is_replaced_and_nothing_around_it() {
         let dir = tempfile::tempdir().unwrap();
         let (file, linked) = (dir.path().join("shared/refs.bib"), dir.path().join("paper/refs.bib"));
-        write_atomically(&file, b"one").unwrap();
+        turn().write(&file, b"one").unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -492,12 +535,12 @@ mod tests {
             mode(0o664);
             std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
             std::os::unix::fs::symlink("../shared/refs.bib", &linked).unwrap();
-            write_atomically(&linked, b"two").unwrap();
+            turn().write(&linked, b"two").unwrap();
             assert!(std::fs::symlink_metadata(&linked).unwrap().is_symlink());
             assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o664);
         }
         #[cfg(not(unix))]
-        write_atomically(&file, b"two").unwrap();
+        turn().write(&file, b"two").unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1, "no temporary file stays");
     }
