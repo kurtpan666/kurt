@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Shared;
+use crate::downloads::Download;
 use crate::error::{ApiError, ApiResult, blocking};
 use crate::workspace::{self, EXAMPLE, version_of};
 
@@ -119,19 +120,7 @@ pub async fn write(State(s): State<Shared>, Query(q): Query<PathQuery>, body: By
                     .into_response());
             }
         }
-        if let Some(parent) = abs.parent() {
-            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
-        }
-        // Write beside the file and rename, so a crash never truncates it.
-        let tmp = abs.with_file_name(format!(
-            ".{}.kurt-tmp",
-            abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        ));
-        std::fs::write(&tmp, &body).map_err(ApiError::internal)?;
-        if let Err(e) = std::fs::rename(&tmp, &abs) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(ApiError::internal(e));
-        }
+        workspace::write_atomically(&abs, &body).map_err(ApiError::internal)?;
         let meta = std::fs::metadata(&abs).map_err(ApiError::internal)?;
         Ok(Json(json!({ "version": version_of(&meta), "size": meta.len() })).into_response())
     })
@@ -335,25 +324,38 @@ pub fn paper_url(input: &str) -> Option<String> {
     arxiv.then(|| format!("https://arxiv.org/pdf/{id}"))
 }
 
-/// Downloads a paper into `papers/` of the workspace.
+/// Downloads a paper into `papers/` of the workspace. A paper that is
+/// already there is not downloaded again.
 pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResult<Value> {
-    let (url, title) = match (&b.url, &b.corpus_id) {
-        (Some(u), _) => (
-            paper_url(u)
-                .ok_or_else(|| ApiError::BadRequest("give a URL, an ePrint number or an arXiv identifier".into()))?,
-            None,
-        ),
-        (None, Some(id)) => {
-            let c = s.corpus.read().map_err(ApiError::internal)?;
-            let p = c.get(id).ok_or_else(|| ApiError::NotFound(format!("no corpus paper `{id}`")))?;
-            let url =
-                p.pdf_url.clone().ok_or_else(|| ApiError::BadRequest(format!("no PDF link is known for `{id}`")))?;
-            (url, Some(p.title.clone()))
+    let (url, known) = {
+        let c = s.corpus.read().map_err(ApiError::internal)?;
+        match (&b.url, &b.corpus_id) {
+            (Some(u), _) => {
+                let known = c.resolve(u).cloned();
+                // The page of a paper on SNARK Express stands for its PDF.
+                let own = known.as_ref().filter(|_| kurt_corpus::snarkexpress::is_snark_express(u));
+                let url = own.and_then(|p| p.pdf_url.clone()).or_else(|| paper_url(u)).ok_or_else(|| {
+                    ApiError::BadRequest("give a URL, an ePrint number or an arXiv identifier".into())
+                })?;
+                (url, known)
+            }
+            (None, Some(id)) => {
+                let p = c.get(id).ok_or_else(|| ApiError::NotFound(format!("no corpus paper `{id}`")))?;
+                let url = p
+                    .pdf_url
+                    .clone()
+                    .ok_or_else(|| ApiError::BadRequest(format!("no PDF is known for “{}”", p.title)))?;
+                (url, Some(p.clone()))
+            }
+            _ => return Err(ApiError::BadRequest("give `url` or `corpus_id`".into())),
         }
-        _ => return Err(ApiError::BadRequest("give `url` or `corpus_id`".into())),
     };
     let timeout = s.config.fetch_timeout;
     blocking(move || {
+        let id = known.as_ref().map(|p| p.id.clone());
+        if let Some(rel) = id.as_deref().and_then(|id| s.downloads.copy_in(&s.workspace, id)) {
+            return Ok(Json(json!({ "path": rel, "url": url, "corpus_id": id, "existing": true })));
+        }
         let f = kurt_corpus::default_fetcher(timeout);
         let bytes = kurt_corpus::download_pdf(f.as_ref(), &url).map_err(|e| {
             if e.host_unreachable() {
@@ -362,9 +364,9 @@ pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResu
                 ApiError::BadRequest(e.to_string())
             }
         })?;
-        let name = match &title {
-            Some(t) => {
-                let short: String = t.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
+        let name = match &known {
+            Some(p) => {
+                let short: String = p.title.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
                 format!("{}.pdf", short.trim())
             }
             None => {
@@ -378,7 +380,19 @@ pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResu
             std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
         }
         std::fs::write(&abs, &bytes).map_err(ApiError::internal)?;
-        Ok(Json(json!({ "path": rel, "url": url, "corpus_id": b.corpus_id })))
+        if let Some(id) = &id {
+            let d = Download {
+                id: id.clone(),
+                digest: workspace::sha256_hex(&bytes),
+                size: bytes.len() as u64,
+                file: abs.clone(),
+            };
+            // Without this note, the paper is recognised by its title.
+            if let Err(e) = s.downloads.record(d) {
+                tracing::warn!("the download was not recorded: {e}");
+            }
+        }
+        Ok(Json(json!({ "path": rel, "url": url, "corpus_id": id, "existing": false })))
     })
     .await
 }

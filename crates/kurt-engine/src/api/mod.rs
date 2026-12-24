@@ -1,6 +1,7 @@
 //! The JSON API.
 
 pub mod atlas;
+pub mod cite;
 pub mod corpus;
 pub mod formal;
 pub mod fs;
@@ -75,6 +76,10 @@ pub fn routes() -> Router<Shared> {
         .route("/api/corpus/stats", get(corpus::stats))
         .route("/api/corpus/search", get(corpus::search))
         .route("/api/corpus/paper", get(corpus::paper))
+        .route("/api/corpus/resolve", get(corpus::resolve))
+        .route("/api/corpus/comments", get(corpus::comments))
+        .route("/api/corpus/open", get(corpus::open_problems))
+        .route("/api/corpus/cite", post(cite::cite).layer(DefaultBodyLimit::max(16 << 20)))
         .route("/api/corpus/topic/{concept}", get(corpus::topic))
         .route("/api/corpus/sync", post(corpus::sync))
         .route("/api/corpus/import", post(corpus::import).layer(DefaultBodyLimit::max(64 << 20)))

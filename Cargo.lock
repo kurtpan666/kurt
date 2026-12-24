@@ -910,6 +910,7 @@ dependencies = [
  "kurt-oracle",
  "kurt-paper",
  "kurt-tex",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",

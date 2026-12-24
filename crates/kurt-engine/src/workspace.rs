@@ -289,6 +289,20 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Writes beside the file and renames, so that a crash never leaves half of
+/// it.
+pub fn write_atomically(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let name = abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = abs.with_file_name(format!(".{name}.kurt-tmp"));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, abs).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

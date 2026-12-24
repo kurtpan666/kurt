@@ -12,6 +12,7 @@
 //! on the folder and are loaded once per process and data directory.
 
 pub mod api;
+pub mod downloads;
 pub mod error;
 pub mod layout;
 pub mod memo;
@@ -71,6 +72,10 @@ pub struct Library {
     pub kb: Arc<KnowledgeBase>,
     pub corpus: RwLock<Corpus>,
     pub corpus_path: PathBuf,
+    /// Held while the corpus is being changed, so that no change is lost
+    /// to another. Readers do not need it.
+    pub changing: Mutex<()>,
+    pub downloads: downloads::Downloads,
     /// The hypothesis-independent atlas, built on first use.
     pub atlas: OnceLock<api::atlas::AtlasBase>,
     /// Detected tools, cached because version probes take a while.
@@ -93,6 +98,8 @@ impl Library {
             kb: Arc::new(kb),
             corpus: RwLock::new(corpus),
             corpus_path,
+            changing: Mutex::new(()),
+            downloads: downloads::Downloads::open(config.data_dir.join("downloads.json")),
             atlas: OnceLock::new(),
             tools: Mutex::new(None),
             engines: OnceLock::new(),

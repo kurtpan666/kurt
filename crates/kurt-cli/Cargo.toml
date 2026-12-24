@@ -24,6 +24,7 @@ kurt-formal.workspace = true
 kurt-corpus.workspace = true
 kurt-engine.workspace = true
 kurt-oracle.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 clap.workspace = true

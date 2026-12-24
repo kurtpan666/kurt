@@ -1,0 +1,154 @@
+//! The library end to end: a stand-in for SNARK Express over HTTP, the sync,
+//! and what the interface does with the papers.
+
+#![allow(clippy::unwrap_used)]
+
+#[path = "../../kurt-corpus/tests/support/site.rs"]
+mod site;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use site::Site;
+use tower::ServiceExt;
+
+struct App {
+    router: axum::Router,
+    site: Arc<Mutex<Site>>,
+    desk: std::path::PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+fn app() -> App {
+    let dir = tempfile::tempdir().unwrap();
+    let site = Arc::new(Mutex::new(Site::demo()));
+    let mut config = kurt_engine::Config::new(dir.path().to_path_buf());
+    config.snark_express_api = Some(site::serve(site.clone()));
+    config.fetch_timeout = Duration::from_secs(5);
+    let desk = config.workspace.clone();
+    let state = kurt_engine::load_state(config).unwrap();
+    App { router: kurt_engine::router(Arc::new(state)), site, desk, _dir: dir }
+}
+
+impl App {
+    async fn call(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let req = Request::builder().method(method).uri(uri).header("content-type", "application/json");
+        let req = req.body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty)).unwrap();
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn get(&self, uri: &str) -> Value {
+        let (s, v) = self.call("GET", uri, None).await;
+        assert_eq!(s, StatusCode::OK, "{uri}: {v}");
+        v
+    }
+
+    async fn post(&self, uri: &str, body: Value) -> Value {
+        let (s, v) = self.call("POST", uri, Some(body)).await;
+        assert_eq!(s, StatusCode::OK, "{uri}: {v}");
+        v
+    }
+}
+
+#[tokio::test]
+async fn the_library_follows_snark_express() {
+    let app = app();
+    let v = app.post("/api/corpus/sync", json!({ "max_age": 21600 })).await;
+    assert_eq!(v["merge"], json!({ "added": 5, "updated": 1, "removed": 0 }), "{v}");
+    assert_eq!((v["received"].as_u64(), v["problem"].as_str()), (Some(6), None));
+    // Nothing is due any more; asked for by hand, it is done all the same.
+    let v = app.post("/api/corpus/sync", json!({ "max_age": 21600 })).await;
+    assert_eq!(v["skipped"], true);
+    app.site.lock().unwrap().row(20)["title"] = json!("A hash-based argument, renamed");
+    let v = app.post("/api/corpus/sync", json!({})).await;
+    // The paper, and the one that breaks it, which calls it by its title.
+    assert_eq!(v["merge"], json!({ "added": 0, "updated": 2, "removed": 0 }), "{v}");
+
+    let v = app.get("/api/corpus/stats").await;
+    assert_eq!(v["from_site"], 6);
+    assert!(v["last_good"].is_string());
+
+    let v = app.get("/api/corpus/search?tag=lattice&facets=true&limit=10").await;
+    assert_eq!(v["total"], 2);
+    assert!(v["facets"]["venues"].as_array().unwrap().iter().any(|x| x["name"] == "CRYPTO 2025"));
+    let v = app.get("/api/corpus/search?show=broken&sort=hot").await;
+    assert_eq!((v["total"].as_u64(), v["hits"][0]["paper"]["standing"].as_str()), (Some(1), Some("broken")));
+    let v = app.get("/api/corpus/open").await;
+    assert_eq!((v["broken"].as_array().unwrap().len(), v["concerns"].as_array().unwrap().len()), (1, 1));
+    assert_eq!(v["concerns"][0]["paper"]["id"], "eprint:2024/9001");
+    let v = app.get("/api/corpus/resolve?id=https://news.snark.express/paper/12").await;
+    assert_eq!(v["id"], "eprint:2023/573");
+
+    let v = app.get("/api/corpus/paper?id=eprint:2024/9001").await;
+    assert_eq!(v["paper"]["relations"][0]["other_id"], "eprint:2025/9002");
+    assert_eq!(v["page"], "https://news.snark.express/paper/20");
+    assert_eq!(v["concerns"][0]["anchor"], "§3.1");
+    assert_eq!(v["tags"][0], json!({ "name": "snark", "label": "Succinct non-interactive argument of knowledge" }));
+    assert_eq!(v["cite"]["key"], "example2024hash");
+
+    // The discussion is read when it is opened, and kept.
+    let v = app.get("/api/corpus/comments?id=eprint:2023/573").await;
+    assert_eq!(v["comments"][0]["replies"][0]["by"], "ada");
+    app.site.lock().unwrap().failing.push(("/api/papers/12/comments".into(), 500));
+    let v = app.get("/api/corpus/comments?id=eprint:2023/573").await;
+    assert_eq!(v["comments"][0]["by"], "blaise");
+    assert!(v["error"].is_string() && v["read_at"].is_string());
+    app.site.lock().unwrap().failing.push(("/api/papers/20/comments".into(), 500));
+    let (s, _) = app.call("GET", "/api/corpus/comments?id=eprint:2024/9001", None).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn papers_are_cited_in_the_document() {
+    let app = app();
+    app.post("/api/corpus/sync", json!({})).await;
+    let write = |name: &str, text: &str| {
+        let p = app.desk.join(name);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    let read = |name: &str| std::fs::read_to_string(app.desk.join(name)).unwrap();
+    let body = "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n";
+
+    // With a bibliography: the entry is added once, cited under its key.
+    write("a/main.tex", &body.replace("\\end{doc", "\\bibliography{local}\n\\end{doc"));
+    write("a/local.bib", "@misc{x, title={X}}\n\n\n");
+    let ask = json!({ "id": "eprint:2023/573", "path": "a/main.tex" });
+    let v = app.post("/api/corpus/cite", ask.clone()).await;
+    assert_eq!((v["command"].as_str(), v["added"].as_bool()), (Some("\\cite{KS23}"), Some(true)), "{v}");
+    assert_eq!(v["inserts"], json!([]));
+    let bib = read("a/local.bib");
+    assert!(bib.starts_with("@misc{x, title={X}}\n\n@misc{KS23,\n"), "{bib}");
+    let v = app.post("/api/corpus/cite", ask).await;
+    assert_eq!((v["key"].as_str(), v["added"].as_bool()), (Some("KS23"), Some(false)));
+    assert_eq!(read("a/local.bib"), bib);
+
+    // Without one: the file, and the lines that bring it in.
+    write("b.tex", body);
+    let v = app.post("/api/corpus/cite", json!({ "id": "se:23", "path": "b.tex" })).await;
+    assert_eq!(v["file"], "refs.bib");
+    assert_eq!(v["inserts"][0]["line"], 4);
+    assert_eq!(v["inserts"][0]["text"], "\\bibliographystyle{alpha}\n\\bibliography{refs}\n");
+    assert!(read("refs.bib").starts_with("@inproceedings{example2023invented,"), "{}", read("refs.bib"));
+    assert_eq!(read("b.tex"), body, "the document itself is the editor's");
+
+    // Kept by hand, and seen in the editor before it is saved.
+    let by_hand =
+        body.replace("\\end{doc", "\\begin{thebibliography}{9}\n\\bibitem{z} Z.\n\\end{thebibliography}\n\\end{doc");
+    let v = app.post("/api/corpus/cite", json!({ "id": "se:24", "path": "b.tex", "text": by_hand })).await;
+    assert_eq!((v["file"].as_str(), v["inserts"][0]["line"].as_u64()), (None, Some(6)));
+    assert_eq!(
+        v["inserts"][0]["text"],
+        "\\bibitem{example2022note}\nAda Example, Blaise Sample. A note kept on a home page. 2022. \\url{https://example.org/note}\n\n"
+    );
+
+    let (s, _) = app.call("POST", "/api/corpus/cite", Some(json!({ "id": "se:24", "path": "x.hop" }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

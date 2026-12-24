@@ -1,9 +1,13 @@
 //! BM25 ranking over titles, authors, abstracts, tags and knowledge-base
 //! topics. Topics are indexed as `concept:<id>` terms, so a query that
 //! names a concept by any of its aliases ("IOP", "interactive oracle
-//! proofs") finds papers about it however they phrase it.
+//! proofs") finds papers about it however they phrase it. The last word of
+//! a query counts from its first letters on, so that results settle while
+//! it is typed.
 
 use std::collections::HashMap;
+
+use kurt_kb::KnowledgeBase;
 
 use crate::paper::Paper;
 
@@ -20,21 +24,94 @@ const STOPWORDS: [&str; 48] = [
 /// Lowercases, splits on non-alphanumerics, drops stopwords and folds
 /// plurals ("proofs" → "proof", "properties" → "property").
 pub fn tokenize(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for raw in s.split(|c: char| !c.is_alphanumeric()) {
-        if raw.is_empty() {
-            continue;
-        }
+    tokens(s).map(|(_, t)| t).collect()
+}
+
+/// The tokens of `s`, each with the byte offset where its word starts.
+fn tokens(s: &str) -> impl Iterator<Item = (usize, String)> + '_ {
+    s.split(|c: char| !c.is_alphanumeric()).filter_map(move |raw| {
         let t = raw.to_lowercase();
-        if t.chars().count() < 2 && !t.chars().all(|c| c.is_ascii_digit()) {
-            continue;
+        let lone_letter = t.chars().count() < 2 && !t.chars().all(|c| c.is_ascii_digit());
+        if t.is_empty() || lone_letter || STOPWORDS.contains(&t.as_str()) {
+            return None;
         }
-        if STOPWORDS.contains(&t.as_str()) {
-            continue;
+        Some((raw.as_ptr() as usize - s.as_ptr() as usize, stem(&t)))
+    })
+}
+
+/// Marks a term that stands for every word it begins.
+const PREFIX: char = '*';
+
+/// What a reader typed: the terms to score by, and for each word of the
+/// query the terms that count as finding it.
+#[derive(Debug, Clone, Default)]
+pub struct Query {
+    pub terms: Vec<(String, f64)>,
+    words: Vec<Vec<usize>>,
+    /// Text in quotation marks, in lower case, to be found as it stands.
+    phrases: Vec<String>,
+    /// Concepts of the knowledge base the query names.
+    pub concepts: Vec<String>,
+}
+
+impl Query {
+    pub fn new(kb: Option<&KnowledgeBase>, text: &str) -> Query {
+        let (text, mentions) = match kb {
+            Some(kb) => kb.lexicon().find(text),
+            None => (text.to_string(), Vec::new()),
+        };
+        let mut q = Query::default();
+        let mut spans = Vec::new();
+        for m in mentions {
+            spans.push((m.start..m.end, q.term(format!("concept:{}", m.concept), 2.0)));
+            if !q.concepts.contains(&m.concept) {
+                q.concepts.push(m.concept);
+            }
         }
-        out.push(stem(&t));
+        let unfinished = text.chars().next_back().is_some_and(char::is_alphanumeric);
+        let mut words: Vec<(usize, String)> = tokens(&text).collect();
+        words.dedup_by(|a, b| a.1 == b.1);
+        for (k, (at, t)) in words.iter().enumerate() {
+            let mut found_by = vec![q.term(t.clone(), 1.0)];
+            if unfinished && k + 1 == words.len() && t.chars().count() >= 2 {
+                found_by.push(q.term(format!("{t}{PREFIX}"), 0.6));
+            }
+            found_by.extend(spans.iter().filter(|(r, _)| r.contains(at)).map(|(_, i)| *i));
+            q.words.push(found_by);
+        }
+        q.phrases = text
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .map(|p| p.trim().to_lowercase())
+            .filter(|p| p.contains(char::is_alphanumeric))
+            .collect();
+        // An opening quotation mark is still being typed after.
+        if text.matches('"').count() % 2 == 1 {
+            q.phrases.pop();
+        }
+        q
     }
-    out
+
+    pub fn is_empty(&self) -> bool {
+        self.terms.is_empty()
+    }
+
+    fn term(&mut self, t: String, w: f64) -> usize {
+        if let Some(i) = self.terms.iter().position(|(x, _)| *x == t) {
+            return i;
+        }
+        self.terms.push((t, w));
+        self.terms.len() - 1
+    }
+
+    /// Whether every quoted phrase occurs in the paper.
+    pub fn quoted_in(&self, p: &Paper) -> bool {
+        self.phrases.iter().all(|q| {
+            [&p.title, &p.summary].iter().any(|t| t.to_lowercase().contains(q))
+                || p.authors.iter().any(|a| a.to_lowercase().contains(q))
+        })
+    }
 }
 
 fn stem(t: &str) -> String {
@@ -113,13 +190,34 @@ impl Index {
     /// BM25 score of document `i` for weighted query terms.
     pub fn score(&self, i: usize, terms: &[(String, f64)]) -> f64 {
         let Some(d) = self.docs.get(i) else { return 0.0 };
-        let mut s = 0.0;
-        for (t, qw) in terms {
-            let Some(tf) = d.tf.get(t) else { continue };
-            let norm = 1.0 - B + B * d.len / self.avgdl.max(1e-9);
-            s += qw * self.idf(t) * tf * (K1 + 1.0) / (tf + K1 * norm);
-        }
-        s
+        let norm = 1.0 - B + B * d.len / self.avgdl.max(1e-9);
+        let one = |t: &str, tf: f64| self.idf(t) * tf * (K1 + 1.0) / (tf + K1 * norm);
+        terms
+            .iter()
+            .map(|(t, qw)| {
+                qw * match t.strip_suffix(PREFIX) {
+                    // Of the words it begins, the one that fits best.
+                    Some(p) => words_from(d, p).map(|(w, tf)| one(w, tf)).fold(0.0, f64::max),
+                    None => d.tf.get(t).map_or(0.0, |tf| one(t, *tf)),
+                }
+            })
+            .sum()
+    }
+
+    /// The best matches of a query: the papers that have all of its words,
+    /// or, when there are none, as many of them as any paper has.
+    pub fn find(&self, q: &Query) -> Vec<(usize, f64)> {
+        let mut found = self.rank(&q.terms);
+        let has = |i: usize, t: usize| self.docs.get(i).is_some_and(|d| contains(d, &q.terms[t].0));
+        let covered = |i: usize| q.words.iter().filter(|w| w.iter().any(|t| has(i, *t))).count();
+        let covered: Vec<usize> = found.iter().map(|(i, _)| covered(*i)).collect();
+        let most = covered.iter().copied().max().unwrap_or(0);
+        let mut k = 0;
+        found.retain(|_| {
+            k += 1;
+            covered[k - 1] == most
+        });
+        found
     }
 
     /// Scores every document; returns (index, score) with positive scores.
@@ -133,7 +231,19 @@ impl Index {
     /// Which query terms document `i` contains.
     pub fn matched(&self, i: usize, terms: &[(String, f64)]) -> Vec<String> {
         let Some(d) = self.docs.get(i) else { return Vec::new() };
-        terms.iter().filter(|(t, _)| d.tf.contains_key(t)).map(|(t, _)| t.clone()).collect()
+        terms.iter().filter(|(t, _)| contains(d, t)).map(|(t, _)| t.clone()).collect()
+    }
+}
+
+/// The words of a document that start with `prefix`.
+fn words_from<'a>(d: &'a Doc, prefix: &'a str) -> impl Iterator<Item = (&'a str, f64)> {
+    d.tf.iter().filter(move |(w, _)| w.starts_with(prefix) && !w.contains(':')).map(|(w, tf)| (w.as_str(), *tf))
+}
+
+fn contains(d: &Doc, term: &str) -> bool {
+    match term.strip_suffix(PREFIX) {
+        Some(p) => words_from(d, p).next().is_some(),
+        None => d.tf.contains_key(term),
     }
 }
 
@@ -144,7 +254,8 @@ pub fn snippet(text: &str, terms: &[(String, f64)]) -> String {
     let mut best = ("", 0usize);
     for sentence in text.split_inclusive(['.', '?', '!']) {
         let toks = tokenize(sentence);
-        let hits = toks.iter().filter(|t| words.contains(&t.as_str())).count();
+        let found = |t: &str| words.iter().any(|w| w.strip_suffix(PREFIX).map_or(*w == t, |p| t.starts_with(p)));
+        let hits = toks.iter().filter(|t| found(t)).count();
         if hits > best.1 || best.0.is_empty() {
             best = (sentence, hits);
         }
@@ -193,9 +304,16 @@ mod tests {
             paper("A note on commitments", "Commitments from one-way functions.", &["commitment"]),
         ];
         let idx = Index::build(&papers);
-        let q: Vec<(String, f64)> = tokenize("polynomial commitments").into_iter().map(|t| (t, 1.0)).collect();
-        let r = idx.rank(&q);
-        assert_eq!(r[0].0, 0);
+        // Every word has to be there, the last one from its first letters on.
+        let find = |q: &str| idx.find(&Query::new(None, q)).into_iter().map(|(i, _)| i).collect::<Vec<_>>();
+        assert_eq!(find("polynomial commitments"), [0]);
+        assert_eq!(find("commit").len(), 2);
+        assert_eq!(find("commit "), [0usize; 0], "a finished word is itself");
+        assert_eq!(find("nova fold"), [1]);
+        assert_eq!(find("functions of nova and r1cs"), [1], "as many words as any paper has");
+        assert!(Query::new(None, "\"one-way functions\"").quoted_in(&papers[2]));
+        assert!(!Query::new(None, "\"functions one-way\"").quoted_in(&papers[2]));
+        assert!(Query::new(None, "\"functions one").quoted_in(&papers[1]), "still being typed");
         let q = vec![("concept:folding".to_string(), 1.0)];
         assert_eq!(idx.rank(&q)[0].0, 1);
         assert_eq!(

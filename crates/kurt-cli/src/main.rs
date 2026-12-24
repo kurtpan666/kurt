@@ -107,19 +107,49 @@ enum CorpusCommand {
         /// Fill in abstracts from arXiv and ePrint landing pages.
         #[arg(long)]
         enrich: bool,
-        /// The SNARK Express API origin (found from the site when omitted).
+        /// Another address of the SNARK Express API, e.g. a local server.
         #[arg(long, env = "KURT_SNARK_EXPRESS_API")]
         api: Option<String>,
     },
-    /// Search the corpus.
+    /// Search the corpus; without words, list it. The last word may be
+    /// unfinished, and "quoted words" must occur as they stand.
     Search {
+        #[arg(default_value = "")]
         query: String,
         #[arg(long)]
         area: Option<String>,
         #[arg(long)]
         topic: Option<String>,
+        /// A tag of SNARK Express; papers under narrower tags count.
+        #[arg(long)]
+        tag: Option<String>,
+        /// A venue ("CRYPTO 2025") or all its years ("CRYPTO").
+        #[arg(long)]
+        venue: Option<String>,
+        #[arg(long)]
+        author: Option<String>,
+        /// broken, repaired, superseded, questioned, discussed, undiscussed or bibliography.
+        #[arg(long, value_parser = word::<kurt_corpus::Show>)]
+        show: Option<kurt_corpus::Show>,
+        /// relevance, newest, oldest, hot, added, active or top.
+        #[arg(long, value_parser = word::<kurt_corpus::Sort>, default_value = "relevance")]
+        sort: kurt_corpus::Sort,
         #[arg(long, default_value_t = 10)]
         limit: usize,
+    },
+    /// Show a paper, named by a link, an ePrint number, an arXiv identifier or `#123` on SNARK Express.
+    Show {
+        paper: String,
+        /// Also read its discussion on SNARK Express.
+        #[arg(long)]
+        comments: bool,
+    },
+    /// Print the BibTeX entry of a paper.
+    Cite { paper: String },
+    /// Papers broken and not repaired, and questions nobody has answered.
+    Open {
+        #[arg(long)]
+        tag: Option<String>,
     },
     /// Import a saved feed, API response or page.
     Import { file: PathBuf },
@@ -135,6 +165,11 @@ enum KbCommand {
     Lint,
     /// Everything known about a concept.
     Concept { id: String },
+}
+
+/// Reads the name of a variant as the API spells it.
+fn word<T: serde::de::DeserializeOwned>(s: &str) -> Result<T, String> {
+    serde_json::from_value(serde_json::Value::String(s.to_lowercase())).map_err(|e| e.to_string())
 }
 
 fn data_dir(cli: &Cli) -> PathBuf {
@@ -473,32 +508,82 @@ fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
                 };
                 println!("  {} : {what}", a.url);
             }
-            let stats = c.merge(s.papers.clone());
-            c.annotate(&kb);
+            let stats = c.apply(&kb, &s);
             c.save(&path)?;
             println!("{}", s.summary());
-            println!("{} added, {} updated; the corpus has {} papers", stats.added, stats.updated, c.len());
+            for w in &s.warnings {
+                println!("incomplete: {w}");
+            }
+            println!(
+                "{} added, {} updated, {} removed; the corpus has {} papers",
+                stats.added,
+                stats.updated,
+                stats.removed,
+                c.len()
+            );
+            if s.papers.is_empty() {
+                bail!("nothing was received");
+            }
         }
-        CorpusCommand::Search { query, area, topic, limit } => {
+        CorpusCommand::Search { query, area, topic, tag, venue, author, show, sort, limit } => {
             let q = kurt_corpus::SearchQuery {
                 q: query.clone(),
                 area: area.clone(),
                 topic: topic.clone(),
+                tag: tag.clone(),
+                venue: venue.clone(),
+                author: author.clone(),
+                show: *show,
+                sort: *sort,
                 limit: Some(*limit),
                 ..Default::default()
             };
             let r = c.search(Some(&kb), &q);
             println!("{} results", r.total);
-            for h in r.hits {
-                let p = &h.paper;
-                println!(
-                    "{:7.2}  {} ({})\n         {}\n         {}",
-                    h.score,
-                    p.title,
-                    p.date.as_deref().unwrap_or("?"),
-                    p.authors.join(", "),
-                    p.url.as_deref().unwrap_or(&p.id)
-                );
+            for h in &r.hits {
+                print_paper(&h.paper);
+            }
+        }
+        CorpusCommand::Show { paper, comments } => {
+            let p = c.resolve(paper).with_context(|| format!("no paper `{paper}` in the corpus"))?;
+            print_paper(p);
+            for r in &p.relations {
+                let evidence = r.evidence.as_deref().map(|e| format!(" ({e})")).unwrap_or_default();
+                println!("    {}{evidence}", r.describe());
+            }
+            for x in c.concerns.iter().filter(|x| Some(x.paper) == p.snark_express_id) {
+                println!("    open {} at {}: {}", x.kind, x.anchor.as_deref().unwrap_or("no place given"), x.text);
+            }
+            if !p.tags.is_empty() {
+                println!("    tags: {}", p.tags.join(", "));
+            }
+            if !p.summary.is_empty() {
+                println!("\n{}", p.summary);
+            }
+            if let (true, Some(n)) = (*comments, p.snark_express_id) {
+                let f = kurt_corpus::default_fetcher(Duration::from_secs(20));
+                let api = kurt_corpus::snarkexpress::api_from_env();
+                println!();
+                print_comments(&kurt_corpus::snarkexpress::discussion(f.as_ref(), api.as_deref(), n)?, "");
+            }
+        }
+        CorpusCommand::Cite { paper } => {
+            let p = c.resolve(paper).with_context(|| format!("no paper `{paper}` in the corpus"))?;
+            println!("{}", kurt_corpus::bibtex::entry(p, &kurt_corpus::bibtex::suggest_key(p, |_| false)));
+        }
+        CorpusCommand::Open { tag } => {
+            let o = c.open_problems(tag.as_deref());
+            println!("{} papers broken and not repaired", o.broken.len());
+            for p in &o.broken {
+                print_paper(p);
+                for r in p.relations.iter().filter(|r| r.direction == "in" && r.kind == "breaks") {
+                    println!("    {}", r.describe());
+                }
+            }
+            println!("\n{} questions without an answer", o.concerns.len());
+            for x in &o.concerns {
+                let place = x.concern.anchor.as_deref().map(|a| format!(", {a}")).unwrap_or_default();
+                println!("{}{place}\n    {}: {}", x.paper.title, x.concern.kind, x.concern.text);
             }
         }
         CorpusCommand::Import { file } => {
@@ -517,6 +602,36 @@ fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
         CorpusCommand::Stats => println!("{}", serde_json::to_string_pretty(&c.stats(&kb))?),
     }
     Ok(())
+}
+
+fn print_paper(p: &kurt_corpus::Paper) {
+    let mut facts: Vec<String> = Vec::new();
+    facts.extend(p.venue.clone().or_else(|| p.date.clone()));
+    facts.extend(p.votes.filter(|v| *v != 0).map(|v| format!("{v} votes")));
+    facts.extend(p.comments.filter(|n| *n > 0).map(|n| format!("{n} comments")));
+    facts.extend(p.standing.map(|s| {
+        match s {
+            kurt_corpus::Standing::Broken => "BROKEN, not repaired",
+            kurt_corpus::Standing::Repaired => "broken, then repaired",
+            kurt_corpus::Standing::Superseded => "superseded",
+        }
+        .to_string()
+    }));
+    println!("{}\n    {}\n    {}", p.title, p.authors.join(", "), facts.join(" | "));
+    println!("    {}", p.url.as_deref().unwrap_or(&p.id));
+}
+
+fn print_comments(list: &[kurt_corpus::Comment], indent: &str) {
+    for c in list {
+        let about = [c.kind.as_deref(), c.anchor.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let about = if about.is_empty() { about } else { format!(" [{about}]") };
+        println!("{indent}{} on {}{about}", c.by, c.at.get(..10).unwrap_or(&c.at));
+        let text = if c.deleted { "(deleted)" } else { &c.text };
+        for l in text.lines() {
+            println!("{indent}  {l}");
+        }
+        print_comments(&c.replies, &format!("{indent}    "));
+    }
 }
 
 fn kb(cli: &Cli, cmd: &KbCommand) -> anyhow::Result<()> {
