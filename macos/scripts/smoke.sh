@@ -30,12 +30,20 @@ export KURT_SNAPSHOT_SITE="http://127.0.0.1:$PORT"
 "$APP/Contents/MacOS/Kurt" > "$SHOTS/stdout.log" 2> "$SHOTS/stderr.log" &
 PID=$!
 STATUS=0
+# It has 300 seconds, and hangs when it says nothing for 90 of them.
+QUIET=0; SAID=""
 for i in $(seq 1 150); do
   sleep 2
   if ! kill -0 "$PID" 2>/dev/null; then wait "$PID"; STATUS=$?; break; fi
+  NOW="$(ls -l "$SHOTS")"
+  if [[ "$NOW" == "$SAID" ]]; then QUIET=$((QUIET + 2)); else QUIET=0; SAID="$NOW"; fi
+  [[ "$QUIET" -lt 90 ]] || break
 done
 if kill -0 "$PID" 2>/dev/null; then
   screencapture -x "$SHOTS/shot-zz-timeout.png" 2>/dev/null || true
+  echo "--- what the main thread does"
+  sudo -n sample "$PID" 2 -file "$SHOTS/sample.txt" > /dev/null 2>&1
+  sed -n '/^Call graph/,$p' "$SHOTS/sample.txt" | cut -c1-240 | head -150
   kill "$PID"; wait "$PID" 2>/dev/null
   STATUS=124
 fi
