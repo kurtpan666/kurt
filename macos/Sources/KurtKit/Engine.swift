@@ -126,6 +126,12 @@ public final class Engine: @unchecked Sendable {
         try await json("POST", path, query: query, body: body)
     }
 
+    /// Hands over a file as it is, such as a PDF.
+    public func post(_ path: String, data: Data, query: [String: String?] = [:]) async throws -> JSON {
+        let reply = await send("POST", Engine.uri(path, query), headers: ["content-type": "application/octet-stream"], body: data)
+        return try Engine.check(reply)
+    }
+
     /// Reads a file of the workspace with its version.
     public func read(_ path: String) async throws -> (data: Data, version: String) {
         let reply = await send("GET", Engine.uri("/api/fs/read", ["path": path]))

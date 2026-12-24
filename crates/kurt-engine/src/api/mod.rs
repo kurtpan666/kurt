@@ -36,6 +36,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/fs/delete", post(fs::delete))
         .route("/api/fs/upload", post(fs::upload).layer(DefaultBodyLimit::max(256 << 20)))
         .route("/api/fs/fetch", post(fs::fetch))
+        .route("/api/fs/received", post(fs::received).layer(DefaultBodyLimit::max(256 << 20)))
         .route("/api/fs/example", post(fs::example))
         // LaTeX.
         .route("/api/tex/analyze", post(tex::analyze).layer(DefaultBodyLimit::max(16 << 20)))

@@ -12,6 +12,21 @@ mkdir -p "$SHOTS"
 APP="build/Kurt.app"
 export KURT_DATA="$(mktemp -d)/kurt"
 export KURT_SNAPSHOT_DIR="$SHOTS"
+# A page in the place of a site that gives its papers to people only.
+SITE="$(mktemp -d)"
+cp ../examples/desk/paper.pdf "$SITE/paper.pdf"
+cat > "$SITE/check.html" <<'HTML'
+<!doctype html><meta charset="utf-8"><title>One moment</title>
+<body style="font: 16px -apple-system; max-width: 34em; margin: 90px auto; color: #333">
+<h2>Are you a person?</h2>
+<p>This page stands for the check that some sites make before they give out a paper.</p>
+<p><a href="paper.pdf">I am a person</a></p>
+HTML
+PORT=8765
+python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$SITE" > /dev/null 2>&1 &
+SERVER=$!
+trap 'kill "$SERVER" 2>/dev/null' EXIT
+export KURT_SNAPSHOT_SITE="http://127.0.0.1:$PORT"
 "$APP/Contents/MacOS/Kurt" > "$SHOTS/stdout.log" 2> "$SHOTS/stderr.log" &
 PID=$!
 STATUS=0

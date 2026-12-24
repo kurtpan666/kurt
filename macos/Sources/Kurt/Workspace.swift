@@ -125,6 +125,8 @@ final class Workspace {
     let papers = PapersModel()
     /// The papers being downloaded, by id.
     var fetching: Set<String> = []
+    /// A paper that a site gives only to a person: the window for it is open.
+    var errand: PaperErrand?
     /// Where the cursor was in each document, to come back to.
     @ObservationIgnored var cursors: [String: Int] = [:]
 

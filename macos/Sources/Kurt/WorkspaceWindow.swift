@@ -93,6 +93,7 @@ struct WorkspaceWindow: View {
             ZStack(alignment: .bottom) {
                 Stage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .sheet(item: $workspace.errand) { PaperErrandSheet(errand: $0) }
                 Toasts()
             }
             .toolbar { WindowToolbar() }

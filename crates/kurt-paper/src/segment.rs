@@ -131,6 +131,9 @@ pub struct Section {
     pub page: usize,
     /// 1 for sections, 2 for subsections, and so on.
     pub level: u8,
+    /// Grows from each section and statement of a PDF to the next one in the
+    /// text; 0 for LaTeX sources, whose outline the parser gives.
+    pub order: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Anchor>,
 }
@@ -153,6 +156,8 @@ pub struct Element {
     pub number: String,
     pub title: Option<String>,
     pub page: usize,
+    /// Its place among the sections and statements, as in [`Section`].
+    pub order: usize,
     pub section: Option<String>,
     pub statement: String,
     pub proof: Option<ProofBlock>,
@@ -741,7 +746,7 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                 let label = if num.is_empty() { title.clone() } else { format!("{num} {title}") };
                 cur_section = Some(label);
                 let level = num.matches('.').count() as u8 + 1;
-                s.sections.push(Section { number: num, title, page: *page, level, anchor: None });
+                s.sections.push(Section { number: num, title, page: *page, level, order: idx, anchor: None });
                 prev_boundary = true;
                 continue;
             }
@@ -843,6 +848,7 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                     number,
                     title,
                     page: *page,
+                    order: idx,
                     section: cur_section.clone(),
                     statement: c["rest"].trim().to_string(),
                     proof: None,

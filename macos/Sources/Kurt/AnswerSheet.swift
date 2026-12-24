@@ -213,7 +213,7 @@ struct DecisionView: View {
                 NamedHeading("It is known with something more")
                 ForEach(Array(list.enumerated()), id: \.offset) { _, t in
                     FlowLayout(spacing: 8) {
-                        Text(t["text"].str).font(Fonts.serif(15)).foregroundStyle(Color.ink)
+                        scripted(t["text"].str, size: 15).foregroundStyle(Color.ink)
                         ForEach(t["cite"].strings, id: \.self) { RefLink(key: $0) }
                     }
                 }
@@ -249,8 +249,7 @@ struct DecisionView: View {
                     let yes = s["decision"].string == "yes"
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Badge(text: yes ? "yes" : "no", cls: yes ? "ok" : "bad")
-                        Text("if this is so: " + s["text"].str)
-                            .font(Fonts.serif(15))
+                        scripted("if this is so: " + s["text"].str, size: 15)
                             .foregroundStyle(Color.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .help(s["atom"].str)
@@ -310,7 +309,7 @@ struct AnswerList: View {
             .padding(.vertical, 8)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(name).font(Fonts.serif(17, weight: .medium))
+                scripted(name, size: 17) { Fonts.serif($0, weight: .medium) }
                 Text("⊢").foregroundStyle(Color.ok).font(.system(size: 13, weight: .bold, design: .serif))
                 Spacer(minLength: 12)
                 ForEach(Array(cites.prefix(4)), id: \.self) { RefLink(key: $0) }
@@ -372,8 +371,7 @@ struct ScenarioView: View {
             VStack(alignment: .leading, spacing: 8) {
                 NamedHeading("One and the same class")
                 ForEach(Array(equal.enumerated()), id: \.offset) { _, set in
-                    Text(set.array.map { $0["name"].str }.joined(separator: " = "))
-                        .font(Fonts.serif(19, weight: .medium))
+                    scripted(set.array.map { $0["name"].str }.joined(separator: " = "), size: 19) { Fonts.serif($0, weight: .medium) }
                         .foregroundStyle(Color.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)

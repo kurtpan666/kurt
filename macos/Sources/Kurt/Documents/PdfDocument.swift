@@ -229,8 +229,15 @@ final class PdfModel: DocumentModel {
     private func locate(_ text: String, onPage number: Int, in doc: PDFDocument) -> Double? {
         guard !text.isEmpty, let page = doc.page(at: number - 1) else { return nil }
         let pb = page.bounds(for: view.displayBox)
-        let hit = doc.findString(text, withOptions: [.caseInsensitive]).first { $0.pages.contains(page) }
-        return hit.map { Double((pb.maxY - $0.bounds(for: page).maxY) / pb.height) }
+        // Kurt writes quotation marks plainly, a typeset page does not; and
+        // the start of a heading with a formula in it is better than nothing.
+        let curly = text.replacingOccurrences(of: "'", with: "\u{2019}")
+        let start = String(text.prefix { $0.isLetter || $0.isNumber || " -,".contains($0) })
+        for needle in unique([text, curly, start]) where needle.count > 3 || needle == text {
+            let hit = doc.findString(needle, withOptions: [.caseInsensitive]).first { $0.pages.contains(page) }
+            if let hit { return Double((pb.maxY - hit.bounds(for: page).maxY) / pb.height) }
+        }
+        return nil
     }
 
     /// Puts each statement's verdict in the margin beside its heading and
@@ -257,11 +264,12 @@ final class PdfModel: DocumentModel {
             guard v.cls != .none else { continue }
             page.addAnnotation(BadgeAnnotation(at: CGPoint(x: pb.minX + 14, y: y - 13), elementId: e["id"].str, cls: v.cls.rawValue, title: "\(e["heading"].str): \(v.word)"))
         }
-        struct Entry { let label: String; let level: Int; let page: Int; let y: Double; let verdict: String; let run: () -> Void }
+        struct Entry { let label: String; let level: Int; let order: Int; let verdict: String; let run: () -> Void }
         var entries: [Entry] = a["sections"].array.map { s in
             let page = s["page"].int ?? 1
             let y = locate(s["title"].str, onPage: page, in: doc) ?? 0
-            return Entry(label: "\(s["number"].str)  \(s["title"].str)", level: s["level"].int ?? 1, page: page, y: y, verdict: "none") { [weak self] in
+            let label = "\(s["number"].str)  \(s["title"].str)".trimmingCharacters(in: .whitespaces)
+            return Entry(label: label, level: s["level"].int ?? 1, order: s["order"].int ?? 0, verdict: "none") { [weak self] in
                 self?.view.scroll(toPage: page, fraction: max(0, y - 0.03))
             }
         }
@@ -269,12 +277,12 @@ final class PdfModel: DocumentModel {
             let id = e["id"].str
             let p = places[id]
             let page = e["page"].int ?? 1
-            entries.append(Entry(label: e["heading"].str, level: 5, page: page, y: p?.y ?? 0.5, verdict: Verdict.of(a, id).cls.rawValue) { [weak self] in
+            entries.append(Entry(label: e["heading"].str, level: 5, order: e["order"].int ?? 0, verdict: Verdict.of(a, id).cls.rawValue) { [weak self] in
                 self?.view.scroll(toPage: page, fraction: max(0, (p?.y ?? 0) - 0.04))
                 self?.showStatement(id)
             })
         }
-        entries.sort { ($0.page, $0.y) < ($1.page, $1.y) }
+        entries.sort { $0.order < $1.order }
         workspace.outline = entries.map { OutlineItem(label: $0.label, level: $0.level, verdict: $0.verdict, run: $0.run) }
     }
 }

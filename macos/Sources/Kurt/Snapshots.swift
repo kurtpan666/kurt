@@ -1,6 +1,7 @@
 import AppKit
 import KurtKit
 import SwiftUI
+import WebKit
 
 /// Pictures of the application for CI: with `KURT_SNAPSHOT_DIR` set, the
 /// first window walks through the main screens, saves a picture of each
@@ -75,11 +76,16 @@ enum Snapshots {
         shoot("22b-paper-discussion", out)
     }
 
-    /// Bringing a paper of the library into the folder, and reading it.
+    /// Bringing a paper of the library into the folder, and reading it. It
+    /// comes from arXiv: ePrint gives its papers to people only.
     private static func reading(_ w: Workspace, _ out: URL) async {
-        guard let engine = w.engine,
-              let r = try? await engine.get("/api/corpus/search", ["q": "Nova recursive folding schemes", "limit": "1"]),
-              case let paper = r["hits"][0]["paper"], !paper["pdf_url"].str.isEmpty else { return say("no paper to download") }
+        guard let engine = w.engine else { return }
+        var found: JSON?
+        for offset in [0, 500, 1000] where found == nil {
+            let r = try? await engine.get("/api/corpus/search", ["sort": "newest", "limit": "500", "offset": String(offset)])
+            found = r?["hits"].array.map { $0["paper"] }.first { $0["pdf_url"].str.contains("//arxiv.org/") }
+        }
+        guard let paper = found else { return say("no paper to download") }
         await w.openPDF(of: paper)
         // A message is gone after some seconds.
         let message = w.toasts.last?.message ?? "no message"
@@ -95,6 +101,37 @@ enum Snapshots {
         await pause(2)
         shoot("27-paper-read", out)
         w.inspectorShown = false
+    }
+
+    /// A paper that its site gives only to a person: the window for it, with
+    /// a page of the smoke run in the place of such a site.
+    private static func browsing(_ w: Workspace, _ out: URL) async {
+        guard let site = ProcessInfo.processInfo.environment["KURT_SNAPSHOT_SITE"], !site.isEmpty else {
+            return say("no page to get a paper from")
+        }
+        await w.fetchPaper(site + "/check.html")
+        await pause(4)
+        shoot("28-paper-in-browser", out)
+        func web(_ v: NSView) -> WKWebView? {
+            if let page = v as? WKWebView { return page }
+            for s in v.subviews { if let page = web(s) { return page } }
+            return nil
+        }
+        var page: WKWebView?
+        for window in NSApp.windows where window.isSheet && page == nil {
+            if let content = window.contentView { page = web(content) }
+        }
+        guard w.errand != nil, let page else {
+            return say("the window for the paper did not open: \(w.toasts.last?.message ?? "no message")")
+        }
+        page.evaluateJavaScript("document.querySelector('a').click()", completionHandler: nil)
+        for _ in 0..<60 {
+            if w.errand == nil, case .file = w.route { break }
+            await pause(0.25)
+        }
+        say("got in the browser window: \(w.route), \(w.toasts.last?.message ?? "no message")")
+        await pause(3)
+        shoot("28b-paper-got", out)
     }
 
     /// Finding a paper from a document, and citing it where the cursor is.
@@ -210,6 +247,8 @@ enum Snapshots {
             shoot(name, out)
         }
         await reading(w, out)
+        w.inspectorShown = false
+        await browsing(w, out)
 
         NSApp.appearance = NSAppearance(named: .darkAqua)
         w.open("kurt-example/paper.tex")

@@ -143,6 +143,9 @@ fn set_in_two_columns() {
     assert!(naor.statement.contains("Adv^{prg}_G(D_1)"), "{}", naor.statement);
     let proof = naor.proof.as_ref().unwrap();
     assert!(proof.qed && !proof.sketch && naor.refs.contains(&"definition-ii.2".to_string()), "{naor:?}");
+    // The outline of the application goes by this.
+    let section = |n: &str| a.sections.iter().find(|s| s.number == n).unwrap().order;
+    assert!(section("II") < element("lemma-ii.4").order && element("lemma-ii.4").order < section("III"));
     let sk = a.game_sketches.iter().find(|s| s.element == "theorem-iii.2").unwrap();
     assert_eq!((sk.hops_read, sk.hops), (3, 3), "{}", sk.draft);
 }

@@ -5,6 +5,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use kurt_corpus::Paper;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -324,6 +325,71 @@ pub fn paper_url(input: &str) -> Option<String> {
     arxiv.then(|| format!("https://arxiv.org/pdf/{id}"))
 }
 
+/// What a file can be called after a title: its words, up to a length.
+fn plain(title: &str) -> String {
+    let kept: String =
+        title.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { ' ' }).collect();
+    let mut name = String::new();
+    for word in kept.split_whitespace() {
+        if !name.is_empty() && name.chars().count() + word.chars().count() >= 64 {
+            break;
+        }
+        name.push_str(if name.is_empty() { "" } else { " " });
+        name.extend(word.chars().take(64));
+    }
+    name.trim_matches(['.', ' ']).to_string()
+}
+
+/// A name for the PDF of a paper that is known by its address only.
+fn file_name(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or(url).trim_end_matches('/');
+    let tail = percent_decode(path.rsplit('/').next().unwrap_or_default());
+    let stem = plain(tail.strip_suffix(".pdf").unwrap_or(&tail));
+    let before = path.strip_prefix("https://eprint.iacr.org/").and_then(|r| r.split_once('/'));
+    match before {
+        Some((year, _)) => format!("ePrint {year}-{stem}.pdf"),
+        None if path.starts_with("https://arxiv.org/") => format!("arXiv {stem}.pdf"),
+        None if stem.is_empty() => "paper.pdf".into(),
+        None => format!("{stem}.pdf"),
+    }
+}
+
+/// The title at the top of a PDF.
+fn typeset_title(pdf: &[u8]) -> Option<String> {
+    let heading = kurt_paper::extract(pdf).ok()?.meta.heading?;
+    (2..40).contains(&heading.split_whitespace().count()).then_some(heading)
+}
+
+/// Puts the PDF of a paper into `papers/`, and notes which paper it is.
+fn keep(s: &Shared, known: Option<&Paper>, url: &str, bytes: &[u8]) -> Result<Value, ApiError> {
+    let title = known.map(|p| kurt_tex::readable(&p.title)).or_else(|| typeset_title(bytes));
+    let name = title.map(|t| plain(&t)).filter(|n| !n.is_empty());
+    let name = name.map_or_else(|| file_name(url), |n| format!("{n}.pdf"));
+    let rel = s.workspace.free_name("papers", &name)?;
+    let abs = s.workspace.resolve(&rel)?;
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+    }
+    std::fs::write(&abs, bytes).map_err(ApiError::internal)?;
+    let id = known.map(|p| p.id.clone());
+    if let Some(id) = &id {
+        let digest = workspace::sha256_hex(bytes);
+        let d = Download { id: id.clone(), digest, size: bytes.len() as u64, file: abs };
+        // Without this note, the paper is recognised by its title.
+        if let Err(e) = s.downloads.record(d) {
+            tracing::warn!("the download was not recorded: {e}");
+        }
+    }
+    Ok(json!({ "path": rel, "url": url, "corpus_id": id, "existing": false }))
+}
+
+/// The copy of a paper that is in the folder already.
+fn kept(s: &Shared, known: Option<&Paper>, url: &str) -> Option<Value> {
+    let id = &known?.id;
+    let rel = s.downloads.copy_in(&s.workspace, id)?;
+    Some(json!({ "path": rel, "url": url, "corpus_id": id, "existing": true }))
+}
+
 /// Downloads a paper into `papers/` of the workspace. A paper that is
 /// already there is not downloaded again.
 pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResult<Value> {
@@ -352,48 +418,48 @@ pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResu
     };
     let timeout = s.config.fetch_timeout;
     blocking(move || {
-        let id = known.as_ref().map(|p| p.id.clone());
-        if let Some(rel) = id.as_deref().and_then(|id| s.downloads.copy_in(&s.workspace, id)) {
-            return Ok(Json(json!({ "path": rel, "url": url, "corpus_id": id, "existing": true })));
+        if let Some(there) = kept(&s, known.as_ref(), &url) {
+            return Ok(Json(there));
         }
         let f = kurt_corpus::default_fetcher(timeout);
         let bytes = kurt_corpus::download_pdf(f.as_ref(), &url).map_err(|e| {
             if e.host_unreachable() {
                 ApiError::Unavailable(e.to_string())
+            } else if e.a_person_may_get_it() {
+                ApiError::Browser { message: e.to_string(), url: url.clone(), why: json!(e) }
             } else {
                 ApiError::BadRequest(e.to_string())
             }
         })?;
-        let name = match &known {
-            Some(p) => {
-                let title = kurt_tex::readable(&p.title);
-                let short: String = title.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
-                format!("{}.pdf", short.trim())
-            }
-            None => {
-                let tail = url.trim_end_matches('/').rsplit('/').next().unwrap_or("paper");
-                if tail.ends_with(".pdf") { tail.to_string() } else { format!("{tail}.pdf") }
-            }
-        };
-        let rel = s.workspace.free_name("papers", &name)?;
-        let abs = s.workspace.resolve(&rel)?;
-        if let Some(parent) = abs.parent() {
-            std::fs::create_dir_all(parent).map_err(ApiError::internal)?;
+        Ok(Json(keep(&s, known.as_ref(), &url, &bytes)?))
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReceivedQuery {
+    /// Where the file came from.
+    url: String,
+    /// The corpus paper it is.
+    #[serde(default)]
+    corpus_id: Option<String>,
+}
+
+/// `POST /api/fs/received?url=...&corpus_id=...` with a PDF as the body: a
+/// paper that somebody got in a browser, kept like a downloaded one.
+pub async fn received(State(s): State<Shared>, Query(q): Query<ReceivedQuery>, body: Bytes) -> ApiResult<Value> {
+    if !body.windows(5).take(1024).any(|w| w == b"%PDF-") {
+        return Err(ApiError::BadRequest(kurt_corpus::FetchError::NotPdf.to_string()));
+    }
+    let known = {
+        let c = s.corpus.read().map_err(ApiError::internal)?;
+        q.corpus_id.as_deref().and_then(|id| c.get(id)).or_else(|| c.resolve(&q.url)).cloned()
+    };
+    blocking(move || {
+        if let Some(there) = kept(&s, known.as_ref(), &q.url) {
+            return Ok(Json(there));
         }
-        std::fs::write(&abs, &bytes).map_err(ApiError::internal)?;
-        if let Some(id) = &id {
-            let d = Download {
-                id: id.clone(),
-                digest: workspace::sha256_hex(&bytes),
-                size: bytes.len() as u64,
-                file: abs.clone(),
-            };
-            // Without this note, the paper is recognised by its title.
-            if let Err(e) = s.downloads.record(d) {
-                tracing::warn!("the download was not recorded: {e}");
-            }
-        }
-        Ok(Json(json!({ "path": rel, "url": url, "corpus_id": id, "existing": false })))
+        Ok(Json(keep(&s, known.as_ref(), &q.url, &body)?))
     })
     .await
 }
@@ -418,7 +484,19 @@ pub async fn example(State(s): State<Shared>) -> ApiResult<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::paper_url;
+    use super::{file_name, paper_url, plain};
+
+    #[test]
+    fn names_for_files() {
+        assert_eq!(file_name("https://eprint.iacr.org/2016/260.pdf"), "ePrint 2016-260.pdf");
+        assert_eq!(file_name("https://arxiv.org/pdf/2301.00001"), "arXiv 2301.00001.pdf");
+        assert_eq!(file_name("https://example.org/a/My%20paper.pdf?download=1"), "My paper.pdf");
+        assert_eq!(file_name("https://example.org/"), "example.org.pdf");
+        assert_eq!(file_name("https://example.org/a/%2F"), "paper.pdf");
+        assert_eq!(plain("HyperNova: Recursive, non-uniform arguments"), "HyperNova Recursive non-uniform arguments");
+        assert_eq!(plain(&"word ".repeat(30)).len(), 64);
+        assert_eq!(plain("../.."), "");
+    }
 
     #[test]
     fn identifiers_become_urls() {

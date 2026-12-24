@@ -103,6 +103,16 @@ impl FetchError {
         )
     }
 
+    /// The site may still give the file to a person in a browser: it checks
+    /// who asks, wants somebody to sign in, or answers with a page that
+    /// leads to the file.
+    pub fn a_person_may_get_it(&self) -> bool {
+        matches!(
+            self,
+            FetchError::Challenged { .. } | FetchError::NotPdf | FetchError::Status { status: 401 | 402 | 403 | 406 }
+        )
+    }
+
     /// How long to wait before the same request may succeed: the server said
     /// so, or it is restarting.
     pub fn retry_after(&self) -> Option<Duration> {
@@ -590,7 +600,7 @@ mod tests {
         );
         let e = download_pdf(&page, "https://eprint.iacr.org/2004/332.pdf").unwrap_err();
         assert_eq!(e, FetchError::Challenged { host: "eprint.iacr.org".into() });
-        assert!(e.to_string().contains("browser"));
+        assert!(e.to_string().contains("browser") && e.a_person_may_get_it());
         assert_eq!(download_pdf(&Page("<html>hello</html>"), "https://x.org/a.pdf"), Err(FetchError::NotPdf));
         assert!(download_pdf(&Page("%PDF-1.5 ..."), "https://x.org/a.pdf").is_ok());
     }

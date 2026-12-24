@@ -372,6 +372,13 @@ private struct PaperDiscussion: View {
 private struct CommentView: View {
     let comment: JSON
 
+    /// The words, with the lists in them as such.
+    private var said: String {
+        if comment["deleted"].isTrue { return "This comment was deleted." }
+        let lines = comment["text"].str.components(separatedBy: "\n")
+        return lines.map { $0.hasPrefix("- ") || $0.hasPrefix("* ") ? "•  " + $0.dropFirst(2) : $0 }.joined(separator: "\n")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
@@ -381,7 +388,7 @@ private struct CommentView: View {
                 if let anchor = comment["anchor"].string { Text(anchor).foregroundStyle(.secondary) }
             }
             .font(.caption)
-            scripted(comment["deleted"].isTrue ? "This comment was deleted." : comment["text"].str, size: 13.5, prose: true) { .system(size: $0) }
+            scripted(said, size: 13.5, prose: true) { .system(size: $0) }
                 .foregroundStyle(comment["deleted"].isTrue ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)

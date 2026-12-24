@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -16,6 +16,10 @@ pub enum ApiError {
     NotFound(String),
     #[error("{0}")]
     Unavailable(String),
+    /// A file that a site did not give to a program, though it may give it
+    /// to a person in a browser; `why` is the kind of the refusal.
+    #[error("{message}")]
+    Browser { message: String, url: String, why: Value },
     #[error("{0}")]
     Internal(String),
 }
@@ -38,12 +42,14 @@ impl IntoResponse for ApiError {
             ApiError::BadRequest(_) | ApiError::Source { .. } => StatusCode::BAD_REQUEST,
             ApiError::NotFound(_) => StatusCode::NOT_FOUND,
             ApiError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            ApiError::Browser { .. } => StatusCode::FORBIDDEN,
             ApiError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         let body = match &self {
             ApiError::Source { line, message } => {
                 json!({ "error": self.to_string(), "line": line, "message": message })
             }
+            ApiError::Browser { message, url, why } => json!({ "error": message, "browser": url, "why": why["kind"] }),
             _ => json!({ "error": self.to_string() }),
         };
         if status == StatusCode::INTERNAL_SERVER_ERROR {

@@ -119,4 +119,23 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(scriptParts("over F_p", prose: true), [.text("over F"), .script(sup: false, body: [.text("p")])])
         XCTAssertEqual(scriptParts("some_name"), [.text("some"), .script(sup: false, body: [.text("name")])])
     }
+
+    func testRaisedCharactersAreScripts() {
+        XCTAssertEqual(scriptParts("Σ₂ᵖ = 2⁻¹⁰"), [
+            .text("Σ"), .script(sup: false, body: [.text("2")]), .script(sup: true, body: [.text("p")]),
+            .text(" = 2"), .script(sup: true, body: [.text("-10")]),
+        ])
+        XCTAssertEqual(scriptParts("a note ¹² here"), [.text("a note ¹² here")])
+    }
+
+    func testAddressesInProseAreLinks() throws {
+        let video = try XCTUnwrap(URL(string: "https://youtu.be/a_b1"))
+        XCTAssertEqual(scriptParts("[Video](https://youtu.be/a_b1) (Chinese)", prose: true), [.link("Video", video), .text(" (Chinese)")])
+        XCTAssertEqual(scriptParts("See https://youtu.be/a_b1, over F_p.", prose: true), [
+            .text("See "), .link("https://youtu.be/a_b1", video), .text(", over F"), .script(sup: false, body: [.text("p")]), .text("."),
+        ])
+        let page = try XCTUnwrap(URL(string: "https://en.wikipedia.org/wiki/Group_(mathematics)"))
+        XCTAssertEqual(scriptParts("(https://en.wikipedia.org/wiki/Group_(mathematics))", prose: true).dropFirst().first, .link(page.absoluteString, page))
+        XCTAssertEqual(scriptParts("[1] is not a link", prose: true), [.text("[1] is not a link")])
+    }
 }

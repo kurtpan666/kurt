@@ -60,12 +60,9 @@ extension Workspace {
         defer { fetching.remove(id) }
         let from = route
         do {
-            let r = try await engine.post("/api/fs/fetch", ["corpus_id": .string(id)])
-            let path = r["path"].str
-            await refreshFiles()
-            papers.got(id, file: path)
-            arrived(path, title: p["title"].str, from: from)
+            await arrived(try await engine.post("/api/fs/fetch", ["corpus_id": .string(id)]), title: p["title"].str, from: from)
         } catch {
+            if getInBrowser(error, title: p["title"].str, paper: id, from: from) { return }
             let page = URL(string: p["url"].str)
             toast(error.localizedDescription, .error, action: page.map { u in ("Open the page", { _ = NSWorkspace.shared.open(u) }) })
         }
@@ -78,16 +75,18 @@ extension Workspace {
         let from = route
         do {
             let r = try await engine.post("/api/fs/fetch", ["url": .string(q)])
-            let path = r["path"].str
-            await refreshFiles()
-            if let id = r["corpus_id"].string { papers.got(id, file: path) }
-            arrived(path, title: Paths.basename(path), from: from)
+            await arrived(r, title: Paths.basename(r["path"].str), from: from)
         } catch {
-            fail(error)
+            if !getInBrowser(error, title: q, paper: nil, from: from) { fail(error) }
         }
     }
 
-    private func arrived(_ path: String, title: String, from: Route) {
+    /// A paper is in the folder now, as the engine says in `r`. It opens,
+    /// unless something else was opened meanwhile.
+    func arrived(_ r: JSON, title: String, from: Route) async {
+        let path = r["path"].str
+        await refreshFiles()
+        if let id = r["corpus_id"].string { papers.got(id, file: path) }
         if route == from {
             open(path)
         } else {

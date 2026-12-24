@@ -63,7 +63,7 @@ struct PageTitle: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(text).font(Fonts.serif(22, weight: .semibold)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            scripted(text, size: 22, prose: true) { Fonts.serif($0, weight: .semibold) }.fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
         }
         .padding(.bottom, 4)
@@ -123,7 +123,7 @@ struct ConceptPage: View {
             let c = r["card"]["concept"]
             VStack(alignment: .leading, spacing: 12) {
                 PageTitle(text: c["name"].str, subtitle: (kindWords[c["kind"].str] ?? c["kind"].str) + (c["world"].string.map { " · \($0)" } ?? ""))
-                Text(c["summary"].str).font(Fonts.serif(15.5)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                scripted(c["summary"].str, size: 15.5).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 let aliases = c["acronyms"].strings + c["aliases"].strings.prefix(3)
                 if !aliases.isEmpty { Text(aliases.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
                 HStack(spacing: 10) {
@@ -244,15 +244,15 @@ struct ClaimView: View {
                 Text("Read as:").font(.callout).foregroundStyle(.secondary)
                 ForEach(Array(c["assumptions"].strings.enumerated()), id: \.offset) { i, a in
                     if i > 0 { Text("+").font(.callout) }
-                    ConceptLink(id: a).font(.callout)
+                    ConceptLink(id: a, name: report["names"][a].string).font(.callout)
                 }
                 if !c["assumptions"].array.isEmpty { Text("⇒").font(.callout) }
                 ForEach(Array(c["achieves"].strings.enumerated()), id: \.offset) { i, a in
                     if i > 0 { Text(",").font(.callout) }
-                    ConceptLink(id: a).font(.callout)
+                    ConceptLink(id: a, name: report["names"][a].string).font(.callout)
                 }
                 if c["black_box"].isTrue { Badge(text: "black-box") }
-                ForEach(c["models"].strings, id: \.self) { Badge(text: $0) }
+                ForEach(c["models"].strings, id: \.self) { Badge(text: report["names"][$0].string ?? $0) }
             }
             let checks = report["checks"].array
             if checks.isEmpty {
@@ -525,7 +525,7 @@ struct OverviewPage: View {
                     Spacer(minLength: 0)
                 }
                 if detail {
-                    scripted(e["snippet"].str, size: 13)
+                    scripted(String(e["statement"].str.prefix(320)), size: 13)
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
@@ -562,7 +562,7 @@ struct OverviewPage: View {
                 DisclosureGroup(d["title"].str) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(d["text"].str).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        Chips(items: d["concepts"].strings.prefix(5).map { ChipItem(id: $0, label: $0) }) { workspace.showConcept($0, push: true) }
+                        Chips(items: d["concepts"].array.prefix(5).map { ChipItem(id: $0["id"].str, label: $0["name"].str) }) { workspace.showConcept($0, push: true) }
                     }
                     .padding(.vertical, 4)
                 }

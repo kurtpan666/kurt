@@ -37,8 +37,17 @@ pub struct ClaimCheck {
 #[derive(Clone, Debug, Serialize)]
 pub struct ClaimReport {
     pub claim: Claim,
+    /// What the concepts and models of the claim are called.
+    pub names: BTreeMap<String, String>,
     pub sources: Vec<String>,
     pub checks: Vec<ClaimCheck>,
+}
+
+/// A concept and what it is called.
+#[derive(Clone, Debug, Serialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -64,7 +73,7 @@ pub struct Direction {
     pub kind: String,
     pub title: String,
     pub text: String,
-    pub concepts: Vec<String>,
+    pub concepts: Vec<Named>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proof: Option<Proof>,
 }
@@ -145,7 +154,9 @@ pub fn check_claim(kb: &KnowledgeBase, claim: &Claim) -> ClaimReport {
         }
     }
     checks.extend(construction_checks(kb, claim));
-    ClaimReport { claim: claim.clone(), sources, checks }
+    let named = claim.assumptions.iter().chain(&claim.achieves).chain(&claim.models);
+    let names = named.map(|id| (id.clone(), kb.display(&Term::sym(id)))).collect();
+    ClaimReport { claim: claim.clone(), names, sources, checks }
 }
 
 /// The arguments `b` of base facts `pred(c, b)`.
@@ -291,6 +302,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
     let mut out = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let name = |id: &str| kb.display(&Term::sym(id));
+    let named = |id: &str| Named { id: id.to_string(), name: name(id) };
 
     for r in claims {
         for a in &r.claim.assumptions {
@@ -326,7 +338,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
                             name(p),
                             name(b)
                         ),
-                        concepts: vec![b.to_string(), p.clone()],
+                        concepts: vec![named(b), named(p)],
                         proof: None,
                     });
                 }
@@ -350,7 +362,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
                         name(m),
                         name(n)
                     ),
-                    concepts: vec![m.to_string(), n.clone()],
+                    concepts: vec![named(m), named(n)],
                     proof: None,
                 });
             }
@@ -369,7 +381,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
                     "Kurt knows neither a construction of {} from one-way functions nor a black-box separation. Settling this places the primitive in Impagliazzo's map.",
                     name(p)
                 ),
-                concepts: vec!["owf".into(), p.clone()],
+                concepts: vec![named("owf"), named(p)],
                 proof: None,
             });
         }
@@ -387,7 +399,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
                     kind: "related_construction".into(),
                     title: format!("Compare with {}", name(c)),
                     text: format!("{} is another known instance of {}.", name(c), name(p)),
-                    concepts: vec![c.to_string(), p.clone()],
+                    concepts: vec![named(c), named(p)],
                     proof: base.lookup(t).map(|id| prove(kb, base, id)),
                 });
             }
@@ -408,7 +420,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
             kind: "open_question".into(),
             title: concept.name.clone(),
             text: concept.summary.clone(),
-            concepts: std::iter::once(q.clone()).chain(cs).collect(),
+            concepts: std::iter::once(&q).chain(&cs).map(|id| named(id)).collect(),
             proof: None,
         });
     }

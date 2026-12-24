@@ -19,6 +19,7 @@ struct SettingsView: View {
 private struct GeneralSettings: View {
     @AppStorage("corpusURL") private var corpusURL = ""
     @AppStorage("syncPapers") private var syncPapers = true
+    @State private var forgotten = false
 
     /// The library is the same in every window; any of them can tell.
     private var papers: PapersModel? { Launcher.shared.workspaces.values.first { $0.engine != nil }?.papers }
@@ -47,6 +48,16 @@ private struct GeneralSettings: View {
                     LabeledContent("\(papers.count.formatted()) papers") { SyncButton(papers: papers) }
                 }
                 Text("Kurt asks the site for its list of papers when it is opened, at most every six hours, and for the comments on a paper when you open its page. It sends nothing about you or your files. Another site takes effect in new windows.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                LabeledContent("Sites visited for papers") {
+                    Button("Forget Them") {
+                        PaperBrowser.forgetSites()
+                        forgotten = true
+                    }
+                    .disabled(forgotten)
+                }
+                Text("Some sites, such as ePrint, give papers to a person in a browser but not to a program. Kurt shows them in a window of its own, and like a browser remembers that they have seen you.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

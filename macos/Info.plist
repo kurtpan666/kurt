@@ -30,6 +30,14 @@
 	<array>
 		<string>arm64</string>
 	</array>
+	<!-- Papers are also got from home pages without TLS: in the window that
+	     shows such a page to a person, as in any browser. Everything else
+	     keeps to App Transport Security. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSSupportsAutomaticTermination</key>

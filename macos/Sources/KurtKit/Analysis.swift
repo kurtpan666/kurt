@@ -7,12 +7,92 @@ import Foundation
 public indirect enum ScriptPart: Equatable, Sendable {
     case text(String)
     case script(sup: Bool, body: [ScriptPart])
+    /// An address in prose, under the words that stand for it.
+    case link(String, URL)
 }
 
-/// The parts of a statement; with `prose`, of a title or an abstract, where
-/// `some_name` between longer words is a name and not a subscript.
+/// The parts of a statement; with `prose`, of a title, an abstract or a
+/// comment, where `some_name` between longer words is a name and not a
+/// subscript, and addresses are links.
 public func scriptParts(_ s: String, prose: Bool = false) -> [ScriptPart] {
-    let chars = Array(s)
+    guard prose, s.contains("://") else { return scripts(s, prose: prose) }
+    var out: [ScriptPart] = []
+    var rest = s[...]
+    for link in Hyperlink.all(in: s) {
+        out += scripts(String(rest[..<link.range.lowerBound]), prose: true)
+        out.append(.link(link.words, link.url))
+        rest = s[link.range.upperBound...]
+    }
+    return out + scripts(String(rest), prose: true)
+}
+
+/// A link in prose: `[words](address)`, or an address as it stands.
+private struct Hyperlink {
+    let range: Range<String.Index>
+    let words: String
+    let url: URL
+
+    private static let pattern = try? NSRegularExpression(pattern: #"\[([^\]\n]+)\]\((https?://[^\s)]+)\)|https?://[^\s<>"]+"#)
+
+    static func all(in s: String) -> [Hyperlink] {
+        guard let pattern else { return [] }
+        var out: [Hyperlink] = []
+        for m in pattern.matches(in: s, range: NSRange(s.startIndex..., in: s)) {
+            guard let whole = Range(m.range, in: s) else { continue }
+            if let words = Range(m.range(at: 1), in: s), let to = Range(m.range(at: 2), in: s) {
+                if let url = URL(string: String(s[to])) { out.append(Hyperlink(range: whole, words: String(s[words]), url: url)) }
+                continue
+            }
+            // What ends the sentence does not belong to the address.
+            var end = whole.upperBound
+            while end > whole.lowerBound, let last = s[whole.lowerBound..<end].last, ".,;:!?'\u{2019}\u{201D})]".contains(last) {
+                if last == ")" && s[whole.lowerBound..<end].contains("(") { break }
+                end = s.index(before: end)
+            }
+            let range = whole.lowerBound..<end
+            if let url = URL(string: String(s[range])) { out.append(Hyperlink(range: range, words: String(s[range]), url: url)) }
+        }
+        return out
+    }
+}
+
+/// Raised and lowered characters as Unicode has them, and what they are
+/// when a font sets them itself; few fonts have all of them.
+private let raised = Dictionary(uniqueKeysWithValues: zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ", "0123456789+-=()abcdefghijklmnoprstuvwxyz"))
+private let lowered = Dictionary(uniqueKeysWithValues: zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ", "0123456789+-=()aehijklmnoprstuvx"))
+
+/// Σ₂ᵖ as Σ_{2}^{p}.
+private func spelledOut(_ s: String) -> [Character] {
+    var out: [Character] = []
+    // The kind of the group that is open, if any.
+    var open: Character?
+    var before: Character = " "
+    // Whether the raised characters stand alone, as a footnote's number does.
+    var alone = false
+    for c in s {
+        let kind: Character? = raised[c] != nil ? "^" : lowered[c] != nil ? "_" : nil
+        if raised[before] == nil && lowered[before] == nil { alone = before.isWhitespace }
+        before = c
+        if open != nil && open != kind {
+            out.append("}")
+            open = nil
+        }
+        guard let kind, !alone, let plain = raised[c] ?? lowered[c] else {
+            out.append(c)
+            continue
+        }
+        if open == nil {
+            out += [kind, "{"]
+            open = kind
+        }
+        out.append(plain)
+    }
+    if open != nil { out.append("}") }
+    return out
+}
+
+private func scripts(_ s: String, prose: Bool) -> [ScriptPart] {
+    let chars = spelledOut(s)
     var out: [ScriptPart] = []
     var text = ""
     var i = 0
@@ -53,7 +133,7 @@ public func scriptParts(_ s: String, prose: Bool = false) -> [ScriptPart] {
             if let body, !body.isEmpty {
                 if !text.isEmpty { out.append(.text(text)) }
                 text = ""
-                out.append(.script(sup: c == "^", body: scriptParts(body, prose: prose)))
+                out.append(.script(sup: c == "^", body: scripts(body, prose: prose)))
                 i = end
                 continue
             }

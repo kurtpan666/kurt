@@ -19,6 +19,7 @@ use tower::ServiceExt;
 struct App {
     router: axum::Router,
     site: Arc<Mutex<Site>>,
+    origin: String,
     desk: std::path::PathBuf,
     _dir: tempfile::TempDir,
 }
@@ -31,17 +32,22 @@ fn app() -> App {
 fn app_in(dir: tempfile::TempDir) -> App {
     let site = Arc::new(Mutex::new(Site::demo()));
     let mut config = kurt_engine::Config::new(dir.path().to_path_buf());
-    config.snark_express_api = Some(site::serve(site.clone()));
+    let origin = site::serve(site.clone());
+    config.snark_express_api = Some(origin.clone());
     config.fetch_timeout = Duration::from_secs(5);
     let desk = config.workspace.clone();
     let state = kurt_engine::load_state(config).unwrap();
-    App { router: kurt_engine::router(Arc::new(state)), site, desk, _dir: dir }
+    App { router: kurt_engine::router(Arc::new(state)), site, origin, desk, _dir: dir }
 }
 
 impl App {
     async fn call(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.send(method, uri, body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty)).await
+    }
+
+    async fn send(&self, method: &str, uri: &str, body: Body) -> (StatusCode, Value) {
         let req = Request::builder().method(method).uri(uri).header("content-type", "application/json");
-        let req = req.body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty)).unwrap();
+        let req = req.body(body).unwrap();
         let res = self.router.clone().oneshot(req).await.unwrap();
         let status = res.status();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
@@ -146,6 +152,44 @@ async fn papers_are_shown_with_their_files_and_formulas() {
     assert_eq!(v["hits"][0]["paper"]["title"], "Imported by hand", "{v}");
     app.post("/api/corpus/sync", json!({})).await;
     assert_eq!(app.get("/api/corpus/search?q=imported").await["total"], 1);
+}
+
+/// A site that answers with a page: the application shows it to the person
+/// who asked, and what they get there is kept like any other download.
+#[tokio::test]
+async fn papers_that_only_a_person_gets() {
+    let app = app();
+    app.post("/api/corpus/sync", json!({})).await;
+    let page = format!("{}/api/papers", app.origin);
+    let (s, v) = app.call("POST", "/api/fs/fetch", Some(json!({ "url": page }))).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!((v["browser"].as_str(), v["why"].as_str()), (Some(page.as_str()), Some("not_pdf")), "{v}");
+    // A file that is not there is not in a browser either.
+    let gone = format!("{}/gone.pdf", app.origin);
+    let (s, v) = app.call("POST", "/api/fs/fetch", Some(json!({ "url": gone }))).await;
+    assert_eq!((s, v["browser"].as_str()), (StatusCode::BAD_REQUEST, None), "{v}");
+
+    let uri = "/api/fs/received?url=https://eprint.iacr.org/2024/9001.pdf&corpus_id=eprint:2024/9001";
+    let (s, _) = app.send("POST", uri, Body::from("<html>")).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, v) = app.send("POST", uri, Body::from("%PDF-1.5 pages")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let name = "papers/A hash-based argument with an invented weakness.pdf";
+    assert_eq!((v["path"].as_str(), v["existing"].as_bool()), (Some(name), Some(false)));
+    assert_eq!(std::fs::read(app.desk.join(name)).unwrap(), b"%PDF-1.5 pages");
+    let v = app.get("/api/corpus/search?show=here").await;
+    assert_eq!((v["total"].as_u64(), v["hits"][0]["file"].as_str()), (Some(1), Some(name)), "{v}");
+    // The next time, it is there.
+    let v = app.post("/api/fs/fetch", json!({ "corpus_id": "eprint:2024/9001" })).await;
+    assert_eq!((v["path"].as_str(), v["existing"].as_bool()), (Some(name), Some(true)));
+    // A paper that the library does not know goes by the title it bears, or
+    // by its number.
+    let uri = "/api/fs/received?url=https://eprint.iacr.org/2016/9260.pdf";
+    let (_, v) = app.send("POST", uri, Body::from("%PDF-1.4")).await;
+    assert_eq!(v["path"], "papers/ePrint 2016-9260.pdf");
+    let pdf = include_bytes!("../../../examples/desk/paper.pdf");
+    let (_, v) = app.send("POST", uri, Body::from(pdf.as_slice())).await;
+    assert_eq!(v["path"], "papers/Commitments from Pseudorandomness and a Suspicious Encryption.pdf");
 }
 
 #[tokio::test]
