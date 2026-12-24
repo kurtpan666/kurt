@@ -71,6 +71,13 @@ final class RegionAnnotation: PDFAnnotation {
     func contains(_ p: CGPoint) -> Bool { rects.contains { $0.insetBy(dx: -1, dy: -2).contains(p) } }
 }
 
+extension PDFPage {
+    /// The box of a stretch of the page's text.
+    func box(of range: Range<String.Index>, in text: String) -> CGRect? {
+        selection(for: NSRange(range, in: text))?.bounds(for: self)
+    }
+}
+
 /// Takes the links of a PDF that lead out of it. An object of its own: a
 /// view that is its own delegate asks itself without end.
 @MainActor
@@ -115,6 +122,8 @@ final class KurtPDFView: PDFView {
     private let links = LinkFollower()
     private var hoverTimer: Timer?
     private var hidesRegions = false
+    /// What Kurt put on the pages.
+    private var marks: [PDFAnnotation] = []
     /// What keeps its place while the view changes its size.
     private var held: Place?
     private var holdEnds: DispatchWorkItem?
@@ -210,12 +219,14 @@ final class KurtPDFView: PDFView {
         return PaperLink.Subject(page: doc.index(for: page) + 1, rect: [nx(all.minX), ny(all.maxY), f(all.width / pb.width), f(all.height / pb.height)], quads: quads, text: selectedText)
     }
 
+    func mark(_ a: PDFAnnotation, on page: PDFPage) {
+        page.addAnnotation(a)
+        marks.append(a)
+    }
+
     func clearMarks<T: PDFAnnotation>(_ type: T.Type) {
-        guard let doc = document else { return }
-        for i in 0..<doc.pageCount {
-            guard let page = doc.page(at: i) else { continue }
-            for a in page.annotations where a is T { page.removeAnnotation(a) }
-        }
+        for a in marks where a is T { a.page?.removeAnnotation(a) }
+        marks.removeAll { $0 is T }
     }
 
     func showRegions(_ links: [PaperLink]) {
@@ -235,7 +246,7 @@ final class KurtPDFView: PDFView {
             }
             guard !rects.isEmpty else { continue }
             let title = l.statusWord + (l.object.first?.declaration.map { " · \($0)" } ?? "")
-            page.addAnnotation(RegionAnnotation(rects: rects, linkId: l.id, cls: l.verdictClass.rawValue, title: title))
+            mark(RegionAnnotation(rects: rects, linkId: l.id, cls: l.verdictClass.rawValue, title: title), on: page)
         }
     }
 
@@ -355,7 +366,7 @@ final class KurtPDFView: PDFView {
     func passage(_ phrases: [String], pages: ClosedRange<Int>, after heading: String) -> PDFSelection? {
         let texts = pages.compactMap { n -> (page: PDFPage, text: String, from: String.Index)? in
             guard let page = page(n), let text = page.string else { return nil }
-            let from = n == pages.lowerBound ? text.range(of: heading)?.upperBound : nil
+            let from = n == pages.lowerBound ? ReadingText.heading(heading, in: text)?.upperBound : nil
             return (page, text, from ?? text.startIndex)
         }
         for phrase in phrases {

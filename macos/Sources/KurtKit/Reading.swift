@@ -104,6 +104,27 @@ public enum ReadingText {
         phrase.split(separator: " ").map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: #"[\s~]+"#)
     }
 
+    /// Where a phrase stands in a text, whatever its lines and capitals.
+    public static func find(_ phrase: String, in text: String) -> Range<String.Index>? {
+        phrase.isEmpty ? nil : text.range(of: pattern(phrase), options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// Where a heading stands in the text of a page: `Theorem 3.2` at the
+    /// start of a line and before a point or a name in brackets, if it does
+    /// anywhere, rather than in a sentence that speaks of it; and never in
+    /// `Theorem 3.21`.
+    public static func heading(_ heading: String, in page: String) -> Range<String.Index>? {
+        // Kurt writes quotation marks plainly, a typeset page does not.
+        let words = pattern(heading).replacingOccurrences(of: "'", with: "['\u{2019}]")
+        guard !words.isEmpty else { return nil }
+        let whole = words + #"(?!\.?\d)"#
+        let first = #"(?m)^[ \t]*(?:[0-9A-Z][0-9.]*[ \t]+)?"# + whole
+        for pattern in [first + #"(?=\s*[.:(\[])"#, first, whole] {
+            if let r = page.range(of: pattern, options: [.regularExpression, .caseInsensitive]) { return r }
+        }
+        return nil
+    }
+
     /// The line, counted from 1, where words of `sentence` stand in the
     /// given lines of a source.
     public static func line(of sentence: String, in source: String, lines: ClosedRange<Int>) -> Int? {
@@ -111,7 +132,7 @@ public enum ReadingText {
         guard lines.lowerBound >= 1, lines.lowerBound <= all.count else { return nil }
         let part = all[(lines.lowerBound - 1)..<min(all.count, lines.upperBound)].joined(separator: "\n")
         for phrase in needles(sentence) {
-            if let r = part.range(of: pattern(phrase), options: [.regularExpression, .caseInsensitive]) {
+            if let r = find(phrase, in: part) {
                 return lines.lowerBound + part[..<r.lowerBound].filter { $0 == "\n" }.count
             }
         }

@@ -164,8 +164,8 @@ final class PdfModel: DocumentModel {
         }
         if let id = place.statement(in: analysis)?["id"].string, let spot = places[id], let page = view.page(spot.page) {
             view.flash(spot.box, on: page)
-        } else if let s = place.section(in: analysis), let page = s["page"].int, let doc = view.document {
-            view.scroll(toPage: page, fraction: max(0, (locate(s["title"].str, onPage: page, in: doc) ?? 0) - 0.03))
+        } else if let s = place.section(in: analysis), let page = s["page"].int {
+            view.scroll(toPage: page, fraction: max(0, (locate(s["title"].str, onPage: page) ?? 0) - 0.03))
         } else if let page = place.page {
             view.scroll(toPage: page)
         }
@@ -292,57 +292,57 @@ final class PdfModel: DocumentModel {
                     self?.workspace.show(.paper(id))
                 }))
             }
-            placeMarks(a)
             updateToolbar()
+            await placeMarks(a)
         } catch {
             workspace.fail(error)
         }
     }
 
     /// Where a heading starts on a page, as a fraction of its height from the top.
-    private func locate(_ text: String, onPage number: Int, in doc: PDFDocument) -> Double? {
-        guard !text.isEmpty, let page = view.page(number) else { return nil }
+    private func locate(_ text: String, onPage number: Int) -> Double? {
+        guard let page = view.page(number), let all = page.string else { return nil }
         let pb = page.bounds(for: view.displayBox)
-        // Kurt writes quotation marks plainly, a typeset page does not; and
-        // the start of a heading with a formula in it is better than nothing.
-        let curly = text.replacingOccurrences(of: "'", with: "\u{2019}")
-        let start = String(text.prefix { $0.isLetter || $0.isNumber || " -,".contains($0) })
-        for needle in unique([text, curly, start]) where needle.count > 3 || needle == text {
-            let hit = doc.findString(needle, withOptions: [.caseInsensitive]).first { $0.pages.contains(page) }
-            if let hit { return Double((pb.maxY - hit.bounds(for: page).maxY) / pb.height) }
+        // The start of a heading with a formula in it is better than nothing.
+        let start = String(text.prefix { $0.isLetter || $0.isNumber || " -,'".contains($0) })
+        for needle in unique([text, start]) where needle.count > 3 || needle == text {
+            if let r = ReadingText.heading(needle, in: all), let box = page.box(of: r, in: all) {
+                return Double((pb.maxY - box.maxY) / pb.height)
+            }
         }
         return nil
     }
 
     /// Puts each statement's verdict in the margin beside its heading and
-    /// fills the outline with sections and statements in reading order.
-    private func placeMarks(_ a: JSON) {
-        guard let doc = view.document else { return }
+    /// fills the outline with sections and statements in reading order. Page
+    /// by page, so that a long paper can be scrolled meanwhile.
+    private func placeMarks(_ a: JSON) async {
         view.clearMarks(BadgeAnnotation.self)
         places = [:]
+        var number = 0
+        var text = ""
         for e in a["elements"].array {
-            guard let pageNo = e["page"].int, let page = view.page(pageNo) else { continue }
-            let heading = e["heading"].str.components(separatedBy: " (").first ?? e["heading"].str
-            let pb = page.bounds(for: view.displayBox)
-            var box: CGRect?
-            for needle in [heading, String(e["snippet"].str.prefix(40))] where !needle.isEmpty {
-                let hits = doc.findString(needle, withOptions: [.caseInsensitive]).filter { $0.pages.contains(page) }
-                if let first = hits.first {
-                    box = first.bounds(for: page)
-                    break
-                }
+            guard let n = e["page"].int, let page = view.page(n) else { continue }
+            if n != number {
+                await Task.yield()
+                if Task.isCancelled { return }
+                number = n
+                text = page.string ?? ""
             }
-            guard let box else { continue }
+            let heading = e["heading"].str.components(separatedBy: " (").first ?? e["heading"].str
+            let r = ReadingText.heading(heading, in: text) ?? ReadingText.find(String(e["snippet"].str.prefix(40)), in: text)
+            guard let r, let box = page.box(of: r, in: text) else { continue }
+            let pb = page.bounds(for: view.displayBox)
             let y = box.maxY
-            places[e["id"].str] = (pageNo, Double((pb.maxY - y) / pb.height), box)
+            places[e["id"].str] = (n, Double((pb.maxY - y) / pb.height), box)
             let v = Verdict.of(a, e["id"].str)
             guard v.cls != .none else { continue }
-            page.addAnnotation(BadgeAnnotation(at: CGPoint(x: pb.minX + 14, y: y - 13), elementId: e["id"].str, cls: v.cls.rawValue, title: "\(e["heading"].str): \(v.word)"))
+            view.mark(BadgeAnnotation(at: CGPoint(x: pb.minX + 14, y: y - 13), elementId: e["id"].str, cls: v.cls.rawValue, title: "\(e["heading"].str): \(v.word)"), on: page)
         }
         struct Entry { let label: String; let level: Int; let order: Int; let verdict: String; let run: () -> Void }
         var entries: [Entry] = a["sections"].array.map { s in
             let page = s["page"].int ?? 1
-            let y = locate(s["title"].str, onPage: page, in: doc) ?? 0
+            let y = locate(s["title"].str, onPage: page) ?? 0
             let label = "\(s["number"].str)  \(s["title"].str)".trimmingCharacters(in: .whitespaces)
             return Entry(label: label, level: s["level"].int ?? 1, order: s["order"].int ?? 0, verdict: "none") { [weak self] in
                 self?.view.scroll(toPage: page, fraction: max(0, y - 0.03))

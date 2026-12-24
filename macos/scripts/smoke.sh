@@ -55,6 +55,8 @@ fi
 [[ "$STATUS" -le 128 ]] || python3 scripts/crash.py 25 || true
 [[ -f "$SHOTS/done" ]] || { echo "the application did not finish its pictures"; [[ "$STATUS" == 0 ]] && STATUS=1; }
 grep '^snapshots: wrong' "$SHOTS/stderr.log" && STATUS=1
+# One exception is thrown on purpose.
+grep '^snapshots: exception' "$SHOTS/stderr.log" | grep -v KurtSmokeRun && STATUS=1
 grep -qs '^% Typed last' "$KURT_DATA/desk/kurt-example/paper.tex" || { echo "what was typed last was not saved"; STATUS=1; }
 echo "exit status: $STATUS"
 echo "--- stderr"; grep '^snapshots:' "$SHOTS/stderr.log"; echo "--- its end"; tail -160 "$SHOTS/stderr.log" | cut -c1-260

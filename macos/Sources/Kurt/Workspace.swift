@@ -117,10 +117,10 @@ extension DocumentCommands {
 }
 
 struct DocCommand: Identifiable {
-    let id = UUID()
     let label: String
     let symbol: String
     let run: () -> Void
+    var id: String { label }
 }
 
 /// One window: a folder, the engine over it, and what is shown.
@@ -136,6 +136,8 @@ final class Workspace {
 
     var route: Route = .desk
     private var back: [Route] = []
+    /// What was gone back from.
+    private var ahead: [Route] = []
     /// Where to go once the document opens.
     @ObservationIgnored var goal: Goal?
 
@@ -173,7 +175,15 @@ final class Workspace {
             guard document !== oldValue else { return }
             toolbar.items = []
             outline = []
+            changes += 1
         }
+    }
+    private var changes = 0
+    /// The same for the menus, which are drawn again when another document
+    /// is open.
+    var current: (any DocumentCommands)? {
+        _ = changes
+        return document
     }
 
     /// The atlas: what is assumed, and what to show.
@@ -230,14 +240,24 @@ final class Workspace {
         if r == route { return }
         back.append(route)
         if back.count > 50 { back.removeFirst() }
+        ahead = []
         route = r
         paletteShown = false
     }
 
     var canGoBack: Bool { !back.isEmpty }
+    var canGoForward: Bool { !ahead.isEmpty }
 
     func goBack() {
         guard let r = back.popLast() else { return }
+        ahead.append(route)
+        goal = nil
+        route = r
+    }
+
+    func goForward() {
+        guard let r = ahead.popLast() else { return }
+        back.append(route)
         goal = nil
         route = r
     }
@@ -447,6 +467,7 @@ final class Workspace {
         }
         if moved(route) != route { route = moved(route) }
         back = back.map { moved($0) }
+        ahead = ahead.map { moved($0) }
         UserDefaults.standard.set(recent.map { Paths.moved($0, from: from, to: to) ?? $0 }, forKey: recentKey)
         await refreshFiles()
     }

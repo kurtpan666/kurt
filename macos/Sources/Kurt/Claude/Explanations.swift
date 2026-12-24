@@ -171,7 +171,7 @@ struct ExplanationSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Explain the main proof").font(Fonts.serif(24, weight: .semibold))
-                Text("Claude reads “\(name)” and writes out how its main proof goes and why, with links back to the paper. Then it reads its own text once more against the paper, and corrects it.")
+                Text("Claude reads “\(name)” and writes out how its main proof goes and why, with links back to the paper. Then it checks its own text against the paper.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -187,6 +187,7 @@ struct ExplanationSheet: View {
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
+            .scrollContentBackground(.hidden)
             .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if let trouble {

@@ -61,7 +61,8 @@ public enum JSON: Equatable, Sendable {
         }
     }
 
-    public var int: Int? { double.map { Int($0) } }
+    /// None for a number that is too large, as for no number at all.
+    public var int: Int? { double.flatMap { Int(exactly: $0.rounded(.towardZero)) } }
 
     public var bool: Bool? {
         if case .bool(let b) = self { return b }

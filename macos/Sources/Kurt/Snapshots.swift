@@ -15,6 +15,7 @@ enum Snapshots {
         guard !started, let dir = ProcessInfo.processInfo.environment["KURT_SNAPSHOT_DIR"], !dir.isEmpty else { return }
         started = true
         Exceptions.watch()
+        Hitches.watch()
         let out = URL(fileURLWithPath: dir, isDirectory: true)
         Task { await run(w, out) }
     }
@@ -42,6 +43,85 @@ enum Snapshots {
         guard text != expected else { return check(what, true) }
         let same = zip(text.utf16, expected.utf16).prefix { $0 == $1 }.count
         check("\(what) (\(text.utf16.count) characters instead of \(expected.utf16.count), the first \(same) alike)", false)
+    }
+
+    /// The menus know the document that is open.
+    private static func menus() {
+        func item(_ title: String, in menu: NSMenu?) -> NSMenuItem? {
+            menu?.update()
+            return menu?.items.first { $0.title == title }
+        }
+        let bar = NSApp.mainMenu
+        let document = item("Document", in: bar)?.submenu
+        document?.update()
+        let titles = document?.items.map(\.title) ?? []
+        say("the Document menu: \(titles.joined(separator: ", "))")
+        check("the Document menu has the commands of the document", titles.contains("Show the paper at a glance"))
+        check("the document can be saved from the menu", item("Save", in: item("File", in: bar)?.submenu)?.isEnabled == true)
+    }
+
+    /// A walk through the application without a plan, the same in every run.
+    /// Nothing may break on it, and what is typed on the way gets to the disk.
+    private static func wander(_ w: Workspace, steps: Int) async {
+        var seed: UInt64 = 0x4B75_7274
+        func random(_ below: Int) -> Int {
+            seed ^= seed << 13
+            seed ^= seed >> 7
+            seed ^= seed << 17
+            return Int(seed % UInt64(max(1, below)))
+        }
+        func pick<T>(_ list: [T]) -> T? { list.isEmpty ? nil : list[random(list.count)] }
+        let files = w.files.filter { !$0.dir && Paths.kind($0.path) != .other }.map(\.path)
+        // What asks, fetches or writes elsewhere is left alone.
+        let apart = ["Explain", "Open the PDF", "Compile", "Check with", "Cite in"]
+        var way: [String] = []
+        for _ in 0..<steps {
+            let doc = w.document as? DocumentModel
+            switch random(18) {
+            case 0...3:
+                if let file = pick(files) { way.append(Paths.basename(file)); w.open(file) }
+            case 4: way.append("back"); w.goBack()
+            case 5: way.append("forward"); w.goForward()
+            case 6: way.append("inspector"); w.inspectorShown.toggle()
+            case 7:
+                way.append("papers")
+                w.showPapers(narrowed: PaperFilter(text: pick(["", "zero knowledge", "lattice", "0x"]) ?? ""))
+            case 8:
+                if let hit = pick(w.papers.hits) { way.append(hit.id); w.choosePaper(hit.id) }
+            case 9:
+                if let q = pick(["Does OWF imply PKE?", "Is P = NP?", "What if P = NP?", "What is known about lattices?"]) { way.append("ask"); w.ask(q) }
+            case 10: way.append("atlas"); w.showAtlas(focus: pick(["owf", "pke", "lwe", ""]).flatMap { $0.isEmpty ? nil : $0 })
+            case 11:
+                way.append("palette")
+                w.openPalette(pick(["", "one-way", "cite lattice", "new ", "2024/"]) ?? "")
+                await pause(0.4)
+                w.paletteShown = false
+            case 12...14:
+                guard let view = doc?.editor?.textView, let text = pick(["a", "\\", "{", "}", "$", "\n", "%", "\\begin{", "證明"]) else { continue }
+                way.append("type")
+                let all = view.string as NSString
+                let at = all.length == 0 ? 0 : all.rangeOfComposedCharacterSequence(at: random(all.length)).location
+                view.insertText(text, replacementRange: NSRange(location: at, length: 0))
+                if random(3) == 0 { view.undoManager?.undo() }
+            case 15:
+                if let item = pick(w.outline) { way.append("outline"); item.run() }
+            case 16:
+                if let c = pick((w.document?.commands ?? []).filter { c in !apart.contains { c.label.hasPrefix($0) } }) { way.append(c.label); c.run() }
+            default:
+                way.append("scroll")
+                scroll(to: CGFloat(random(11)) / 10, inspector: random(3) == 0)
+            }
+            await pause(Double(random(40)) / 100)
+        }
+        say("walked: \(way.joined(separator: ", "))")
+        await pause(2)
+        for file in files where [.tex, .hop, .anb, .text, .formal].contains(Paths.kind(file)) {
+            w.open(file)
+            _ = await wait(6, until: { (w.document as? DocumentModel)?.path == file && (w.document as? DocumentModel)?.editor?.ready == true })
+            await pause(0.5)
+            guard let text = (w.document as? DocumentModel)?.editor?.text else { check("\(file) opens after the walk", false); continue }
+            check("\(file) is on disk as it was typed", (try? String(contentsOf: w.url(file), encoding: .utf8)) ?? "", is: text)
+        }
     }
 
     /// The library: with the papers of the site when it answers, else with
@@ -323,7 +403,7 @@ enum Snapshots {
         _ = await measure("window.scrollTo(0, 1100), 1", in: page)
         beside.view.turn(to: KurtPDFView.Place(page: 2, part: 0.7, down: 0.4))
         await pause(1)
-        let scrolled = await measure("window.scrollY", in: page)
+        let left = await passage(in: page)
         let read = beside.view.place
         w.open("kurt-example/hiding.hop")
         await pause(2)
@@ -332,9 +412,9 @@ enum Snapshots {
             return check("the paper is beside its explanation again", false)
         }
         await pause(3)
-        let found = await measure("window.scrollY", in: again.preview.webView)
-        say("left at \(scrolled) and \(String(describing: read)), found at \(found) and \(String(describing: again.beside?.view.place))")
-        check("a page is where it was left", abs(found - scrolled) < 3)
+        let found = await passage(in: again.preview.webView)
+        say("left at \(left) and \(String(describing: read)), found at \(found) and \(String(describing: again.beside?.view.place))")
+        check("a page is where it was left", left[0] == found[0] && abs(left[1] - found[1]) < 3)
         check("and so is the paper beside it", same(again.beside?.view.place, read))
         shoot("35-back", out)
         w.open(paper)
@@ -343,6 +423,25 @@ enum Snapshots {
         check("a paper is open where it was read last", same(pdf.view.place, read))
         await still(pdf, w)
         w.inspectorShown = false
+    }
+
+    /// What is read in the typeset page: the line of its passage, and how far
+    /// down the window that starts. Then the measures of the page: how high
+    /// the passage is, the window's width and height, how far the page is
+    /// scrolled, and its height.
+    private static func passage(in page: WKWebView) async -> [Double] {
+        var all: [Double] = []
+        for what in ["+b.dataset.l", "r.top", "r.height", "innerWidth", "innerHeight", "scrollY", "document.documentElement.scrollHeight"] {
+            all.append(await measure(
+                """
+                (() => {
+                  const b = [...document.querySelectorAll("#paper > *")].findLast((k) => k.getBoundingClientRect().top <= innerHeight * 0.4);
+                  const r = b.getBoundingClientRect();
+                  return \(what);
+                })()
+                """, in: page))
+        }
+        return all
     }
 
     private static func same(_ a: KurtPDFView.Place?, _ b: KurtPDFView.Place?) -> Bool {
@@ -373,7 +472,7 @@ enum Snapshots {
             }
             let a = page.annotations[link]
             let address = (a.action as? PDFActionURL)?.url ?? (a.action as? PDFActionRemoteGoTo)?.url
-            say("link \(link): \(a.type ?? "no type"), \(a.action.map { "\(Swift.type(of: $0))" } ?? "no action"), \(address?.absoluteString ?? "no address")")
+            say("link \(link): \(a.type ?? "no type"), \(a.action.map { "\(Swift.type(of: $0))" } ?? "no action"), \(address?.absoluteString ?? "no address"), on “\(page.selection(for: a.bounds)?.string ?? "")”")
             click(pdf.view, at: pdf.view.convert(NSPoint(x: a.bounds.midX, y: a.bounds.midY), from: page))
             let there = await wait(5, until: { w.route == .file(target) })
             check("a link in a PDF leads to \(target)", there)
@@ -401,6 +500,7 @@ enum Snapshots {
     /// A page of the settings, in a window of its own.
     private static func settings(_ name: String, _ page: some View, _ out: URL) async {
         let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 560, height: 480)))
+        window.title = "Claude"
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
         await pause(2)
@@ -424,6 +524,7 @@ enum Snapshots {
         await w.openExample()
         await pause(7)
         shoot("02-tex", out)
+        menus()
         w.document?.commands.first { $0.label.hasPrefix("Show the paper") }?.run()
         await pause(2)
         shoot("03-tex-overview", out)
@@ -526,6 +627,7 @@ enum Snapshots {
         w.home()
         await pause(3)
         shoot("11-desk-dark", out)
+        await wander(w, steps: 160)
 
         w.open("kurt-example/paper.tex")
         await pause(3)
@@ -578,6 +680,8 @@ enum Snapshots {
     /// PDF views blank).
     private static func shoot(_ name: String, _ out: URL, screen: Bool = false) {
         guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
+        say("busy until \(name): \(Hitches.told())")
+        defer { Hitches.forget() }
         let file = out.appendingPathComponent("shot-\(name).png")
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -588,6 +692,45 @@ enum Snapshots {
         guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: file)
+    }
+}
+
+/// How long the main thread works without a pause. For that long, nothing
+/// that a person does is answered.
+@MainActor
+private enum Hitches {
+    private static var since = CFAbsoluteTimeGetCurrent()
+    private static var start = CFAbsoluteTimeGetCurrent()
+    /// In milliseconds: when it began, and how long it was.
+    private static var long: [(at: Int, took: Int)] = []
+
+    static func watch() {
+        let moments: CFRunLoopActivity = [.afterWaiting, .beforeWaiting]
+        let observer = CFRunLoopObserverCreateWithHandler(nil, moments.rawValue, true, 0) { _, moment in
+            MainActor.assumeIsolated { pass(waits: moment == .beforeWaiting) }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    private static func pass(waits: Bool) {
+        let now = CFAbsoluteTimeGetCurrent()
+        let length = Int((now - since) * 1000)
+        if waits, length >= 60 { long.append((at: Int((since - start) * 1000), took: length)) }
+        since = now
+    }
+
+    /// The five longest stretches since it was asked last.
+    static func told() -> String {
+        if long.isEmpty { return "never for long" }
+        let most = long.sorted { $0.took > $1.took }.prefix(5).sorted { $0.at < $1.at }
+        let list = most.map { "\($0.took) ms after \($0.at)" }.joined(separator: ", ")
+        return long.count > most.count ? "\(list) and \(long.count - most.count) shorter" : list
+    }
+
+    static func forget() {
+        long = []
+        start = CFAbsoluteTimeGetCurrent()
+        since = start
     }
 }
 

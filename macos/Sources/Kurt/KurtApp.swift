@@ -190,7 +190,7 @@ struct KurtCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             Button("Save") { workspace?.document?.save() }
                 .keyboardShortcut("s")
-                .disabled(workspace?.document == nil)
+                .disabled(workspace?.current == nil)
         }
         CommandMenu("Go") {
             Button("Search or Ask…") { workspace?.openPalette() }
@@ -204,23 +204,28 @@ struct KurtCommands: Commands {
                 .keyboardShortcut("l")
             Button("Atlas") { workspace?.toggleAtlas() }
                 .keyboardShortcut("g")
-            Button("Back") { workspace?.goBack() }
-                .keyboardShortcut("[")
-                .disabled(!(workspace?.canGoBack ?? false))
-            Divider()
-            Button("Show Inspector") { workspace.map { $0.inspectorShown.toggle() } }
+            Section {
+                Button("Back") { workspace?.goBack() }
+                    .keyboardShortcut("[")
+                    .disabled(!(workspace?.canGoBack ?? false))
+                Button("Forward") { workspace?.goForward() }
+                    .keyboardShortcut("]")
+                    .disabled(!(workspace?.canGoForward ?? false))
+            }
+            Button(workspace?.inspectorShown == true ? "Hide Inspector" : "Show Inspector") { workspace.map { $0.inspectorShown.toggle() } }
                 .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(workspace == nil)
         }
         CommandMenu("Document") {
             Button("Run") { workspace?.document?.primary() }
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(workspace?.document == nil)
+                .disabled(workspace?.current == nil)
             Divider()
             Button("Cite a Paper…") { workspace?.openPalette("cite ") }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
                 .disabled(workspace == nil)
             Divider()
-            ForEach(workspace?.document?.commands ?? []) { c in
+            ForEach(workspace?.current?.commands ?? []) { c in
                 Button(c.label, action: c.run)
             }
         }

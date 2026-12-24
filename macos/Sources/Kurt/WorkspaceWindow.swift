@@ -190,9 +190,15 @@ struct WindowToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button { workspace.goBack() } label: { Label("Back", systemImage: "chevron.left") }
-                .disabled(!workspace.canGoBack)
-                .help("Back  ⌘[")
+            ControlGroup {
+                Button { workspace.goBack() } label: { Label("Back", systemImage: "chevron.left") }
+                    .disabled(!workspace.canGoBack)
+                    .help("Back  ⌘[")
+                Button { workspace.goForward() } label: { Label("Forward", systemImage: "chevron.right") }
+                    .disabled(!workspace.canGoForward)
+                    .help("Forward  ⌘]")
+            }
+            .controlGroupStyle(.navigation)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if let work = Explanations.shared.running(in: workspace.folder) { ExplanationActivity(explanation: work) }

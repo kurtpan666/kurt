@@ -47,6 +47,18 @@ final class ReadingTests: XCTestCase {
         XCTAssertNil(ReadingText.line(of: "The claim follows by the triangle inequality.", in: source, lines: 9...12))
     }
 
+    func testHeadingsOnAPage() {
+        let page = "and by Theorem 3.2 this holds, as\nTheorem 3.2 says.\nTheorem 3.21. Another one.\n  Theorem\n3.2 (Hiding). Let G be\n4 Naor\u{2019}s commitment\nas the title Naor's commitment says"
+        func found(_ heading: String) -> String? { ReadingText.heading(heading, in: page).map { String(page[$0.lowerBound...].prefix(24)) } }
+        XCTAssertEqual(found("Theorem 3.2"), "  Theorem\n3.2 (Hiding). ")
+        XCTAssertEqual(found("Theorem 3.21"), "Theorem 3.21. Another on")
+        XCTAssertEqual(found("Naor's commitment"), "4 Naor\u{2019}s commitment\nas t")
+        XCTAssertEqual(found("this holds"), "this holds, as\nTheorem 3")
+        XCTAssertNil(found("Theorem 3"))
+        XCTAssertNil(found("Lemma 1"))
+        XCTAssertNil(found(""))
+    }
+
     func testAssertedWords() {
         let p = ReadingText.parts(["text": "It is easy to see that f is one-way.", "asserted": "It is easy to see"])
         XCTAssertEqual(p.before, "")
