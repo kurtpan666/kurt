@@ -1,0 +1,101 @@
+import Foundation
+import XCTest
+
+@testable import KurtKit
+
+final class LibraryTests: XCTestCase {
+    func testFiltersBecomeParameters() {
+        var f = PaperFilter()
+        XCTAssertEqual(Engine.uri("/s", f.parameters(limit: 10)), "/s?limit=10&sort=newest")
+        XCTAssertFalse(f.narrowed)
+        f.text = "  folding "
+        f.venue = "CRYPTO 2025"
+        f.year = "2025"
+        XCTAssertTrue(f.narrowed)
+        XCTAssertEqual(
+            Engine.uri("/s", f.parameters(limit: 10, offset: 20, facets: true)),
+            "/s?facets=true&limit=10&offset=20&q=folding&sort=relevance&venue=CRYPTO%202025&year_from=2025&year_to=2025"
+        )
+        f.order = .hot
+        XCTAssertEqual(f.sorting, .hot)
+    }
+
+    func testWhatIsSaidOfAPaper() {
+        let paper: JSON = [
+            "authors": ["Ada Example", "Blaise Sample", "Carl Case"], "date": "2025-03-02", "eprint": "2025/123",
+            "standing": "broken",
+            "relations": [
+                ["kind": "breaks", "direction": "out", "other_title": "Another"],
+                ["kind": "breaks", "direction": "in", "other_title": "An attack"],
+            ],
+        ]
+        XCTAssertEqual(PaperText.byline(paper), "Ada Example, Blaise Sample et al. · ePrint 2025/123")
+        XCTAssertEqual(PaperText.authors(paper), "Ada Example, Blaise Sample, Carl Case")
+        XCTAssertEqual(PaperText.place(paper.with("venue", "CRYPTO 2024")), "CRYPTO 2024")
+        XCTAssertEqual(PaperText.place(paper.with("venue", "Journal of Examples")), "Journal of Examples, 2025")
+        XCTAssertEqual(PaperText.place(["arxiv": "2301.01234", "date": "2023"]), "arXiv 2301.01234, 2023")
+        XCTAssertEqual(PaperText.standing(paper)?.cls, .bad)
+        XCTAssertNil(PaperText.standing(["title": "A paper"]))
+        XCTAssertEqual(PaperText.reports(paper).map { $0["other_title"].str }, ["An attack"])
+        XCTAssertEqual(paper["relations"].array.map(PaperText.relation), ["breaks", "broken by"])
+    }
+
+    func testDatesInWords() {
+        let now = When.date("2025-03-12T12:00:00Z")!
+        XCTAssertEqual(When.ago("2025-03-12T11:59:40Z", now: now), "just now")
+        XCTAssertEqual(When.ago("2025-03-12T11:58:50.123Z", now: now), "1 minute ago")
+        XCTAssertEqual(When.ago("2025-03-12T09:30:00Z", now: now), "2 hours ago")
+        XCTAssertEqual(When.ago("2025-03-09T09:30:00Z", now: now), "3 days ago")
+        XCTAssertEqual(When.ago("2024-12-24T09:30:00Z", now: now), "24 December 2024")
+        XCTAssertEqual(When.day("2024-12-24"), "24 December 2024")
+        XCTAssertEqual(When.day("2024"), "2024")
+        XCTAssertEqual(When.day(""), "")
+    }
+
+    /// The source with a citation of K at the bar.
+    private func cited(_ marked: String) -> String {
+        let at = (marked as NSString).range(of: "|").location
+        let source = marked.replacingOccurrences(of: "|", with: "")
+        let s = source as NSString
+        return s.replacingCharacters(in: NSRange(location: at, length: 0), with: Citing.text(for: "K", at: at, in: source))
+    }
+
+    func testACitationFitsWhereTheCursorIs() {
+        XCTAssertEqual(cited("|"), "\\cite{K}")
+        XCTAssertEqual(cited("as shown| before"), "as shown~\\cite{K} before")
+        XCTAssertEqual(cited("as shown |"), "as shown \\cite{K}")
+        XCTAssertEqual(cited("a\nas shown~|"), "a\nas shown~\\cite{K}")
+        XCTAssertEqual(cited("\\cite{|}"), "\\cite{K}")
+        XCTAssertEqual(cited("\\cite{|"), "\\cite{K}")
+        XCTAssertEqual(cited("\\citep[p.~3]{A|}, so"), "\\citep[p.~3]{A,K}, so")
+        XCTAssertEqual(cited("\\parencite{A,|B}"), "\\parencite{A,K,B}")
+        XCTAssertEqual(cited("\\cite{A, |} and \\cite{B}"), "\\cite{A, K} and \\cite{B}")
+        XCTAssertEqual(cited("\\cite{A}|"), "\\cite{A}~\\cite{K}")
+        XCTAssertEqual(cited("héllo 𝔽| \\cite{A}"), "héllo 𝔽~\\cite{K} \\cite{A}")
+    }
+
+    func testLinesAreaPutInFromTheEnd() {
+        let answer: JSON = ["inserts": [
+            ["file": "a.tex", "line": 2, "text": "\\addbibresource{refs.bib}\n"],
+            ["file": "a.tex", "line": 4, "text": "\\printbibliography\n"],
+        ]]
+        let source = "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n"
+        XCTAssertEqual(
+            Citing.put(Citing.lines(answer), into: source),
+            "\\documentclass{article}\n\\addbibresource{refs.bib}\n\\begin{document}\nHello.\n\\printbibliography\n\\end{document}\n"
+        )
+        XCTAssertEqual(Citing.put([Citing.Line(file: "", line: 9, text: "end")], into: "a"), "a\nend")
+    }
+
+    func testTheSearchForAPaperToCite() {
+        XCTAssertEqual(Citing.search("cite lattice signatures "), "lattice signatures")
+        XCTAssertEqual(Citing.search("cite "), "")
+        XCTAssertNil(Citing.search("cited works"))
+    }
+
+    func testNamesInProseAreNotSubscripts() {
+        XCTAssertEqual(scriptParts("the some_name crate", prose: true), [.text("the some_name crate")])
+        XCTAssertEqual(scriptParts("over F_p", prose: true), [.text("over F"), .script(sup: false, body: [.text("p")])])
+        XCTAssertEqual(scriptParts("some_name"), [.text("some"), .script(sup: false, body: [.text("name")])])
+    }
+}

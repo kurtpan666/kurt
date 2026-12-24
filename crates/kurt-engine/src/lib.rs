@@ -21,7 +21,7 @@ pub mod workspace;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use axum::Router;
 use axum::body::Body;
@@ -65,6 +65,11 @@ impl Config {
     }
 }
 
+/// When a file was last written.
+pub(crate) fn modified(path: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
 /// What does not depend on the workspace, shared by every engine of the
 /// process that uses the same data directory and knowledge base.
 #[derive(Debug)]
@@ -73,8 +78,9 @@ pub struct Library {
     pub corpus: RwLock<Corpus>,
     pub corpus_path: PathBuf,
     /// Held while the corpus is being changed, so that no change is lost
-    /// to another. Readers do not need it.
-    pub changing: Mutex<()>,
+    /// to another. Readers do not need it. It keeps the time of the file as
+    /// this process last read or wrote it.
+    pub changing: Mutex<Option<SystemTime>>,
     pub downloads: downloads::Downloads,
     /// The hypothesis-independent atlas, built on first use.
     pub atlas: OnceLock<api::atlas::AtlasBase>,
@@ -94,11 +100,12 @@ impl Library {
         let corpus_path = config.data_dir.join("corpus.json");
         let corpus = Corpus::open(&corpus_path, &kb)?;
         corpus.save(&corpus_path)?;
+        let saved = modified(&corpus_path);
         Ok(Library {
             kb: Arc::new(kb),
             corpus: RwLock::new(corpus),
             corpus_path,
-            changing: Mutex::new(()),
+            changing: Mutex::new(saved),
             downloads: downloads::Downloads::open(config.data_dir.join("downloads.json")),
             atlas: OnceLock::new(),
             tools: Mutex::new(None),

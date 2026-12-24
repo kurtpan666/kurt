@@ -84,6 +84,13 @@ public enum JSON: Equatable, Sendable {
     /// The keys of an object, in a stable order.
     public var keys: [String] { object.keys.sorted() }
 
+    /// The object with another value under `key`.
+    public func with(_ key: String, _ value: JSON) -> JSON {
+        var d = object
+        d[key] = value
+        return .object(d)
+    }
+
     public var strings: [String] { array.compactMap(\.string) }
 
     /// Plain Foundation values, for `JSONSerialization`.

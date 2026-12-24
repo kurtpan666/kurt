@@ -148,6 +148,116 @@ pub fn detex_math(src: &str, ctx: &Context) -> String {
     tidy(&out)
 }
 
+/// Text that may carry some LaTeX, the way titles, abstracts and comments on
+/// the web do: formulas become Unicode with `^{…}` and `_{…}`, the usual text
+/// commands give way to what they say, and the rest stays as it is. Unlike
+/// [`detex`], nothing is taken for a comment, a parameter or an alignment.
+pub fn readable(s: &str) -> String {
+    if !s.contains(['\\', '$', '`']) {
+        return s.to_string();
+    }
+    let ctx = Context::default();
+    let mut out = String::with_capacity(s.len());
+    let mut quoted = false;
+    let mut rest = s;
+    while let Some(at) = rest.find(['\\', '$', '`', '~']) {
+        let (before, here) = rest.split_at(at);
+        out.push_str(before);
+        rest = if let Some((inner, after)) = formula(here) {
+            out.push_str(&detex_math(inner, &ctx));
+            after
+        } else if let Some(after) = here.strip_prefix("``") {
+            quoted = true;
+            out.push('“');
+            after
+        } else if let Some(after) = here.strip_prefix('\\') {
+            command(after, &ctx, &mut out)
+        } else {
+            let (sign, after) = here.split_at(1);
+            // A tie between two words; before a number it means "about".
+            let tie = sign == "~" && out.ends_with(|c: char| !c.is_whitespace()) && !after.starts_with(' ');
+            out.push_str(if tie { " " } else { sign });
+            after
+        };
+    }
+    out.push_str(rest);
+    if quoted { out.replace("''", "”") } else { out }
+}
+
+/// The inside of the formula `s` starts with, and what follows it. A dollar
+/// sign that closes after a space or before a digit counts money.
+fn formula(s: &str) -> Option<(&str, &str)> {
+    for (open, close) in [("$$", "$$"), ("\\(", "\\)"), ("\\[", "\\]")] {
+        if let Some(r) = s.strip_prefix(open) {
+            let end = r.find(close)?;
+            return Some((&r[..end], &r[end + close.len()..]));
+        }
+    }
+    let r = s.strip_prefix('$')?;
+    let end = r.match_indices('$').map(|(i, _)| i).find(|&i| !r[..i].ends_with('\\'))?;
+    let (inner, after) = (&r[..end], &r[end + 1..]);
+    let money = inner.starts_with(char::is_whitespace) != inner.ends_with(char::is_whitespace)
+        || after.starts_with(|c: char| c.is_ascii_digit());
+    (!money && !inner.contains("\n\n")).then_some((inner, after))
+}
+
+/// The inside of the braces `s` starts with, and what follows them.
+fn braces(s: &str) -> Option<(&str, &str)> {
+    let mut depth = 0usize;
+    for (i, c) in s.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' if depth == 1 => return Some((&s[1..i], &s[i + 1..])),
+            '}' => depth -= 1,
+            _ if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Writes what a command outside a formula says, and returns what follows
+/// it; `s` starts after the backslash.
+fn command<'a>(s: &'a str, ctx: &Context, out: &mut String) -> &'a str {
+    let end = s.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(s.len());
+    let (name, after) = s.split_at(end);
+    match s.chars().next() {
+        Some(c @ ('%' | '&' | '_' | '#' | '$' | '{' | '}')) => {
+            out.push(c);
+            return &s[1..];
+        }
+        // An accent, on the letter that follows or on the one in braces.
+        Some('\'' | '"' | '`' | '^' | '~') => {
+            let letter = match braces(&s[1..]) {
+                Some((inner, _)) => inner.len() + 2,
+                None => s[1..].chars().next().map_or(0, char::len_utf8),
+            };
+            let (accented, after) = s.split_at(1 + letter);
+            out.push_str(&detex(&format!("\\{accented}"), ctx));
+            return after;
+        }
+        _ => {}
+    }
+    if let Some((inner, rest)) = braces(after) {
+        if name.starts_with("text") || matches!(name, "emph" | "underline" | "url" | "mbox") {
+            out.push_str(&readable(inner));
+            return rest;
+        }
+        if name.starts_with("math") || name == "operatorname" {
+            out.push_str(&detex_math(&format!("\\{name}{{{inner}}}"), ctx));
+            return rest;
+        }
+    }
+    match math_symbol(name) {
+        Some(symbol) => out.push_str(symbol),
+        None => {
+            out.push('\\');
+            out.push_str(name);
+        }
+    }
+    after
+}
+
 /// Collapses whitespace and removes spaces before punctuation.
 pub fn tidy(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -1391,6 +1501,24 @@ mod tests {
         assert_eq!(detex("\\[ x \\gets \\{0,1\\}^n \\]", &c), "x ← {0,1}^n");
         assert_eq!(detex("\\begin{align*} a &= b \\\\ c &\\le d \\end{align*}", &c), "a = b; c ≤ d");
         assert_eq!(detex("$\\Pr[b' = b] \\le \\tfrac12 + 2^{-128}$", &c), "Pr[b′ = b] ≤ 1/2 + 2^{-128}");
+    }
+
+    #[test]
+    fn text_from_the_web() {
+        for plain in ["No LaTeX: 100% of a_b, ~10x faster.", "It costs $5 and $6.", "From $20,000 to $30,000.", ""] {
+            assert_eq!(readable(plain), plain);
+        }
+        assert_eq!(
+            readable("Over $\\mathbb{F}_p$, 5\\% of the $O(n \\log n)$ work; proofs of $2^{17}$ bytes, a {set}."),
+            "Over 𝔽_p, 5% of the O(n log n) work; proofs of 2^17 bytes, a {set}."
+        );
+        assert_eq!(
+            readable("the \\emph{first} $ x $ in Section~3 of ``this'' paper"),
+            "the first x in Section 3 of “this” paper"
+        );
+        assert_eq!(readable("\\(a \\le b\\) and \\textsf{Adv\\_A}, \\lambda bits"), "a ≤ b and Adv_A, λ bits");
+        assert_eq!(readable("G\\\"odel, \\unknown{x}, a \\ b, $open"), "Gödel, \\unknown{x}, a \\ b, $open");
+        assert_eq!(readable("one\n\ntwo $a$"), "one\n\ntwo a");
     }
 
     #[test]

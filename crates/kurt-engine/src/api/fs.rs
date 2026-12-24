@@ -366,7 +366,8 @@ pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResu
         })?;
         let name = match &known {
             Some(p) => {
-                let short: String = p.title.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
+                let title = kurt_tex::readable(&p.title);
+                let short: String = title.chars().filter(|c| c.is_alphanumeric() || *c == ' ').take(60).collect();
                 format!("{}.pdf", short.trim())
             }
             None => {

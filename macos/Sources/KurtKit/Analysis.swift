@@ -9,7 +9,9 @@ public indirect enum ScriptPart: Equatable, Sendable {
     case script(sup: Bool, body: [ScriptPart])
 }
 
-public func scriptParts(_ s: String) -> [ScriptPart] {
+/// The parts of a statement; with `prose`, of a title or an abstract, where
+/// `some_name` between longer words is a name and not a subscript.
+public func scriptParts(_ s: String, prose: Bool = false) -> [ScriptPart] {
     let chars = Array(s)
     var out: [ScriptPart] = []
     var text = ""
@@ -39,7 +41,8 @@ public func scriptParts(_ s: String) -> [ScriptPart] {
                 if j < chars.count && (chars[j] == "+" || chars[j] == "-") { j += 1 }
                 let start = j
                 while j < chars.count && (chars[j].isLetter || chars[j].isNumber || chars[j] == "′" || chars[j] == "*") { j += 1 }
-                if j > start {
+                let isName = prose && c == "_" && j - start > 2 && text.reversed().prefix(while: \.isLetter).count > 2
+                if j > start && !isName {
                     body = String(chars[(i + 1)..<j])
                     end = j
                 }
@@ -47,7 +50,7 @@ public func scriptParts(_ s: String) -> [ScriptPart] {
             if let body, !body.isEmpty {
                 if !text.isEmpty { out.append(.text(text)) }
                 text = ""
-                out.append(.script(sup: c == "^", body: scriptParts(body)))
+                out.append(.script(sup: c == "^", body: scriptParts(body, prose: prose)))
                 i = end
                 continue
             }

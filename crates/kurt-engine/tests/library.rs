@@ -24,7 +24,11 @@ struct App {
 }
 
 fn app() -> App {
-    let dir = tempfile::tempdir().unwrap();
+    app_in(tempfile::tempdir().unwrap())
+}
+
+/// The engine over a data directory that may hold something already.
+fn app_in(dir: tempfile::TempDir) -> App {
     let site = Arc::new(Mutex::new(Site::demo()));
     let mut config = kurt_engine::Config::new(dir.path().to_path_buf());
     config.snark_express_api = Some(site::serve(site.clone()));
@@ -104,6 +108,44 @@ async fn the_library_follows_snark_express() {
     app.site.lock().unwrap().failing.push(("/api/papers/20/comments".into(), 500));
     let (s, _) = app.call("GET", "/api/corpus/comments?id=eprint:2024/9001", None).await;
     assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn papers_are_shown_with_their_files_and_formulas() {
+    // A paper downloaded into the folder before.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("desk/papers/a.pdf");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"%PDF-1.5").unwrap();
+    let known = json!([{ "id": "eprint:2024/9001", "digest": "", "size": 8, "file": file }]);
+    std::fs::write(dir.path().join("downloads.json"), known.to_string()).unwrap();
+    let app = app_in(dir);
+    {
+        let mut site = app.site.lock().unwrap();
+        site.row(20)["title"] = json!("A sum over $\\mathbb{F}_p$");
+        site.row(20)["abstract"] = json!("Folding costs $O(\\log n)$, 5\\% of the work.");
+    }
+    app.post("/api/corpus/sync", json!({})).await;
+    let v = app.get("/api/corpus/search?q=folding&show=here&facets=true").await;
+    assert_eq!((v["total"].as_u64(), v["hits"][0]["file"].as_str()), (Some(1), Some("papers/a.pdf")), "{v}");
+    assert_eq!(v["facets"]["show"][0], json!({ "id": "here", "name": "In this folder", "count": 1 }));
+    assert_eq!(v["hits"][0]["paper"]["title"], "A sum over 𝔽_p");
+    assert_eq!(v["hits"][0]["snippet"], "Folding costs O(log n), 5% of the work.");
+    let v = app.get("/api/corpus/paper?id=eprint:2024/9001").await;
+    assert_eq!((v["file"].as_str(), v["paper"]["title"].as_str()), (Some("papers/a.pdf"), Some("A sum over 𝔽_p")));
+    assert!(v["cite"]["bibtex"].as_str().unwrap().contains("$\\mathbb{F}_p$"), "{}", v["cite"]);
+
+    // What the `kurt` command changes meanwhile is taken in, not written over.
+    let path = app._dir.path().join("corpus.json");
+    let mut other: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let papers = other["papers"].as_array_mut().unwrap();
+    papers.push(json!({ "id": "title:abc", "title": "Imported by hand", "sources": ["upload"] }));
+    std::fs::write(&path, other.to_string()).unwrap();
+    assert_eq!(app.post("/api/corpus/sync", json!({ "max_age": 21600 })).await["skipped"], true);
+    let v = app.get("/api/corpus/search?q=imported").await;
+    assert_eq!(v["hits"][0]["paper"]["title"], "Imported by hand", "{v}");
+    app.post("/api/corpus/sync", json!({})).await;
+    assert_eq!(app.get("/api/corpus/search?q=imported").await["total"], 1);
 }
 
 #[tokio::test]

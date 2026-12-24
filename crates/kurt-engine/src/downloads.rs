@@ -2,6 +2,7 @@
 //! a PDF does not always say (titles are set in pieces, abbreviated or
 //! missing), so Kurt remembers it from the download.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -42,6 +43,14 @@ impl Downloads {
     /// The corpus id of the paper a PDF is a copy of.
     pub fn id_of(&self, digest: &str) -> Option<String> {
         self.list.lock().ok()?.iter().rev().find(|d| d.digest == digest).map(|d| d.id.clone())
+    }
+
+    /// The papers whose copy is in a workspace where it was put, by corpus
+    /// id, with their files.
+    pub fn all_in(&self, ws: &Workspace) -> HashMap<String, String> {
+        let Ok(list) = self.list.lock() else { return HashMap::new() };
+        let there = |d: &Download| std::fs::metadata(&d.file).is_ok_and(|m| m.is_file() && m.len() == d.size);
+        list.iter().filter(|d| there(d)).filter_map(|d| Some((d.id.clone(), ws.relative(&d.file)?))).collect()
     }
 
     /// The copy of a paper in a workspace, as a relative path; found again

@@ -265,7 +265,12 @@ pub fn snippet(text: &str, terms: &[(String, f64)]) -> String {
         s.to_string()
     } else {
         let cut: String = s.chars().take(297).collect();
-        format!("{}...", cut.trim_end())
+        // Not in the middle of a formula: half of one cannot be read.
+        let whole = match cut.rfind('$') {
+            Some(at) if cut.matches('$').count() % 2 == 1 => &cut[..at],
+            _ => &cut,
+        };
+        format!("{}...", whole.trim_end())
     }
 }
 

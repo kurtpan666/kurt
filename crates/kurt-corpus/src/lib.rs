@@ -26,7 +26,9 @@ use std::time::Duration;
 use kurt_kb::KnowledgeBase;
 use serde::{Deserialize, Serialize};
 
-pub use browse::{Facets, Hit, OpenProblems, SearchQuery, SearchResults, Show, Sort, Taxonomy, TopicReport};
+pub use browse::{
+    Facets, Hit, OpenConcern, OpenProblems, SearchQuery, SearchResults, Show, Sort, Taxonomy, TopicReport,
+};
 #[cfg(feature = "net")]
 pub use fetch::HttpFetcher;
 pub use fetch::{

@@ -17,6 +17,7 @@ use crate::error::{ApiError, ApiResult, blocking};
 
 /// What the library has on a work.
 fn record(p: &Paper) -> Value {
+    let p = super::corpus::shown(p);
     json!({ "id": p.id, "title": p.title, "standing": p.standing, "reported": p.reported() })
 }
 
@@ -79,7 +80,10 @@ pub fn confront(c: &Corpus, out: &mut Value) {
             Standing::Repaired => ("look", " Check which version is used."),
             Standing::Superseded => ("info", ""),
         };
-        let text = format!("Takes something from [{key}], reported {}.{advice}", p.reported().join("; "));
+        let text = format!(
+            "Takes something from [{key}], reported {}.{advice}",
+            super::corpus::shown(p).reported().join("; ")
+        );
         let note =
             |id: &str| json!({ "element": id, "kind": "reported", "weight": weight, "text": text, "paper": p.id });
         // The statement whose own proof uses it goes on the list of the

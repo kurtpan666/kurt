@@ -51,6 +51,8 @@ pub enum Show {
     Questioned,
     /// Cited by Kurt's knowledge base.
     Bibliography,
+    /// Among the papers at hand, see [`SearchQuery::here`].
+    Here,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -87,6 +89,9 @@ pub struct SearchQuery {
     /// Also count what each filter would leave.
     #[serde(default)]
     pub facets: bool,
+    /// The papers whose PDF is at hand, by id, for [`Show::Here`].
+    #[serde(skip)]
+    pub here: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -255,7 +260,7 @@ fn hotness(p: &Paper, now: DateTime<Utc>) -> f64 {
 }
 
 impl Corpus {
-    fn shows(&self, p: &Paper, show: Show) -> bool {
+    fn shows(&self, p: &Paper, show: Show, q: &SearchQuery) -> bool {
         match show {
             Show::Broken => p.standing == Some(Standing::Broken),
             Show::Repaired => p.standing == Some(Standing::Repaired),
@@ -264,6 +269,7 @@ impl Corpus {
             Show::Undiscussed => p.comments == Some(0),
             Show::Questioned => p.snark_express_id.is_some_and(|id| self.concerns.iter().any(|c| c.paper == id)),
             Show::Bibliography => p.kb_ref.is_some(),
+            Show::Here => q.here.contains(&p.id),
         }
     }
 
@@ -307,7 +313,7 @@ impl Corpus {
         }
         if except != Except::Show
             && let Some(s) = q.show
-            && !self.shows(p, s)
+            && !self.shows(p, s, q)
         {
             return false;
         }
@@ -438,7 +444,8 @@ impl Corpus {
         for y in under(Except::Years).filter_map(Paper::year) {
             *years.entry(y).or_default() += 1;
         }
-        const SHOWS: [(Show, &str, &str); 7] = [
+        const SHOWS: [(Show, &str, &str); 8] = [
+            (Show::Here, "here", "In this folder"),
             (Show::Broken, "broken", "Broken, not repaired"),
             (Show::Questioned, "questioned", "With open questions"),
             (Show::Repaired, "repaired", "Broken, then repaired"),
@@ -451,7 +458,7 @@ impl Corpus {
             SHOWS.iter().map(|(_, id, name)| Count { id: id.to_string(), name: name.to_string(), count: 0 }).collect();
         for p in under(Except::Show) {
             for (n, (s, _, _)) in show.iter_mut().zip(SHOWS) {
-                n.count += usize::from(self.shows(p, s));
+                n.count += usize::from(self.shows(p, s, q));
             }
         }
         show.retain(|c| c.count > 0);

@@ -113,7 +113,7 @@ pub async fn search(State(s): State<Shared>, Query(q): Query<SearchQuery>) -> Ap
         let c = s.corpus.read().map_err(ApiError::internal)?;
         let query = kurt_corpus::SearchQuery { q: q.q.clone(), limit: Some(6), ..Default::default() };
         let r = c.search(Some(&s.kb), &query);
-        json!(r.hits)
+        json!(super::corpus::shown_hits(&r.hits, &s.downloads.all_in(&s.workspace)))
     } else {
         json!([])
     };
@@ -166,7 +166,10 @@ pub async fn concepts(State(s): State<Shared>, Query(q): Query<ConceptQuery>) ->
 pub async fn concept(State(s): State<Shared>, Path(id): Path<String>) -> ApiResult<Value> {
     let card =
         kurt_kb::maps::concept_card(&s.kb, &id).ok_or_else(|| ApiError::NotFound(format!("no concept `{id}`")))?;
-    let report = s.corpus.read().map_err(ApiError::internal)?.topic_report(&s.kb, &id, 30);
+    let mut report = s.corpus.read().map_err(ApiError::internal)?.topic_report(&s.kb, &id, 30);
+    for p in report.iter_mut().flat_map(|r| &mut r.papers) {
+        *p = super::corpus::shown(p);
+    }
     let areas = kurt_corpus::topics::concept_areas(&s.kb, &id);
     let refs: Vec<Value> = card
         .references
@@ -181,7 +184,7 @@ pub async fn reference(State(s): State<Shared>, Path(key): Path<String>) -> ApiR
     let facts = kurt_corpus::topics::facts_citing(&s.kb, &key);
     let paper = {
         let c = s.corpus.read().map_err(ApiError::internal)?;
-        c.papers.iter().find(|p| p.kb_ref.as_deref() == Some(key.as_str())).cloned()
+        c.papers.iter().find(|p| p.kb_ref.as_deref() == Some(key.as_str())).map(super::corpus::shown)
     };
     let cited_by: Vec<&str> = s.kb.concepts().iter().filter(|c| c.refs.contains(&key)).map(|c| c.id.as_str()).collect();
     Ok(Json(json!({
