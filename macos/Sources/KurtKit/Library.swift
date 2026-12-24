@@ -246,16 +246,42 @@ public enum Citing {
         return Insertion(at: at, text: text, cursor: at + (text as NSString).length)
     }
 
-    /// Text a document still needs for the citation to work, in front of
-    /// one of its lines (counted from 1).
+    /// The words that complete what was typed, the likely ones first: those
+    /// that begin with it, then those that contain it.
+    public static func completions(of typed: String, in words: [String], limit: Int = 200) -> [String] {
+        func folded(_ s: String) -> [UInt8] { s.utf8.map { (65...90).contains($0) ? $0 | 0x20 : $0 } }
+        let wanted = folded(typed)
+        guard let first = wanted.first else { return Array(words.prefix(limit)) }
+        var begin: [String] = []
+        var contain: [String] = []
+        // A bibliography shared by a whole field has eighty thousand keys.
+        for word in words {
+            let w = folded(word)
+            guard w.count >= wanted.count else { continue }
+            if w.starts(with: wanted) {
+                begin.append(word)
+                if begin.count == limit { break }
+            } else if contain.count < limit,
+                      (1..<max(1, w.count - wanted.count + 1)).contains(where: { w[$0] == first && w[$0..<($0 + wanted.count)].elementsEqual(wanted) }) {
+                contain.append(word)
+            }
+        }
+        return Array((begin + contain).prefix(limit))
+    }
+
+    /// Text a document still needs for the citation to work: in front of
+    /// one of its lines (counted from 1), or at a place in it, in UTF-16
+    /// units.
     public struct Line: Equatable, Sendable {
         public let file: String
         public let line: Int
+        public let column: Int
         public let text: String
 
-        public init(file: String, line: Int, text: String) {
+        public init(file: String, line: Int, column: Int = 0, text: String) {
             self.file = file
             self.line = line
+            self.column = column
             self.text = text
         }
     }
@@ -263,14 +289,21 @@ public enum Citing {
     /// The lines asked for by `POST /api/corpus/cite`.
     public static func lines(_ answer: JSON) -> [Line] {
         answer["inserts"].array.compactMap { x in
-            x["line"].int.map { Line(file: x["file"].str, line: $0, text: x["text"].str) }
+            x["line"].int.map { Line(file: x["file"].str, line: $0, column: x["column"].int ?? 0, text: x["text"].str) }
         }
     }
 
     /// The source with those lines put in, for a file that is not open.
     public static func put(_ lines: [Line], into source: String) -> String {
         var all = source.components(separatedBy: "\n")
-        for l in lines.sorted(by: { $0.line > $1.line }) {
+        for l in lines.sorted(by: { ($0.line, $0.column) > ($1.line, $1.column) }) {
+            if l.column > 0 {
+                guard all.indices.contains(l.line - 1) else { continue }
+                let whole = NSMutableString(string: all[l.line - 1])
+                whole.insert(l.text, at: min(l.column, whole.length))
+                all[l.line - 1] = whole as String
+                continue
+            }
             let text = l.text.hasSuffix("\n") ? String(l.text.dropLast()) : l.text
             all.insert(contentsOf: text.components(separatedBy: "\n"), at: min(max(0, l.line - 1), all.count))
         }

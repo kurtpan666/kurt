@@ -106,6 +106,17 @@ final class LibraryTests: XCTestCase {
             "\\documentclass{article}\n\\addbibresource{refs.bib}\n\\begin{document}\nHello.\n\\printbibliography\n\\end{document}\n"
         )
         XCTAssertEqual(Citing.put([Citing.Line(file: "", line: 9, text: "end")], into: "a"), "a\nend")
+        // A name that joins a list stands inside the line.
+        let list: JSON = ["inserts": [["file": "a.tex", "line": 2, "column": 17, "text": ",refs"]]]
+        XCTAssertEqual(Citing.put(Citing.lines(list), into: "é\n\\bibliography{𝔽}\n"), "é\n\\bibliography{𝔽,refs}\n")
+    }
+
+    func testCompletionsBeginWithWhatWasTyped() {
+        let keys = ["C:KotSet24", "STOC:GolMicWig87", "GMW91", "JACM:GolMicWig91", "Goldreich"]
+        XCTAssertEqual(Citing.completions(of: "gol", in: keys), ["Goldreich", "STOC:GolMicWig87", "JACM:GolMicWig91"])
+        XCTAssertEqual(Citing.completions(of: "wig91", in: keys), ["JACM:GolMicWig91"])
+        XCTAssertEqual(Citing.completions(of: "", in: keys, limit: 2), ["C:KotSet24", "STOC:GolMicWig87"])
+        XCTAssertEqual(Citing.completions(of: "longer than any of the keys", in: keys), [])
     }
 
     func testTheSearchForAPaperToCite() {

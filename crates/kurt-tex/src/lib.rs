@@ -20,9 +20,11 @@ pub mod lex;
 pub mod log;
 pub mod synctex;
 
-pub use bib::BibItem;
+pub use bib::{Bib, BibItem, Wanted};
 pub use detex::{Context, Macro, detex, readable};
-pub use doc::{Chunk, Diagnostic, Flat, Label, Loc, Proof, Section, Severity, Statement, TexDoc, find_root, parse};
+pub use doc::{
+    Chunk, Diagnostic, Flat, Label, Loc, Proof, Section, Severity, Statement, TexDoc, find_root, parse, parse_with,
+};
 pub use engine::{CompileError, CompileResult, Engine, Program};
 pub use log::{LogItem, LogSummary};
 pub use synctex::{PdfSpot, SourceSpot};

@@ -40,6 +40,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/fs/example", post(fs::example))
         // LaTeX.
         .route("/api/tex/analyze", post(tex::analyze).layer(DefaultBodyLimit::max(16 << 20)))
+        .route("/api/tex/works", post(tex::works).layer(DefaultBodyLimit::max(16 << 20)))
         .route("/api/tex/compile", post(tex::compile))
         .route("/api/tex/built", post(tex::built))
         .route("/api/tex/pdf", get(tex::pdf))

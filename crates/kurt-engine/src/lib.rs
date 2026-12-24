@@ -16,6 +16,7 @@ pub mod downloads;
 pub mod error;
 pub mod layout;
 pub mod memo;
+pub mod shelf;
 pub mod workspace;
 
 use std::collections::HashMap;
@@ -148,6 +149,8 @@ pub struct AppState {
     pub workspace: Workspace,
     /// Analyses of the documents being edited.
     pub memo: memo::Memo,
+    /// Their `.bib` files.
+    pub shelf: shelf::Shelf,
     /// The optional language-model oracle (proposals only, never trusted).
     pub oracle: Option<kurt_oracle::Oracle>,
     pub config: Config,
@@ -166,7 +169,14 @@ pub type Shared = Arc<AppState>;
 pub fn load_state(config: Config) -> anyhow::Result<AppState> {
     let library = Library::shared(&config)?;
     let workspace = Workspace::open(&config.workspace, &config.data_dir)?;
-    Ok(AppState { library, workspace, memo: memo::Memo::new(12), oracle: kurt_oracle::Oracle::from_env(), config })
+    Ok(AppState {
+        library,
+        workspace,
+        memo: memo::Memo::new(12),
+        shelf: shelf::Shelf::default(),
+        oracle: kurt_oracle::Oracle::from_env(),
+        config,
+    })
 }
 
 pub fn router(state: Shared) -> Router {

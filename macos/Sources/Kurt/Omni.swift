@@ -56,16 +56,37 @@ final class OmniModel {
         return OmniItem(group: group, label: hit.paper["title"].str, detail: PaperText.byline(hit.paper), symbol: hit.file == nil ? "doc.richtext" : "doc.richtext.fill", tag: v, run: run)
     }
 
-    /// The papers that match `words`, to be cited where the cursor is.
+    /// A work of the document's own bibliography, under the key it has there.
+    private func workItem(_ work: JSON, in path: String, _ w: Workspace) -> OmniItem {
+        let key = work["key"].str
+        let title = work["title"].string ?? work["text"].str
+        let detail = [PaperText.authors(work, upTo: 2), work["year"].str, key].filter { !$0.isEmpty }.joined(separator: " · ")
+        let v = PaperText.standing(work["paper"]).map { Verdict(cls: $0.cls, word: work["paper"]["standing"].str) }
+        return OmniItem(group: "In the bibliography of \(Paths.basename(path))", label: title.isEmpty ? key : title, detail: detail, symbol: "text.book.closed", tag: v) {
+            Task { await w.cite(key: key, in: path) }
+        }
+    }
+
+    /// The works that match `words`, to be cited where the cursor is: those
+    /// the document has in its bibliography, then those of the library.
     private func cite(_ words: String, _ w: Workspace) {
         guard let engine = w.engine else { return }
         let mine = seq
         let path = w.citable
+        let source = path.flatMap { Paths.ext($0) == "tex" ? $0 : nil }
         let group = path.map { "Cite in \(Paths.basename($0))" } ?? "Copy the BibTeX entry"
         let filter = PaperFilter(text: words, order: words.isEmpty ? .added : nil)
         Task {
+            var own: [JSON] = []
+            if let source {
+                var ask: [String: JSON] = ["path": .string(source), "q": .string(words), "limit": 6]
+                if w.route == .file(source), let text = (w.document as? DocumentModel)?.editor?.text { ask["text"] = .string(text) }
+                own = (try? await engine.post("/api/tex/works", .object(ask)))?["works"].array ?? []
+            }
             guard let r = try? await engine.get("/api/corpus/search", filter.parameters(limit: 14)), mine == seq else { return }
-            items = r["hits"].array.map { PaperHit($0) }.map { hit in
+            let there = Set(own.compactMap { $0["paper"]["id"].string })
+            let hits = r["hits"].array.map { PaperHit($0) }.filter { !there.contains($0.id) }
+            items = own.map { workItem($0, in: source ?? "", w) } + hits.map { hit in
                 paperItem(hit, group: group) { Task { await w.cite(hit.id, in: path) } }
             }
             selected = 0

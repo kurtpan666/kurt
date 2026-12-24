@@ -5,12 +5,12 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 use serde::Serialize;
 
-use crate::bib::{self, BibItem};
+use crate::bib::{Bib, BibItem, Labels};
 use crate::detex::{
     Context, LabelText, Macro, detex_tokens, is_cite_command, is_math_env, is_ref_command, read_arg, read_group,
     read_optional, source,
@@ -19,6 +19,9 @@ use crate::lex::{Kind, LineIndex, Token, lex};
 
 /// Loads a file by its path relative to the workspace.
 pub type Loader<'a> = dyn Fn(&str) -> Option<String> + 'a;
+
+/// Hands out a `.bib` file by its workspace-relative path.
+pub type Shelf<'a> = dyn Fn(&str) -> Option<Arc<Bib>> + 'a;
 
 /// A place in the sources: a file (index into [`TexDoc::files`]) and lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -151,10 +154,17 @@ pub struct TexDoc {
     pub sections: Vec<Section>,
     pub statements: Vec<Statement>,
     pub labels: Vec<Label>,
+    /// The works the document lists, in the order and with the labels its
+    /// style gives them: those it cites, and all that it writes out itself.
     pub bibliography: Vec<BibItem>,
     pub bib_files: Vec<String>,
+    /// The files of `bib_files` that are there, whole.
+    #[serde(skip)]
+    pub bibs: Vec<Arc<Bib>>,
     /// Every key cited, in order of first use.
     pub cited: Vec<String>,
+    /// Those of them that the bibliography does not have.
+    pub missing: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
     pub words: usize,
     /// The root has `\begin{document}`.
@@ -474,8 +484,27 @@ fn alpha(n: u32) -> String {
     if (1..=26).contains(&n) { ((b'A' + (n - 1) as u8) as char).to_string() } else { n.to_string() }
 }
 
+impl TexDoc {
+    /// Every work the document can cite: those it writes out itself and
+    /// those of its files.
+    pub fn work(&self, key: &str) -> Option<&BibItem> {
+        self.bibliography.iter().find(|i| i.key == key).or_else(|| self.bibs.iter().find_map(|b| b.get(key)))
+    }
+
+    /// The works written out in the document itself.
+    pub fn written_out(&self) -> impl Iterator<Item = &BibItem> {
+        self.bibliography.iter().filter(|i| i.line == 0)
+    }
+}
+
 /// Reads `root` (and what it includes) into a [`TexDoc`].
 pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
+    parse_with(root, text, load, &|path| load(path).map(|t| Arc::new(Bib::read(&t))))
+}
+
+/// The same, with `.bib` files from `shelf`, which may have read them
+/// before: those of a whole field are large.
+pub fn parse_with(root: &str, text: &str, load: &Loader<'_>, shelf: &Shelf<'_>) -> TexDoc {
     let flat = Flat::build(root, text, load);
     let src = flat.text.as_str();
     let toks = lex(src);
@@ -503,7 +532,9 @@ pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
     let mut ref_uses: Vec<RefUse> = Vec::new();
     let mut cite_uses: Vec<(Vec<String>, usize)> = Vec::new();
     let mut sections: Vec<(Section, Range<usize>)> = Vec::new();
-    let mut bib_items: Vec<(String, Range<usize>)> = Vec::new();
+    let mut bib_items: Vec<(BibItem, Range<usize>)> = Vec::new();
+    let mut bib_style: Option<String> = None;
+    let mut options: HashMap<String, String> = HashMap::new();
     let mut eq_counter = 0u32;
     let mut floats: HashMap<&'static str, u32> = HashMap::new();
     let mut brace_depth: i64 = 0;
@@ -536,10 +567,13 @@ pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
                         }
                     }
                     "usepackage" | "RequirePackage" => {
-                        let k = read_optional(&toks, i + 1).map(|(_, x)| x).unwrap_or(i + 1);
+                        let given = read_optional(&toks, i + 1);
+                        let k = given.as_ref().map(|(_, x)| *x).unwrap_or(i + 1);
                         if let Some((r, _)) = read_group(&toks, k) {
+                            let given = given.map(|(o, _)| source(src, &toks, &o).to_string()).unwrap_or_default();
                             for p in source(src, &toks, &r).split(',').map(str::trim).filter(|p| !p.is_empty()) {
                                 doc.packages.push(p.to_string());
+                                options.insert(p.to_string(), given.clone());
                             }
                         }
                     }
@@ -1054,12 +1088,31 @@ pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
                             }
                         }
                     }
+                    "bibliographystyle" => {
+                        if let Some((r, _)) = read_group(&toks, i + 1) {
+                            bib_style = Some(source(src, &toks, &r).trim().to_string());
+                        }
+                    }
                     "bibitem" => {
                         if in_bib.is_some() {
                             close_bibitem(&mut bib_items, i);
-                            let k = read_optional(&toks, i + 1).map(|(_, x)| x).unwrap_or(i + 1);
+                            let given = read_optional(&toks, i + 1);
+                            let k = given.as_ref().map(|(_, x)| *x).unwrap_or(i + 1);
                             if let Some((r, next)) = read_group(&toks, k) {
-                                bib_items.push((source(src, &toks, &r).trim().to_string(), next..next));
+                                let label = match given {
+                                    // natbib: "Naor(1991)Naor", the short names, the year, all names.
+                                    Some((o, _)) => {
+                                        let own = detex_tokens(src, &toks, o, &Context::default());
+                                        match own.split_once('(').and_then(|(who, x)| Some((who, x.split_once(')')?.0)))
+                                        {
+                                            Some((who, year)) => format!("{}, {year}", who.trim()),
+                                            None => own,
+                                        }
+                                    }
+                                    None => (bib_items.len() + 1).to_string(),
+                                };
+                                let key = source(src, &toks, &r).trim().to_string();
+                                bib_items.push((BibItem { key, label, ..BibItem::default() }, next..next));
                                 i = next;
                                 continue;
                             }
@@ -1119,7 +1172,7 @@ pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
                                 i = next;
                                 continue;
                             }
-                        } else if is_cite_command(name) {
+                        } else if is_cite_command(name) || bare == "nocite" {
                             let mut k = i + 1;
                             while let Some((_, x)) = read_optional(&toks, k) {
                                 k = x;
@@ -1131,6 +1184,7 @@ pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
                                     .filter(|k| !k.is_empty())
                                     .collect();
                                 match owners.last() {
+                                    _ if bare == "nocite" => {}
                                     Some(Owner::Stmt(s)) => stmts[*s].cites.extend(keys.iter().cloned()),
                                     Some(Owner::Proof(p)) => proofs[*p].cites.extend(keys.iter().cloned()),
                                     None => {}
@@ -1330,22 +1384,35 @@ pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
     doc.statements = statements;
 
     // ----------------------------------------------------------- bibliography
-    for (key, r) in bib_items {
-        let text = detex_tokens(src, &toks, r, &ctx).replace('\n', " ");
-        doc.bibliography.push(BibItem { key, text, ..BibItem::default() });
-    }
-    let root_dir = dir_of(root);
-    for f in &doc.bib_files {
-        if let Some(path) = join_path(root_dir, f)
-            && let Some(text) = load(&path)
-        {
-            for item in bib::parse(&text) {
-                if !doc.bibliography.iter().any(|b| b.key == item.key) {
-                    doc.bibliography.push(item);
-                }
+    for (keys, _) in &cite_uses {
+        for k in keys {
+            if !doc.cited.contains(k) {
+                doc.cited.push(k.clone());
             }
         }
     }
+    for (item, r) in bib_items {
+        let text = detex_tokens(src, &toks, r, &ctx).replace('\n', " ");
+        doc.bibliography.push(BibItem { text, ..item });
+    }
+    let root_dir = dir_of(root);
+    doc.bibs = doc.bib_files.iter().filter_map(|f| shelf(&join_path(root_dir, f)?)).collect();
+    let mut listed: HashSet<&str> = doc.bibliography.iter().map(|b| b.key.as_str()).collect();
+    let mut taken: Vec<BibItem> = Vec::new();
+    for k in &doc.cited {
+        if k == "*" {
+            let all = doc.bibs.iter().flat_map(|b| b.items());
+            taken.extend(all.filter(|i| listed.insert(i.key.as_str())).cloned());
+        } else if let Some(i) = doc.bibs.iter().find_map(|b| b.get(k))
+            && listed.insert(k)
+        {
+            taken.push(i.clone());
+        }
+    }
+    drop(listed);
+    let of = |package: &str| options.get(package).map(String::as_str);
+    Labels::of(bib_style.as_deref(), of("natbib"), of("biblatex")).put(&mut taken);
+    doc.bibliography.extend(taken);
 
     // ------------------------------------------------------------ references
     for u in &ref_uses {
@@ -1353,13 +1420,14 @@ pub fn parse(root: &str, text: &str, load: &Loader<'_>) -> TexDoc {
             diag(&mut diags, Severity::Warning, "ref", format!("Reference to undefined label `{}`", u.label), u.at);
         }
     }
-    let known_keys: HashSet<&str> = doc.bibliography.iter().map(|b| b.key.as_str()).collect();
+    let listed: HashSet<&str> = doc.bibliography.iter().map(|b| b.key.as_str()).collect();
+    let empty = listed.is_empty() && doc.bibs.iter().all(|b| b.items().is_empty());
     for (keys, at) in &cite_uses {
         for k in keys {
-            if !doc.cited.contains(k) {
-                doc.cited.push(k.clone());
-            }
-            if !known_keys.is_empty() && !known_keys.contains(k.as_str()) && k != "*" {
+            if !empty && !listed.contains(k.as_str()) && k != "*" {
+                if !doc.missing.contains(k) {
+                    doc.missing.push(k.clone());
+                }
                 diag(&mut diags, Severity::Warning, "cite", format!("Citation `{k}` is not in the bibliography"), *at);
             }
         }
@@ -1442,7 +1510,7 @@ fn section_prefix(sec: &[u32; 4], level: u8, appendix: bool) -> String {
     if sec[0] == 0 { String::new() } else { parts.join(".") }
 }
 
-fn close_bibitem(items: &mut [(String, Range<usize>)], at: usize) {
+fn close_bibitem(items: &mut [(BibItem, Range<usize>)], at: usize) {
     if let Some((_, r)) = items.last_mut()
         && r.end == r.start
     {

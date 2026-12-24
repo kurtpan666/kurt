@@ -63,8 +63,9 @@ body { margin: 0; padding: 28px 24px 30vh; color: var(--ink); font: 14px/1.5 var
 .paper pre { background: var(--paper-2); padding: 10px 12px; border-radius: 6px; overflow: auto; text-align: left; }
 .paper .bib h2 { margin-top: 1.6em; }
 .paper .bib ul { list-style: none; padding: 0; font-size: .92em; text-align: left; }
-.paper .bib li { padding-left: 4.6em; text-indent: -4.6em; margin: .35em 0; }
-.paper .bibkey { display: inline-block; min-width: 4.2em; text-indent: 0; }
+.paper .bib ul { --indent: calc(var(--w, 7) * .58em + .5em); }
+.paper .bib li { padding-left: var(--indent); text-indent: calc(-1 * var(--indent)); margin: .35em 0; }
+.paper .bibkey { display: inline-block; min-width: var(--indent); text-indent: 0; }
 .paper figure { margin: 1.2em 0; text-align: center; }
 .paper figcaption { font-size: .92em; margin-top: .5em; }
 .paper img { max-width: 100%; }

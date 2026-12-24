@@ -178,6 +178,20 @@ extension Workspace {
         }
     }
 
+    /// Cites a work that the bibliography of the document has already.
+    func cite(key: String, in path: String) async {
+        if route != .file(path) { open(path) }
+        guard let doc = await opened(path), let editor = doc.editor else {
+            toast("\(Paths.basename(path)) could not be opened", .error)
+            return
+        }
+        switch editor.cite(key, lines: []) {
+        case .placed: toast("Cited as \(key)")
+        case .already: toast("\(key) is cited here already")
+        case .nowhere: copy("\\cite{\(key)}", saying: "\\cite{\(key)} copied. Paste it where it belongs.")
+        }
+    }
+
     /// The document at `path`, once its editor is on screen.
     private func opened(_ path: String) async -> DocumentModel? {
         for _ in 0..<120 {

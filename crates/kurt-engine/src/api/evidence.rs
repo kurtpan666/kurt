@@ -16,7 +16,7 @@ use crate::Shared;
 use crate::error::{ApiError, ApiResult, blocking};
 
 /// What the library has on a work.
-fn record(p: &Paper) -> Value {
+pub(super) fn record(p: &Paper) -> Value {
     let p = super::corpus::shown(p);
     json!({ "id": p.id, "title": p.title, "standing": p.standing, "reported": p.reported() })
 }

@@ -169,9 +169,9 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
             if !c.text.isEmpty { pieces.append((c.at, c.text)) }
         }
         for l in lines {
-            let start = rangeOf(line: l.line)?.location ?? (source as NSString).length
+            let start = rangeOf(line: l.line).map { $0.location + l.column } ?? (source as NSString).length
             // At the same place, the citation ends the line before.
-            if let i = pieces.firstIndex(where: { $0.at == start }) {
+            if l.column == 0, let i = pieces.firstIndex(where: { $0.at == start }) {
                 pieces[i].text += "\n" + l.text
             } else {
                 pieces.append((start, l.text))
@@ -310,8 +310,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         let prefix = s.substring(with: charRange)
         let kind = tv.completionKind(at: charRange.location)
         guard let kind else { return words }
-        let list = completions(kind, prefix)
-        return list.filter { prefix.isEmpty || $0.lowercased().hasPrefix(prefix.lowercased()) || $0.lowercased().contains(prefix.lowercased()) }
+        return Citing.completions(of: prefix, in: completions(kind, prefix))
     }
 }
 

@@ -129,8 +129,15 @@ export interface OutlineItem {
 
 export interface BibItem {
   key: string;
+  /** What stands for the work in print: "HILL99", "4" or "Naor, 1991". */
+  label?: string;
+  /** Its authors as a sentence names them. */
+  who?: string;
+  year?: string;
   text: string;
   url?: string;
+  /** Cited, and not in the bibliography. */
+  missing?: boolean;
 }
 
 export interface RenderResult {
@@ -226,7 +233,7 @@ export class Renderer {
   private current = "";
   private style = "plain";
   private bib: BibItem[] = [];
-  private cites = new Map<string, number>();
+  private cites = new Map<string, BibItem>();
   title = "";
   private author = "";
   private dateText = "";
@@ -251,7 +258,7 @@ export class Renderer {
     this.style = "plain";
     this.bib = bib;
     this.cites.clear();
-    bib.forEach((b, i) => this.cites.set(b.key, i + 1));
+    for (const b of bib) this.cites.set(b.key, b);
     this.title = this.author = this.dateText = "";
 
     const T = this.toks;
@@ -583,13 +590,11 @@ export class Renderer {
             const env = this.text(g[0], g[1]).trim();
             const stop = this.envEnd(g[2], b, env);
             const after = this.group(stop + 1)?.[2] ?? Math.min(stop + 1, b);
-            const html = this.environment(env, g[2], stop, i);
-            if (html !== null) {
-              flush(i);
-              block(html, i, Math.max(after, i + 1));
-              i = Math.max(after, i + 1);
-              continue;
-            }
+            // First the text before it: its labels and footnotes come first.
+            flush(i);
+            block(this.environment(env, g[2], stop, i), i, Math.max(after, i + 1));
+            i = Math.max(after, i + 1);
+            continue;
           }
         }
       }
@@ -607,11 +612,44 @@ export class Renderer {
   }
 
   private bibliography(): string {
-    if (!this.bib.length) return "";
     const items = this.bib
-      .map((b) => `<li id="bib-${esc(b.key)}"><span class="bibkey">[${esc(b.key)}]</span> ${esc(b.text)}${b.url ? ` <a href="${esc(b.url)}" target="_blank" rel="noreferrer">↗</a>` : ""}</li>`)
-      .join("");
-    return `<section class="bib"><h2>References</h2><ul>${items}</ul></section>`;
+      .filter((b) => !b.missing)
+      .map((b) => ({ key: b.key, html: `${esc(b.text)}${b.url ? ` <a href="${esc(b.url)}" target="_blank" rel="noreferrer">↗</a>` : ""}` }));
+    return items.length ? this.references(items) : "";
+  }
+
+  /** The list of references, each behind its label. */
+  private references(items: { key: string; html: string }[]): string {
+    const labels = items.map((i) => this.label(i.key));
+    // Names and years stand in the entries already.
+    const byName = labels.some((l) => l.includes(" "));
+    const width = Math.max(...labels.map((l) => l.length)) + 2;
+    const list = items.map((i, n) => `<li id="bib-${esc(i.key)}">${byName ? "" : `<span class="bibkey">[${esc(labels[n])}] </span>`}${i.html}</li>`);
+    return `<section class="bib"><h2>References</h2><ul style="--w:${byName ? 2 : width}">${list.join("")}</ul></section>`;
+  }
+
+  private label(key: string): string {
+    return this.cites.get(key)?.label || key;
+  }
+
+  /** `\cite` and its relatives, as they are printed. */
+  private citation(cmd: string, keys: string[], notes: string[]): string {
+    const link = (key: string, shown: string) => {
+      const b = this.cites.get(key);
+      const title = b?.missing ? `${key} is not in the bibliography` : b ? `${key}: ${b.text}` : key;
+      return `<a class="cite${b?.missing ? " missing" : ""}" data-cite="${esc(key)}" title="${esc(title)}">${esc(shown)}</a>`;
+    };
+    const work = (key: string) => this.cites.get(key);
+    if (cmd === "citeyear") return keys.map((k) => link(k, work(k)?.year || this.label(k))).join(", ");
+    if (cmd === "citeauthor") return keys.map((k) => link(k, work(k)?.who || this.label(k))).join(", ");
+    const [before, after] = notes.length > 1 ? notes : ["", notes[0] ?? ""];
+    const wrap = (inner: string) => `<span class="cites">[${before ? before + " " : ""}${inner}${after ? ", " + after : ""}]</span>`;
+    if (/^(citet|citealt|textcite)$/.test(cmd) && keys.every((k) => work(k)?.who)) {
+      // Under a style with names, the label repeats them: the year is left.
+      const rest = (k: string) => this.label(k).replace(`${work(k)!.who}, `, "");
+      return keys.map((k) => `${esc(work(k)!.who!)} ${wrap(link(k, rest(k)))}`).join(", ");
+    }
+    return wrap(keys.map((k) => link(k, this.label(k))).join(", "));
   }
 
   private inner(a: number, b: number): string {
@@ -620,8 +658,7 @@ export class Renderer {
     return out.map((x) => x.html.replace(/^<(\w+)/, `<$1 data-l="${x.line}" data-e="${x.end}"`)).join("");
   }
 
-  /** Renders an environment, or `null` to treat it as inline material. */
-  private environment(env: string, a: number, b: number, at: number): string | null {
+  private environment(env: string, a: number, b: number, at: number): string {
     const T = this.toks;
     const bare = env.replace(/\*$/, "");
     const line = this.line(T[at].a);
@@ -735,7 +772,7 @@ export class Renderer {
         return `<div class="pseudo">${this.pseudo(this.text(a, b))}</div>`;
       case "thebibliography": {
         const g = this.group(a);
-        return `<section class="bib"><h2>References</h2>${this.thebib(g ? g[2] : a, b)}</section>`;
+        return this.thebib(g ? g[2] : a, b);
       }
       case "document":
         return this.inner(a, b);
@@ -752,6 +789,7 @@ export class Renderer {
   private list(tag: string, a: number, b: number): string {
     const T = this.toks;
     const items: string[] = [];
+    const saved = this.anchor;
     let d = 0;
     let start = -1;
     let label = "";
@@ -773,6 +811,7 @@ export class Renderer {
       }
     }
     close(b);
+    this.anchor = saved;
     return `<${tag}>${items.join("")}</${tag}>`;
   }
 
@@ -815,12 +854,12 @@ export class Renderer {
 
   private thebib(a: number, b: number): string {
     const T = this.toks;
-    const items: string[] = [];
+    const items: { key: string; html: string }[] = [];
     let start = -1;
     let key = "";
     for (let i = a; i <= b; i++) {
       if (i === b || (T[i].k === "cmd" && T[i].s === "bibitem")) {
-        if (start >= 0) items.push(`<li id="bib-${esc(key)}"><span class="bibkey">[${esc(key)}]</span> ${this.inline(start, i)}</li>`);
+        if (start >= 0) items.push({ key, html: this.inline(start, i).trim() });
         if (i === b) break;
         const o = this.opt(i + 1);
         const g = this.group(o ? o[2] : i + 1);
@@ -830,7 +869,7 @@ export class Renderer {
         i = g[2] - 1;
       }
     }
-    return `<ul>${items.join("")}</ul>`;
+    return items.length ? this.references(items) : "";
   }
 
   /** cryptocode's pseudocode: lines of mathematics separated by `\\`. */
@@ -861,6 +900,28 @@ export class Renderer {
     if (mathCache.size > 6000) mathCache.clear();
     mathCache.set(key, html);
     return html;
+  }
+
+  /** Characters of the next text token that stand behind a formula already. */
+  private taken = 0;
+
+  /**
+   * A formula in a line of text, the tokens from `a` to `b`, and `next` the
+   * first token behind it. A comma or a hyphen that follows at once is set
+   * with it: a browser would break the line between the two.
+   */
+  private formula(a: number, b: number, next: number, end: number): string {
+    const tex = this.text(a, b);
+    const after = this.toks[next];
+    const tail = next < end && after.k === "text" && tex.trim() ? /^(?:[.,;:!?)]+|'s?(?![a-z'])|-(?!-))/.exec(after.s)?.[0] : undefined;
+    if (tail) {
+      const html = this.math(`${tex}\\text{${tail}}`, false);
+      if (!/(katex|math)-error/.test(html)) {
+        this.taken = tail.length;
+        return html;
+      }
+    }
+    return this.math(tex, false);
   }
 
   private displayEnv(env: string, a: number, b: number, line: number): string {
@@ -948,7 +1009,8 @@ export class Renderer {
       const t = T[i];
       switch (t.k) {
         case "text": {
-          let s = t.s;
+          let s = t.s.slice(this.taken);
+          this.taken = 0;
           const prev = T[i - 1];
           if (i > a && prev?.k === "cmd" && /^[a-zA-Z]/.test(prev.s) && prev.b === t.a) s = s.replace(/^[ \t\n]+/, "");
           out += esc(s).replace(/---/g, "—").replace(/--/g, "–").replace(/``/g, "“").replace(/''/g, "”").replace(/~/g, " ").replace(/`/g, "‘");
@@ -980,7 +1042,7 @@ export class Renderer {
         case "dmath": {
           let j = i + 1;
           while (j < end && T[j].k !== t.k && T[j].k !== "par") j++;
-          out += this.math(this.text(i + 1, j), t.k === "dmath");
+          out += t.k === "dmath" ? this.math(this.text(i + 1, j), true) : this.formula(i + 1, j, j + 1, end);
           i = j + 1;
           break;
         }
@@ -1002,7 +1064,7 @@ export class Renderer {
       const closer = bare === "(" ? ")" : "]";
       let j = i + 1;
       while (j < end && !(T[j].k === "cmd" && T[j].s === closer)) j++;
-      return [j + 1, out + this.math(this.text(i + 1, j), bare === "[")];
+      return [j + 1, out + (bare === "[" ? this.math(this.text(i + 1, j), true) : this.formula(i + 1, j, j + 1, end))];
     }
     const x = this.expand(bare, i + 1);
     if (x) return [x[1], out + this.sub(x[0])];
@@ -1012,18 +1074,17 @@ export class Renderer {
       const refs = this.text(g[0], g[1]).split(",").map((r) => `\u0001${bare}:${r.trim()}\u0001`);
       return [g[2], out + refs.join(", ")];
     }
-    if (/^(cite|citep|citet|citealp|citeauthor|citeyear|parencite|textcite|autocite|footcite)$/.test(bare)) {
+    if (/^(cite|citep|citet|citealp|citealt|citeauthor|citeyear|parencite|textcite|autocite|footcite)$/.test(bare)) {
       let k = i + 1;
-      let note = "";
+      const notes: string[] = [];
       for (let o = this.opt(k); o; o = this.opt(k)) {
-        note = this.inline(o[0], o[1]);
+        notes.push(this.inline(o[0], o[1]));
         k = o[2];
       }
       const g = this.group(k);
       if (!g) return [k, out];
       const keys = this.text(g[0], g[1]).split(",").map((s) => s.trim()).filter(Boolean);
-      const html = keys.map((key) => `<a class="cite${this.bib.length && !this.cites.has(key) ? " missing" : ""}" data-cite="${esc(key)}">${esc(key)}</a>`).join(", ");
-      return [g[2], `${out}<span class="cites">[${html}${note ? ", " + note : ""}]</span>`];
+      return [g[2], out + this.citation(bare, keys, notes)];
     }
     if (bare === "label") {
       const g = this.group(i + 1);
@@ -1075,9 +1136,8 @@ export class Renderer {
       if (bare === "begin") {
         const env = this.text(g[0], g[1]).trim();
         const stop = this.envEnd(g[2], end, env);
-        const html = this.environment(env, g[2], stop, i);
         const after = this.group(stop + 1)?.[2] ?? stop + 1;
-        if (html !== null) return [Math.max(after, i + 1), out + html];
+        return [Math.max(after, i + 1), out + this.environment(env, g[2], stop, i)];
       }
       return [g[2], out];
     }

@@ -164,7 +164,7 @@ func scripted(_ s: String, size: CGFloat = 15, prose: Bool = false, names: Bool 
             case .text(let t):
                 return acc + Text(t).font(font(level == 0 ? size : size * 0.72))
             case .script(let sup, let body):
-                return acc + build(body, level: level + 1).baselineOffset(sup ? size * 0.38 : -size * 0.18)
+                return acc + build(body, level: level + 1).baselineOffset(sup ? size * 0.32 : -size * 0.13)
             case .link(let words, let url):
                 var link = AttributedString(words)
                 link.link = url

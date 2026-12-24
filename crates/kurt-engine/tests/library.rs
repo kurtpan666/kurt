@@ -240,6 +240,81 @@ async fn papers_are_cited_in_the_document() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
+/// CryptoBib and the like: files that many documents share.
+#[tokio::test]
+async fn a_shared_bibliography_is_cited_from_and_not_added_to() {
+    let app = app();
+    app.post("/api/corpus/sync", json!({})).await;
+    std::fs::create_dir_all(app.desk.join("p/cryptobib")).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(app.desk.join("p").join(name), text).unwrap();
+    let read = |name: &str| std::fs::read_to_string(app.desk.join("p").join(name)).unwrap();
+    let title = "HyperNova: Recursive arguments for customizable constraint systems";
+    let mut crypto: String = (0..5000)
+        .map(|i| format!("@misc{{EPRINT:Doe{i}, author={{Doe, Jo}}, title={{Paper {i}}}, year={}}}\n", 1990 + i % 30))
+        .collect();
+    crypto += &format!(
+        "@misc{{EPRINT:KotSet23, title={{{title}}}, howpublished={{Cryptology ePrint Archive, Report 2023/573}}, year=2023}}\n"
+    );
+    crypto += &format!(
+        "@inproceedings{{C:KotSet24, author={{Kothapalli, Abhiram and Setty, Srinath}}, title={{{title}}}, booktitle=crypto24, year=2024}}\n"
+    );
+    write("cryptobib/crypto.bib", &crypto);
+    write("cryptobib/abbrev3.bib", "@string{crypto24 = \"CRYPTO 2024\"}\n");
+    let tex = "\\documentclass{article}\n\\begin{document}\nHello \\cite{EPRINT:Doe7,EPRINT:Doe3}.\n\\bibliographystyle{alpha}\n\\bibliography{cryptobib/abbrev3,cryptobib/crypto}\n\\end{document}\n";
+    write("x.tex", tex);
+
+    // What is there is cited as it is, the published version of it.
+    let v = app.post("/api/corpus/cite", json!({ "id": "eprint:2023/573", "path": "p/x.tex" })).await;
+    assert_eq!((v["key"].as_str(), v["added"].as_bool()), (Some("C:KotSet24"), Some(false)), "{v}");
+    assert_eq!(v["file"], "p/cryptobib/crypto.bib");
+    // What is not goes into a file of the document's own.
+    let ask = json!({ "id": "se:23", "path": "p/x.tex" });
+    let v = app.post("/api/corpus/cite", ask.clone()).await;
+    assert_eq!((v["file"].as_str(), v["added"].as_bool()), (Some("p/refs.bib"), Some(true)), "{v}");
+    let insert = json!([{ "file": "p/x.tex", "line": 5, "column": 48, "text": ",refs" }]);
+    assert_eq!(v["inserts"], insert);
+    assert_eq!(read("cryptobib/crypto.bib"), crypto);
+    let own = read("refs.bib");
+    // Asked again before the document is saved, the entry stays one.
+    let v = app.post("/api/corpus/cite", ask.clone()).await;
+    assert_eq!((v["added"].as_bool(), &v["inserts"], read("refs.bib")), (Some(false), &insert, own.clone()), "{v}");
+    let list = "\\bibliography{cryptobib/abbrev3,cryptobib/crypto";
+    write("x.tex", &tex.replace(list, &format!("{list},refs")));
+    let v = app.post("/api/corpus/cite", ask).await;
+    assert_eq!((v["file"].as_str(), v["inserts"].as_array().map(Vec::len)), (Some("p/refs.bib"), Some(0)), "{v}");
+    let v = app.post("/api/corpus/cite", json!({ "id": "se:24", "path": "p/x.tex" })).await;
+    assert_eq!((v["file"].as_str(), v["added"].as_bool()), (Some("p/refs.bib"), Some(true)), "{v}");
+    assert!(read("refs.bib").starts_with(own.trim_end()));
+
+    // The analysis lists what is cited, and sends the keys when they change.
+    let v = app.post("/api/tex/analyze", json!({ "path": "p/x.tex" })).await;
+    let listed: Vec<&str> =
+        v["tex"]["bibliography"].as_array().unwrap().iter().map(|b| b["label"].as_str().unwrap()).collect();
+    assert_eq!(listed, ["Doe93", "Doe97"]);
+    assert_eq!(v["tex"]["keys"].as_array().unwrap().len(), 5004);
+    let version = &v["tex"]["keys_version"];
+    let v = app.post("/api/tex/analyze", json!({ "path": "p/x.tex", "keys": version })).await;
+    assert!(v["tex"].get("keys").is_none() && v["tex"]["keys_version"] == *version);
+    write("refs.bib", "@misc{one, title={One}}");
+    let v = app.post("/api/tex/analyze", json!({ "path": "p/x.tex", "keys": version })).await;
+    assert_eq!(v["tex"]["keys"].as_array().unwrap().last().unwrap(), "one");
+
+    // The works at hand, by any of their words.
+    let find = async |q: &str| {
+        let v = app.post("/api/tex/works", json!({ "path": "p/x.tex", "q": q, "limit": 3 })).await;
+        let keys: Vec<String> =
+            v["works"].as_array().unwrap().iter().map(|w| w["key"].as_str().unwrap().into()).collect();
+        (keys, v["total"].as_u64().unwrap())
+    };
+    assert_eq!(find("hypernova setty").await, (vec!["C:KotSet24".into()], 1));
+    assert_eq!(find("doe paper 4999").await, (vec!["EPRINT:Doe4999".into()], 1));
+    let (keys, total) = find("jo doe").await;
+    assert_eq!((keys[0].as_str(), keys[1].as_str(), total), ("EPRINT:Doe7", "EPRINT:Doe3", 5000), "cited ones first");
+    assert_eq!(find("nothing of the kind").await.1, 0);
+    let v = app.post("/api/tex/works", json!({ "path": "p/x.tex", "q": "KotSet24" })).await;
+    assert_eq!(v["works"][0]["paper"]["id"], "eprint:2023/573", "{v}");
+}
+
 #[tokio::test]
 async fn proofs_are_confronted_with_the_library() {
     let app = app();

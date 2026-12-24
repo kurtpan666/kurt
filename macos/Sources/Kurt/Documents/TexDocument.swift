@@ -19,6 +19,11 @@ final class TexModel: DocumentModel {
     @ObservationIgnored private var tex: JSON = .null
     @ObservationIgnored private var root = ""
     @ObservationIgnored private var bibliography: JSON = []
+    /// The keys in the list of references, every key of its `.bib` files, and
+    /// the version of those files.
+    @ObservationIgnored private var listed: [String] = []
+    @ObservationIgnored private var keys: [String] = []
+    @ObservationIgnored private var keysVersion: String?
     @ObservationIgnored private var outline: JSON = []
     @ObservationIgnored private var labels: [String] = []
     @ObservationIgnored private var macros: [String] = []
@@ -64,7 +69,7 @@ final class TexModel: DocumentModel {
                 guard let self else { return [] }
                 switch kind {
                 case .label: return self.labels
-                case .citation: return self.bibliography.array.compactMap { $0["key"].string }
+                case .citation: return self.citable
                 case .macro: return self.macros
                 }
             }
@@ -166,9 +171,16 @@ final class TexModel: DocumentModel {
         }
     }
 
+    /// The keys that can be cited, those in use first.
+    private var citable: [String] {
+        let used = Set(listed)
+        return listed + keys.filter { !used.contains($0) }
+    }
+
     private func analyze() async {
         guard let engine = workspace.engine, let editor else { return }
-        guard let r = try? await engine.post("/api/tex/analyze", ["path": .string(path), "text": .string(editor.text)]) else { return }
+        let ask: JSON = ["path": .string(path), "text": .string(editor.text), "keys": keysVersion.map(JSON.string) ?? .null]
+        guard let r = try? await engine.post("/api/tex/analyze", ask) else { return }
         analysis = r["analysis"].with("cited", r["cited"])
         tex = r["tex"]
         root = r["root"].string ?? root
@@ -178,9 +190,17 @@ final class TexModel: DocumentModel {
             return Mark(line: line, severity: d["severity"].str, message: d["message"].str)
         }
         editor.setMarks(sourceMarks + buildMarks)
-        let bib: JSON = .array(tex["bibliography"].array.map { b in
-            ["key": b["key"], "text": b["text"], "url": b["url"]]
-        })
+        let works = tex["bibliography"].array
+        listed = works.map { $0["key"].str }
+        if let version = tex["keys_version"].string, version != keysVersion {
+            keysVersion = version
+            keys = tex["keys"].strings
+        }
+        let there = works.map { b -> JSON in
+            ["key": b["key"], "label": b["label"], "who": b["who"], "year": b["year"], "text": b["text"], "url": b["url"]]
+        }
+        let missing = tex["missing"].strings.map { key -> JSON in ["key": .string(key), "text": "", "missing": true] }
+        let bib: JSON = .array(there + missing)
         if bib != bibliography {
             bibliography = bib
             render()
