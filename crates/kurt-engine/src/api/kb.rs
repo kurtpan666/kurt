@@ -173,7 +173,7 @@ pub async fn concepts(State(s): State<Shared>, Query(q): Query<ConceptQuery>) ->
 }
 
 pub async fn concept(State(s): State<Shared>, Path(id): Path<String>) -> ApiResult<Value> {
-    let card = maps::concept_card(&s.kb, &id).ok_or_else(|| ApiError::NotFound(format!("no concept `{id}`")))?;
+    let card = kurt_kb::card::card(&s.kb, &id).ok_or_else(|| ApiError::NotFound(format!("no concept `{id}`")))?;
     let mut report = s.corpus.read().map_err(ApiError::internal)?.topic_report(&s.kb, &id, 30);
     for p in report.iter_mut().flat_map(|r| &mut r.papers) {
         *p = super::corpus::shown(p);

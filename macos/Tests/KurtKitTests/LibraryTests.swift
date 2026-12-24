@@ -107,7 +107,7 @@ final class LibraryTests: XCTestCase {
         )
         XCTAssertEqual(Citing.put([Citing.Line(file: "", line: 9, text: "end")], into: "a"), "a\nend")
         // A name that joins a list stands inside the line.
-        let list: JSON = ["inserts": [["file": "a.tex", "line": 2, "column": 17, "text": ",refs"]]]
+        let list: JSON = ["inserts": [["file": "a.tex", "line": 2, "column": 16, "text": ",refs"]]]
         XCTAssertEqual(Citing.put(Citing.lines(list), into: "é\n\\bibliography{𝔽}\n"), "é\n\\bibliography{𝔽,refs}\n")
     }
 

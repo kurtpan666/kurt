@@ -839,17 +839,10 @@ pub fn open_questions(kb: &KnowledgeBase, concepts: &[String], limit: usize) -> 
                 continue;
             }
             let ((nx, many_x), (ny, many_y)) = (maps::noun(kb, &Term::sym(x)), maps::noun(kb, &Term::sym(y)));
-            let text = if back {
-                format!(
-                    "{} {} {nx}. {} {nx} yield {ny}? No construction and no black-box separation is recorded.",
-                    maps::sentence(&ny),
-                    if many_y { "yield" } else { "yields" },
-                    if many_x { "Do" } else { "Does" },
-                )
-            } else {
-                format!("Is there a construction of {ny} from {nx}, or a separation? Neither is recorded.")
-            };
-            out.push((score, json!({ "from": x, "to": y, "converse_known": back, "text": text })));
+            let question = format!("{} {nx} yield {ny}?", if many_x { "Do" } else { "Does" });
+            let converse =
+                back.then(|| format!("{} {} {nx}.", maps::sentence(&ny), if many_y { "yield" } else { "yields" }));
+            out.push((score, json!({ "from": x, "to": y, "question": question, "converse": converse })));
         }
     }
     out.sort_by_key(|x| std::cmp::Reverse(x.0));

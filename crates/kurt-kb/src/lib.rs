@@ -10,6 +10,7 @@
 //! `in_world(C, W)` from concept metadata so that rules can refer to them.
 
 pub mod advice;
+pub mod card;
 pub mod concepts;
 pub mod evidence;
 pub mod lexicon;

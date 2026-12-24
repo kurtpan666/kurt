@@ -466,6 +466,8 @@ struct NamedHeading: View {
 struct NamedChips: View {
     let items: [JSON]
     var more = 0
+    /// The question that has them all for an answer.
+    var question: String?
     @Environment(Workspace.self) private var workspace
 
     var body: some View {
@@ -475,6 +477,7 @@ struct NamedChips: View {
                     Button(n["name"].str) { workspace.showConcept(n["id"].str, push: true) }
                         .buttonStyle(.plain)
                         .font(.callout)
+                        .help(n["note"].str)
                     ForEach(n["cite"].strings, id: \.self) { RefLink(key: $0) }
                 }
                 .padding(.horizontal, 10)
@@ -483,7 +486,12 @@ struct NamedChips: View {
                 .overlay(Capsule().strokeBorder(Color.rule))
             }
             if more > 0 {
-                Text("and \(more) more").font(.callout).foregroundStyle(.secondary).padding(.vertical, 3)
+                if let question {
+                    Button("and \(more) more") { workspace.ask(question) }
+                        .buttonStyle(.link).font(.callout).padding(.vertical, 3).help(question)
+                } else {
+                    Text("and \(more) more").font(.callout).foregroundStyle(.secondary).padding(.vertical, 3)
+                }
             }
         }
     }

@@ -101,18 +101,40 @@ private let kindWords: [String: String] = [
     "barrier": "barrier", "protocol": "protocol", "tool": "tool",
 ]
 
-private struct FactGroup {
-    let predicate: String
-    let label: String
+/// What stands in one relation to a concept, each a link to its own page.
+struct AspectView: View {
+    let aspect: JSON
+
+    var body: some View {
+        let items = aspect["items"].array
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(aspect["heading"].str)
+            if !items.isEmpty {
+                NamedChips(items: items, more: aspect["more"].int ?? 0, question: aspect["question"].string)
+            }
+            ForEach(Array(aspect["lines"].array.enumerated()), id: \.offset) { _, l in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(l["text"].str).font(.callout).fixedSize(horizontal: false, vertical: true).help(l["note"].str)
+                    ForEach(l["cite"].strings, id: \.self) { RefLink(key: $0) }
+                }
+            }
+        }
+    }
 }
 
-private let factGroups: [FactGroup] = [(String, String)](arrayLiteral:
-    ("implies_bb", "Yields (black-box)"), ("implies", "Yields"), ("joint_implies", "Joint constructions"), ("bb_separated", "Black-box separations"),
-    ("equivalent", "Equivalent to"), ("achieves", "Instances"), ("based_on", "Relies on"), ("relies_on", "Ultimately relies on"),
-    ("uses", "Built from"), ("proved_in", "Proven in"), ("subset", "Inclusions"), ("not_subset", "Separations"), ("equal", "Equal to"),
-    ("notion_implies", "Implies"), ("notion_separated", "Does not imply"), ("barrier", "Barriers"), ("concerns", "Open questions"),
-    ("pq_alternative", "Post-quantum alternatives"), ("formalized", "Formalised in"), ("member", "Members"), ("complete", "Complete problems")
-).map { FactGroup(predicate: $0.0, label: $0.1) }
+/// What a concept is like, in a word or two each.
+private struct TraitRow: View {
+    let traits: [JSON]
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(Array(traits.enumerated()), id: \.offset) { _, t in
+                Badge(text: t["text"].str, cls: t["cls"].str)
+                    .help(([t["note"].str] + t["cite"].strings).filter { !$0.isEmpty }.joined(separator: " · "))
+            }
+        }
+    }
+}
 
 struct ConceptPage: View {
     let id: String
@@ -122,36 +144,19 @@ struct ConceptPage: View {
         AsyncPage(load: { try await workspace.engine!.get("/api/kb/concept/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)") }) { r in
             let c = r["card"]["concept"]
             VStack(alignment: .leading, spacing: 12) {
-                PageTitle(text: c["name"].str, subtitle: (kindWords[c["kind"].str] ?? c["kind"].str) + (c["world"].string.map { " · \($0)" } ?? ""))
+                PageTitle(text: c["name"].str, subtitle: (kindWords[c["kind"].str] ?? c["kind"].str) + (c["world"].string.map { " · \($0.capitalized)" } ?? ""))
                 scripted(c["summary"].str, size: 15.5, prose: true).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 let aliases = c["acronyms"].strings + c["aliases"].strings.prefix(3)
                 if !aliases.isEmpty { Text(aliases.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
+                if !r["card"]["traits"].array.isEmpty { TraitRow(traits: r["card"]["traits"].array) }
                 HStack(spacing: 10) {
                     Button { workspace.showAtlas(focus: c["id"].str) } label: { Label("Show in Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
                     if ["primitive", "assumption"].contains(c["kind"].str) {
-                        Button { Task { await openQuestions(c) } } label: { Label("Open Questions", systemImage: "questionmark.circle") }
+                        Button { Task { await openQuestions(c) } } label: { Label("What Is Not Known", systemImage: "questionmark.circle") }
                     }
                 }
                 .controlSize(.small)
-                let facts = r["card"]["facts"]
-                ForEach(factGroups.filter { !facts[$0.predicate].array.isEmpty }, id: \.predicate) { group in
-                    let list = facts[group.predicate].array
-                    let direct = list.filter { $0["direct"].isTrue }
-                    let shown = Array((direct.isEmpty ? list : direct).prefix(9))
-                    VStack(alignment: .leading, spacing: 5) {
-                        SectionTitle(group.label)
-                        ForEach(Array(shown.enumerated()), id: \.offset) { _, f in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text("·").foregroundStyle(.tertiary)
-                                Text(f["text"].str).font(.callout).fixedSize(horizontal: false, vertical: true).help(f["note"].str)
-                                ForEach(f["cite"].strings, id: \.self) { RefLink(key: $0) }
-                            }
-                        }
-                        if list.count > shown.count {
-                            Text("and \(list.count - shown.count) derived").font(.caption).foregroundStyle(.tertiary)
-                        }
-                    }
-                }
+                ForEach(Array(r["card"]["aspects"].array.enumerated()), id: \.offset) { _, a in AspectView(aspect: a) }
                 if !r["references"].array.isEmpty {
                     SectionTitle("Sources")
                     ForEach(Array(r["references"].array.prefix(6).enumerated()), id: \.offset) { _, x in
@@ -675,14 +680,19 @@ struct OpenQuestionsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PageTitle(text: "Open questions", subtitle: name)
-            Text("What the knowledge base cannot decide about \(name). These are leads: the literature may know more.")
+            PageTitle(text: "What is not known", subtitle: name)
+            Text("Kurt has neither a construction nor a black-box separation for these. They are leads: the literature may know more.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(Array(list.array.enumerated()), id: \.offset) { _, q in
-                Button { workspace.showAtlas(focus: q["to"].str) } label: {
-                    Text("· " + q["text"].str).font(.callout).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Button { workspace.ask(q["question"].str) } label: {
+                        Text(q["question"].str).font(.callout.weight(.medium)).multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.link)
+                    if let converse = q["converse"].string {
+                        Text(converse).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .buttonStyle(.plain)
             }
             if list.array.isEmpty { Text("Nothing undecided is recorded.").foregroundStyle(.secondary) }
         }

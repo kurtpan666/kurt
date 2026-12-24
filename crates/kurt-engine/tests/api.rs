@@ -372,7 +372,21 @@ async fn the_atlas_and_the_tools() {
 
     let (s, v) = call(&app, "POST", "/api/atlas/frontier", Some(json!({ "concepts": ["owf", "owp", "pke"] }))).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(!v["open"].as_array().unwrap().is_empty());
+    let open = v["open"].as_array().unwrap();
+    assert!(!open.is_empty());
+    for q in open.iter().take(3) {
+        let (_, a) = call(&app, "POST", "/api/ask", Some(json!({ "question": q["question"] }))).await;
+        let asked = format!("implies({}, {})", q["from"].as_str().unwrap(), q["to"].as_str().unwrap());
+        assert_eq!(a["interpretation"]["query"], asked, "{q}");
+        assert_eq!(a["response"]["decision"], "open", "{q}: {a}");
+    }
+    // What is known about one concept, relation by relation.
+    let (s, v) = call(&app, "GET", "/api/kb/concept/kzg", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let aspects = v["card"]["aspects"].as_array().unwrap();
+    let rests = aspects.iter().find(|a| a["heading"] == "What rests on it").unwrap();
+    assert_eq!(rests["items"][0]["name"], "PLONK", "{rests}");
+    assert_eq!(v["card"]["traits"][0]["text"], "not post-quantum secure");
 
     // A file is checked by the tool for its extension, when installed.
     let (s, v) = call(&app, "GET", "/api/tools", None).await;

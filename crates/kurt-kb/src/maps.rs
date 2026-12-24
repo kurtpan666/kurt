@@ -2,7 +2,7 @@
 //! the inclusion diagram of complexity classes and Impagliazzo's worlds, each
 //! evaluated under a set of hypotheses.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use kurt_kernel::Term;
 use kurt_logic::Model;
@@ -349,61 +349,6 @@ pub fn worlds(kb: &KnowledgeBase, model: &Model) -> Vec<WorldStatus> {
         .collect()
 }
 
-/// Everything the base model knows about one concept, for its card.
-#[derive(Clone, Debug, Serialize)]
-pub struct ConceptCard {
-    pub concept: crate::Concept,
-    pub references: Vec<crate::Reference>,
-    /// predicate → facts mentioning the concept, with `direct` = stated in
-    /// the knowledge base rather than derived.
-    pub facts: BTreeMap<String, Vec<CardFact>>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct CardFact {
-    pub atom: Term,
-    pub text: String,
-    pub direct: bool,
-    pub cite: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-}
-
-const CARD_SKIP: [&str; 4] = ["kind", "tagged", "in_world", "complement"];
-
-pub fn concept_card(kb: &KnowledgeBase, id: &str) -> Option<ConceptCard> {
-    let concept = kb.concept(id)?.clone();
-    let references = concept.refs.iter().filter_map(|r| kb.reference(r).cloned()).collect();
-    let sym = Term::sym(id);
-    let mut facts: BTreeMap<String, Vec<CardFact>> = BTreeMap::new();
-    let mut seen = BTreeSet::new();
-    for e in kb.base().entries() {
-        let Some((pred, _)) = e.atom.functor() else { continue };
-        if CARD_SKIP.contains(&pred) || !mentions(&e.atom, &sym) || !seen.insert(e.atom.clone()) {
-            continue;
-        }
-        let (direct, cite, note) = match &e.origin {
-            kurt_logic::Origin::Axiom(i) => {
-                let f = &kb.theory().facts()[*i];
-                (true, f.meta.cite.clone(), f.meta.note.clone())
-            }
-            _ => (false, Vec::new(), None),
-        };
-        facts.entry(pred.to_string()).or_default().push(CardFact {
-            text: render_fact(kb, &e.atom),
-            atom: e.atom.clone(),
-            direct,
-            cite,
-            note,
-        });
-    }
-    Some(ConceptCard { concept, references, facts })
-}
-
-fn mentions(t: &Term, s: &Term) -> bool {
-    t.args().iter().any(|a| a == s || mentions(a, s))
-}
-
 /// A readable sentence for common predicates.
 pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
     sentence(&clause(kb, atom))
@@ -482,8 +427,11 @@ fn split_noun(name: &str) -> (&str, &str) {
 /// Several of them: "One-way functions", "SNARKs", "NIZKs for NP"; a noun
 /// without a plural stays as it is.
 pub(crate) fn plural(kb: &KnowledgeBase, what: &Term) -> String {
-    let name = kb.display(what);
-    let (noun, rest) = split_noun(&name);
+    plural_of(&kb.display(what))
+}
+
+pub(crate) fn plural_of(name: &str) -> String {
+    let (noun, rest) = split_noun(name);
     let ending = match noun {
         n if is_mass(n) || n.ends_with('s') => "",
         n if n.ends_with("sh") => "es",
@@ -694,7 +642,5 @@ mod tests {
         let g = crypto_map(&kb, kb.base());
         assert!(g.edges.iter().any(|e| e.kind == EdgeKind::Separation && e.from == "owp" && e.to == "key_agreement"));
         assert!(g.nodes.iter().any(|n| n.kind == "joint"));
-        let card = concept_card(&kb, "owf").unwrap();
-        assert!(card.facts.contains_key("implies_bb"));
     }
 }

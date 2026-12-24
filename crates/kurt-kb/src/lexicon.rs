@@ -11,6 +11,7 @@ use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use serde::Serialize;
 
 use crate::concepts::{Concept, Kind};
+use crate::maps::plural_of;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Mention {
@@ -71,6 +72,11 @@ impl Lexicon {
                 }
             };
             add_folded(&c.name);
+            // Kurt speaks of "hard-core predicates", and so may others.
+            if c.kind == Kind::Primitive {
+                let names = [&c.name].into_iter().chain(&c.aliases).filter(|n| n.contains(' '));
+                variants.extend(names.map(|n| (plural_of(n), ci)));
+            }
             for a in &c.aliases {
                 add_folded(a);
                 // PDF extraction often drops or splits hyphens at line ends

@@ -347,7 +347,7 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
 
 /// What the knowledge base says about a concept.
 fn explain(kb: &KnowledgeBase, id: &str) -> anyhow::Result<()> {
-    let card = kurt_kb::maps::concept_card(kb, id).with_context(|| format!("no concept `{id}`"))?;
+    let card = kurt_kb::card::card(kb, id).with_context(|| format!("no concept `{id}`"))?;
     println!("\n{}\n{}", card.concept.name, card.concept.summary);
     if !card.references.is_empty() {
         println!();
@@ -963,12 +963,26 @@ fn kb(cli: &Cli, cmd: &KbCommand) -> anyhow::Result<()> {
             println!("{} issues", issues.len());
         }
         KbCommand::Concept { id } => {
-            let card = kurt_kb::maps::concept_card(&kb, id).with_context(|| format!("no concept `{id}`"))?;
-            println!("{} ({})\n{}\n", card.concept.name, card.concept.kind.as_str(), card.concept.summary);
-            for (pred, facts) in &card.facts {
-                println!("{pred}:");
-                for f in facts {
-                    println!("  {}{}", f.text, if f.direct { "" } else { "  (derived)" });
+            let card = kurt_kb::card::card(&kb, id).with_context(|| format!("no concept `{id}`"))?;
+            println!("{} ({})\n{}", card.concept.name, card.concept.kind.as_str(), card.concept.summary);
+            if !card.traits.is_empty() {
+                println!("It is: {}", card.traits.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(", "));
+            }
+            let with = |text: &str, cite: &[String]| match cite {
+                [] => text.to_string(),
+                _ => format!("{text} [{}]", cite.join(", ")),
+            };
+            for a in &card.aspects {
+                println!("\n{}", a.heading);
+                for l in &a.lines {
+                    println!("  {}", with(&l.text, &l.cite));
+                }
+                if !a.items.is_empty() {
+                    let items: Vec<String> = a.items.iter().map(|i| with(&i.name, &i.cite)).collect();
+                    println!("  {}", items.join("; "));
+                }
+                if let Some(q) = &a.question {
+                    println!("  and {} more: kurt ask \"{q}\"", a.more);
                 }
             }
         }
