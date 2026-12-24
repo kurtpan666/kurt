@@ -37,8 +37,9 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 roxmltree = "0.21"
 ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
 tempfile = "3.27"
-pdf-extract = "0.12"
+cff-parser = "0.2"
 lopdf = "0.42"
+unicode-normalization = "0.1"
 axum = { version = "0.8", default-features = false, features = ["json", "query", "multipart"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "process", "time", "fs", "io-util", "sync"] }
 rust-embed = { version = "8.13", features = ["include-exclude"] }

@@ -9,14 +9,21 @@
 
 /// Changes whenever the reading of a PDF changes, so that cached analyses
 /// made by an older reader are not reused.
-pub const READER_VERSION: u32 = 3;
+pub const READER_VERSION: u32 = 4;
 
+pub mod arrange;
 pub mod claims;
 pub mod critique;
 pub mod explain;
 pub mod extract;
+pub mod file;
+mod font;
 pub mod games;
+pub mod glyphs;
 pub mod layout;
+mod lexer;
+mod math;
+mod page;
 pub mod segment;
 pub mod tex;
 

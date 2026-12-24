@@ -1,9 +1,9 @@
 //! PDF text extraction.
 //!
-//! Poppler's `pdftotext` is preferred: it is robust, fast and keeps reading
-//! order for multi-column layouts. Without it, the pure-Rust `pdf-extract`
-//! crate is used (guarded against panics on malformed files). The browser
-//! can also send text extracted by PDF.js, see [`ExtractedText::from_pages`].
+//! Kurt reads a PDF by itself, glyph by glyph: see [`crate::page`] for what a
+//! page draws, [`crate::glyphs`] and [`crate::math`] for its words, and
+//! [`crate::arrange`] for lines and paragraphs. A file that this reader makes
+//! no sense of is given to Poppler's `pdftotext`, if that is installed.
 
 use std::io::Write;
 use std::path::Path;
@@ -30,6 +30,9 @@ pub struct ExtractedText {
     pub meta: PdfMeta,
 }
 
+/// The name of Kurt's own reader, as opposed to `pdftotext`.
+pub const OWN: &str = "kurt";
+
 impl ExtractedText {
     pub fn from_pages(pages: Vec<String>, method: &str) -> ExtractedText {
         ExtractedText { pages, method: method.to_string(), meta: PdfMeta::default() }
@@ -42,59 +45,54 @@ pub enum ExtractError {
     NotPdf,
     #[error("no text could be extracted (scanned PDF?)")]
     NoText,
-    #[error("PDF extraction failed: {0}")]
+    #[error("the PDF could not be read: {0}")]
     Failed(String),
 }
 
-const TIMEOUT: Duration = Duration::from_secs(60);
+const TIMEOUT: Duration = Duration::from_secs(20);
+const TIMED_OUT: &str = "timed out";
 
 /// Extracts per-page text from PDF bytes.
 pub fn extract(pdf: &[u8]) -> Result<ExtractedText, ExtractError> {
-    if !pdf.starts_with(b"%PDF") {
+    // Something may stand before the header, such as that of a mail.
+    let Some(start) = pdf.windows(5).take(1024).position(|w| w == b"%PDF-") else {
         return Err(ExtractError::NotPdf);
-    }
-    let mut errors = Vec::new();
-    match pdftotext(pdf) {
-        Ok(Some(mut t)) => {
-            if t.pages.iter().any(|p| !p.trim().is_empty()) {
-                let heading = t.meta.heading.take();
-                t.meta = pdfinfo(pdf).unwrap_or_default();
-                t.meta.heading = heading;
-                return Ok(t);
-            }
-            errors.push("pdftotext produced no text".to_string());
-        }
-        Ok(None) => {}
-        Err(e) => errors.push(e),
-    }
-    #[cfg(feature = "pdf-extract")]
+    };
+    let letters = |t: &ExtractedText| t.pages.iter().map(|p| p.trim().len()).sum::<usize>();
+    let own = own(&pdf[start..]);
+    if let Ok(t) = &own
+        && t.pages.iter().all(|p| !p.trim().is_empty())
     {
-        let bytes = pdf.to_vec();
-        let res = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem_by_pages(&bytes));
-        match res {
-            Ok(Ok(pages)) if pages.iter().any(|p| !p.trim().is_empty()) => {
-                let meta = std::panic::catch_unwind(|| lopdf_meta(pdf)).ok().flatten().unwrap_or_default();
-                return Ok(ExtractedText { pages, method: "pdf-extract".into(), meta });
-            }
-            Ok(Ok(_)) => errors.push("pdf-extract produced no text".into()),
-            Ok(Err(e)) => errors.push(format!("pdf-extract: {e}")),
-            Err(_) => errors.push("pdf-extract panicked on this file".into()),
-        }
+        return own.map_err(ExtractError::Failed);
     }
-    if errors.is_empty() { Err(ExtractError::NoText) } else { Err(ExtractError::Failed(errors.join("; "))) }
+    // An empty page may be one that Kurt could not make out.
+    let other = pdftotext(&pdf[start..]).ok().flatten().filter(|t| letters(t) > 0);
+    match (own, other) {
+        (Ok(t), None) if letters(&t) > 0 => Ok(t),
+        (Ok(t), Some(o)) if 5 * letters(&t) > 4 * letters(&o) => Ok(t),
+        (_, Some(mut o)) => {
+            let heading = o.meta.heading.take();
+            o.meta = PdfMeta { heading, ..pdfinfo(pdf).unwrap_or_default() };
+            Ok(o)
+        }
+        (Ok(_), None) => Err(ExtractError::NoText),
+        (Err(e), None) => Err(ExtractError::Failed(e)),
+    }
 }
 
-/// Reads the document information dictionary with lopdf.
-#[cfg(feature = "pdf-extract")]
-fn lopdf_meta(pdf: &[u8]) -> Option<PdfMeta> {
-    let doc = lopdf::Document::load_mem(pdf).ok()?;
+fn own(pdf: &[u8]) -> Result<ExtractedText, String> {
+    let doc = crate::file::open(pdf)?;
+    let layout = crate::arrange::layout(crate::glyphs::pages(&doc)?);
+    let meta = PdfMeta { heading: layout.title, ..info(&doc).unwrap_or_default() };
+    Ok(ExtractedText { pages: layout.pages, method: OWN.into(), meta })
+}
+
+/// What a file says about itself.
+fn info(doc: &lopdf::Document) -> Option<PdfMeta> {
     let info = doc.trailer.get(b"Info").ok()?;
-    let dict = match info.as_reference() {
-        Ok(id) => doc.get_dictionary(id).ok()?,
-        Err(_) => info.as_dict().ok()?,
-    };
+    let dict = doc.dereference(info).ok()?.1.as_dict().ok()?;
     let text = |key: &[u8]| -> Option<String> {
-        let raw = dict.get(key).ok()?.as_str().ok()?;
+        let raw = doc.dereference(dict.get(key).ok()?).ok()?.1.as_str().ok()?;
         let s = decode_pdf_string(raw);
         let s = s.trim();
         (!s.is_empty()).then(|| s.to_string())
@@ -152,7 +150,7 @@ fn run_with_timeout(mut cmd: Command) -> Result<Vec<u8>, String> {
             None if start.elapsed() > TIMEOUT => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("timed out".into());
+                return Err(TIMED_OUT.into());
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
@@ -174,12 +172,17 @@ fn pdftotext(pdf: &[u8]) -> Result<Option<ExtractedText>, String> {
     // Word boxes first: they keep sub- and superscripts and the title.
     let mut cmd = Command::new(&bin);
     cmd.arg("-enc").arg("UTF-8").arg("-bbox-layout").arg(f.path()).arg("-");
-    if let Ok(out) = run_with_timeout(cmd)
-        && let Some(layout) = crate::layout::from_bbox(&String::from_utf8_lossy(&out))
-        && layout.pages.iter().any(|p| !p.trim().is_empty())
-    {
-        let meta = PdfMeta { heading: layout.title, ..PdfMeta::default() };
-        return Ok(Some(ExtractedText { pages: layout.pages, method: "pdftotext".into(), meta }));
+    match run_with_timeout(cmd) {
+        Ok(out) => {
+            if let Some(layout) = crate::layout::from_bbox(&String::from_utf8_lossy(&out))
+                && layout.pages.iter().any(|p| !p.trim().is_empty())
+            {
+                let meta = PdfMeta { heading: layout.title, ..PdfMeta::default() };
+                return Ok(Some(ExtractedText { pages: layout.pages, method: "pdftotext".into(), meta }));
+            }
+        }
+        Err(e) if e == TIMED_OUT => return Err(format!("pdftotext {e}")),
+        Err(_) => {}
     }
     let mut cmd = Command::new(bin);
     cmd.arg("-enc").arg("UTF-8").arg("-eol").arg("unix").arg(f.path()).arg("-");
@@ -248,5 +251,6 @@ mod tests {
     #[test]
     fn rejects_non_pdf() {
         assert!(matches!(extract(b"hello"), Err(ExtractError::NotPdf)));
+        assert!(matches!(extract(b""), Err(ExtractError::NotPdf)));
     }
 }

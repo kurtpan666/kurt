@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 
+use crate::layout::{APART, ASIDE, END};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ElementKind {
@@ -194,18 +196,40 @@ pub struct Structure {
     pub pages: Vec<String>,
 }
 
+/// The numbers of statements: `3`, `3.2`, `A.1`, and `II.4` or `II-B.4`.
+const NUMBER: &str = r"(?:[IVXL]{1,7}(?:-[A-Z])?(?:\.\d+)+|[A-Z](?:\.\d+)+[a-z]?|[A-Z]?\d+(?:\.\d+)*[a-z]?)";
+
+/// A regular expression in which `NUMBER` stands for the number of a statement.
+fn pattern(s: &str) -> Regex {
+    Regex::new(&s.replace("NUMBER", NUMBER)).expect("valid regex")
+}
+
 static ENV: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"^(?P<kind>Definition|Theorem|Lemma|Corollary|Proposition|Claim|Assumption|Conjecture|Construction|Protocol|Algorithm|Remark|Example|Fact|Observation|Notation|Problem|Game|Experiment|Hybrid|Figure|Fig\.|Table)\s+(?P<num>[A-Z]?\d+(?:\.\d+)*[a-z]?)\s*(?:\((?P<title>[^()]{1,120})\))?\s*(?P<sep>[.:]|$)\s*(?P<rest>.*)$",
+    const KINDS: &str = "Definition|Theorem|Lemma|Corollary|Proposition|Claim|Assumption|Conjecture|Construction|Protocol|Algorithm|Remark|Example|Fact|Observation|Notation|Problem|Game|Experiment|Hybrid|Figure|Fig\\.|Table";
+    pattern(&format!(
+        r"^(?P<kind>{KINDS}|{})\s+(?P<num>NUMBER)\s*(?:\((?P<title>(?:[^()]|\([^()]*\)){{1,200}})\))?\s*(?P<sep>[.:]|$)\s*(?P<rest>.*)$",
+        KINDS.to_uppercase()
+    ))
+});
+
+/// A heading without a full stop: `Theorem 1 Let …`.
+static BARE_ENV: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"^(?P<kind>Definition|Theorem|Lemma|Corollary|Proposition|Claim|Assumption|Conjecture|Construction|Remark|Example|Fact)\s+(?P<num>NUMBER)\s*(?:\((?P<title>(?:[^()]|\([^()]*\)){1,200})\))?(?P<sep>)\s+(?P<rest>\p{Lu}.*)$",
     )
-    .expect("valid regex")
+});
+
+/// The first line of a heading whose title goes on in the next line.
+static OPEN_ENV: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?i)^(?:Definition|Theorem|Lemma|Corollary|Proposition|Claim|Assumption|Conjecture|Construction|Protocol|Remark|Example|Fact|Observation|Problem|Proof)\b(?:\s+NUMBER)?[^.:]{0,20}\(",
+    )
 });
 
 static PROOF: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"^(?P<kw>Proof(?:\s+[Ss]\s?k\s?e\s?t\s?c\s?h|\s+[Ii]dea|\s+[Oo]verview)?)(?:\s+(?:of|for)\s+(?P<target>(?:Theorem|Lemma|Claim|Corollary|Proposition)\s+[A-Z]?\d+(?:\.\d+)*))?\s*[.:]\s*(?P<rest>.*)$",
+    pattern(
+        r"^(?P<kw>(?:Proof|PROOF)(?:\s*\(?(?:[Ss]\s?k\s?e\s?t\s?c\s?h|[Ii]dea|[Oo]verview|[Oo]utline)\)?)?)(?:\s*\((?:[Pp]roof|[Aa] |[Tt]he |[A-Z][a-z])[^()]{0,80}\)|\s+\(?(?:of|for)\s+(?:(?P<target>(?:Theorem|Lemma|Claim|Corollary|Proposition)\s+NUMBER)|the\s)(?:[^.:]|\.\d){0,90})?\s*[.:]\s*(?P<rest>.*)$",
     )
-    .expect("valid regex")
 });
 
 static SECTION: LazyLock<Regex> = LazyLock::new(|| {
@@ -214,18 +238,30 @@ static SECTION: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static UNNUMBERED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:Introduction|Preliminaries|Conclusions?|Discussion|Acknowledge?ments?|References|Bibliography|Appendix(?:\s+[A-H])?|Related [Ww]ork|Our [Cc]ontributions?|Technical [Oo]verview)\.?$")
+    Regex::new(r"^\p{Lu}(?i:ntroduction|reliminaries|onclusions?|iscussion|cknowledge?ments?|eferences|ibliography|ppendix(?:\s+[A-H])?|elated work|ur contributions?|echnical overview)\.?$")
         .expect("valid regex")
 });
 
-static XREF: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"\b(?P<kind>Theorems?|Thms?\.|Lemmas?|Lems?\.|Definitions?|Defs?\.|Corollar(?:y|ies)|Cors?\.|Propositions?|Props?\.|Claims?|Assumptions?|Constructions?|Protocols?|Algorithms?|Figures?|Figs?\.|Sections?|Secs?\.|Appendix|Appendices|Games?|Hybrids?)\s*~?\s*(?P<nums>[A-Z]?\d+(?:\.\d+)*[a-z]?(?:\s*(?:,|and|&|–|-|to|or)\s*[A-Z]?\d+(?:\.\d+)*[a-z]?)*)",
-    )
-    .expect("valid regex")
+static CONTENTS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:Contents|CONTENTS|Table of [Cc]ontents|TABLE OF CONTENTS)$").expect("valid regex")
 });
 
-static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Z]?\d+(?:\.\d+)*[a-z]?").expect("valid regex"));
+/// What follows an abstract on the first page of some styles.
+static KEYWORDS_LINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?i:key\s?words|index terms|ccs concepts|acm reference format)\b").expect("valid regex")
+});
+
+static XREF: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"\b(?:(?P<part>Sections?|Secs?\.|Appendix|Appendices)\s*~?\s*(?P<parts>(?:NUMBER|[IVXL]+(?:-[A-Z])?|[A-Z])\b(?:\s*(?:,|and|&|–|-|to|or)\s*(?:NUMBER|[IVXL]+(?:-[A-Z])?|[A-Z])\b)*)|(?P<kind>Theorems?|Thms?\.|Lemmas?|Lems?\.|Definitions?|Defs?\.|Corollar(?:y|ies)|Cors?\.|Propositions?|Props?\.|Claims?|Assumptions?|Constructions?|Protocols?|Algorithms?|Figures?|Figs?\.|Games?|Hybrids?)\s*~?\s*(?P<nums>NUMBER(?:\s*(?:,|and|&|–|-|to|or)\s*NUMBER)*))",
+    )
+});
+
+static NUM: LazyLock<Regex> = LazyLock::new(|| pattern(r"NUMBER|\b[IVXL]+(?:-[A-Z])?\b|\b[A-Z]\b"));
+
+/// The number of a formula at the end of its line.
+static EQUATION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\t\((?:[A-Z]\.?|[IVXL]+\.)?\d{1,3}(?:\.\d{1,3})*[a-z]?\)$").expect("valid regex"));
 
 static CITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\[\]\n]{1,80})\]").expect("valid regex"));
 
@@ -243,6 +279,8 @@ fn is_qed_line(l: &str) -> bool {
         || t.ends_with('∎')
         || t.ends_with("⊓⊔")
         || t.ends_with("⊓ ⊔")
+        || t.ends_with("⊔⊓")
+        || t.ends_with("⊔ ⊓")
         || t == "ut"
         || t == "u t"
         || t.eq_ignore_ascii_case("qed")
@@ -285,8 +323,57 @@ static SPLIT_KEYWORD: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Repairs common extraction artefacts on one line.
 fn repair_line(l: &str) -> String {
+    if l.contains(END) {
+        return END.to_string();
+    }
     let l = SPACES.replace_all(l.trim_end(), " ");
     SPLIT_KEYWORD.replace_all(&l, |c: &regex::Captures<'_>| c[0].replacen(' ', "", 1)).into_owned()
+}
+
+/// How often each word occurs, and each compound such as `one-way`.
+struct Vocabulary(HashMap<String, usize>);
+
+impl Vocabulary {
+    fn of(pages: &[Vec<String>]) -> Vocabulary {
+        static WORD: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\p{Alphabetic}+(?:-\p{Alphabetic}+)*").expect("valid regex"));
+        let mut counts = HashMap::new();
+        // The halves of a broken word are no words.
+        let mut broken = false;
+        for l in pages.iter().flatten().filter(|l| !l.trim().is_empty()) {
+            let half = std::mem::replace(&mut broken, l.ends_with('-'));
+            let end = if broken { l.len() - 1 } else { usize::MAX };
+            for (k, w) in WORD.find_iter(l).enumerate() {
+                if !(half && k == 0) && w.end() < end {
+                    *counts.entry(w.as_str().to_lowercase()).or_default() += 1;
+                }
+            }
+        }
+        Vocabulary(counts)
+    }
+    fn count(&self, w: &str) -> usize {
+        self.0.get(w).copied().unwrap_or(0)
+    }
+    /// Whether the hyphen that ends a line belongs to the word: `one-` and
+    /// `way`, but not `algo-` and `rithm`.
+    fn compound(&self, before: &str, after: &str) -> bool {
+        let tail = |c: char| !(c.is_alphabetic() || c == '-');
+        let a = before.trim_end_matches('-').rsplit(tail).next().unwrap_or("").to_lowercase();
+        let b = after.split(tail).next().unwrap_or("").to_lowercase();
+        // `x-axis`, `n-bit`: no word is broken after its first letter.
+        if a.chars().count() == 1 {
+            return true;
+        }
+        let (whole, split) = (self.count(&format!("{a}{b}")), self.count(&format!("{a}-{b}")));
+        if whole != split {
+            return split > whole;
+        }
+        const FIRST: [&str; 18] = [
+            "black", "code", "constant", "group", "hash", "high", "key", "lattice", "log", "low", "one", "pairing",
+            "post", "public", "round", "secret", "well", "zero",
+        ];
+        FIRST.contains(&a.as_str()) || (a.len() > 3 && b.len() > 3 && self.count(&a) > 0 && self.count(&b) > 0)
+    }
 }
 
 /// Splits pages into lines, joins hyphenated words, drops page numbers and
@@ -302,11 +389,17 @@ fn preprocess(pages: &[String]) -> Vec<(usize, String)> {
             *counts.entry(l.trim().to_string()).or_default() += 1;
         }
     }
-    let repeated = |l: &str| norm.len() >= 3 && counts.get(l.trim()).copied().unwrap_or(0) * 2 >= norm.len();
+    // The box that ends a proof is on many pages, too.
+    let repeated = |l: &str| {
+        norm.len() >= 3
+            && counts.get(l.trim()).copied().unwrap_or(0) * 2 >= norm.len()
+            && l.chars().any(char::is_alphanumeric)
+    };
 
+    let vocabulary = Vocabulary::of(&norm);
     let mut out: Vec<(usize, String)> = Vec::new();
     for (pi, page) in norm.iter().enumerate() {
-        for l in page {
+        for l in page.iter().filter(|l| !l.starts_with(ASIDE)) {
             let t = l.trim();
             if !t.is_empty() && (t.chars().all(|c| c.is_ascii_digit()) || repeated(t)) {
                 continue;
@@ -318,14 +411,138 @@ fn preprocess(pages: &[String]) -> Vec<(usize, String)> {
                 && prev[..prev.len() - 1].chars().next_back().is_some_and(|c| c.is_lowercase())
                 && t.chars().next().is_some_and(|c| c.is_lowercase())
             {
-                prev.pop();
+                if !vocabulary.compound(prev, t) {
+                    prev.pop();
+                }
                 prev.push_str(t);
                 continue;
             }
-            out.push((pi + 1, t.to_string()));
+            out.push((pi + 1, if l.contains(END) { l.clone() } else { t.to_string() }));
         }
     }
     out
+}
+
+/// Figures and the like stand wherever there is room for them.
+fn floats(kind: ElementKind) -> bool {
+    matches!(kind, ElementKind::Figure | ElementKind::Table | ElementKind::Algorithm)
+}
+
+/// Whether a line behind a gap goes on with the text before it: that ends in
+/// the middle of a sentence (a formula was set apart, a page came to its
+/// end), or the line is an item of a list.
+fn goes_on(text: &str, line: &str) -> bool {
+    static ITEM: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(?:\d{1,2}[.)]|\(?[0-9a-z]{1,4}\)|[•∗–‣◦▪])\s").expect("valid regex"));
+    let text = text.trim_end();
+    let done = text.ends_with(['.', '!', '?', '□', '■']) || text.ends_with(".)") || text.ends_with(".\"");
+    !done || line.chars().next().is_some_and(char::is_lowercase) || ITEM.is_match(line)
+}
+
+/// Where the table of contents below line `from` ends. Its entries end in
+/// the number of a page, or name a heading that comes again.
+fn contents_end(lines: &[(usize, String)], from: usize) -> usize {
+    static ENTRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s.]\d{1,3}$|(?:\s?\.){3,}$").expect("valid regex"));
+    static NUMBERED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?:\d{1,2}(?:\.\d{1,2})*|[A-Z](?:\.\d{1,2})*|[IVXL]+(?:-[A-Z])?)\.?\s+").expect("valid regex")
+    });
+    let title = |l: &str| -> String {
+        let l = NUMBERED.replace(l.trim(), "");
+        let l = l.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c.is_whitespace());
+        l.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    };
+    let titles: Vec<String> = lines[from + 1..].iter().map(|l| title(&l.1)).collect();
+    let last: HashMap<&str, usize> = titles.iter().enumerate().map(|(i, t)| (t.as_str(), i)).collect();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let (mut end, mut others) = (from + 1, 0);
+    for (i, t) in titles.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
+        // The heading itself, at last.
+        if !seen.insert(t) {
+            break;
+        }
+        if ENTRY.is_match(lines[from + 1 + i].1.trim()) || (t.len() > 3 && last[t.as_str()] > i) {
+            (end, others) = (from + 2 + i, 0);
+        } else {
+            others += 1;
+            if others > 2 {
+                break;
+            }
+        }
+    }
+    end
+}
+
+/// Sections numbered I, II, … with parts A, B, …, as IEEE's style has them.
+#[derive(Default)]
+struct Numerals {
+    sections: usize,
+    parts: usize,
+}
+
+impl Numerals {
+    fn roman(mut n: usize) -> String {
+        const VALUES: [(usize, &str); 7] = [(50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
+        let mut out = String::new();
+        for (v, s) in VALUES {
+            while n >= v {
+                out.push_str(s);
+                n -= v;
+            }
+        }
+        out
+    }
+
+    /// The number and title of a heading that is next in line.
+    fn next(&mut self, line: &str) -> Option<(String, String)> {
+        let (num, title) = line.split_once(". ")?;
+        let title = title.trim();
+        if !title.starts_with(char::is_uppercase) || !looks_like_section(num, title) {
+            return None;
+        }
+        // The first one could be an initial.
+        let sure = self.sections > 0 || !title.contains(char::is_lowercase) || title.starts_with("Introduction");
+        if num == Self::roman(self.sections + 1) && sure {
+            (self.sections, self.parts) = (self.sections + 1, 0);
+            return Some((num.to_string(), title.to_string()));
+        }
+        let part = char::from_u32('A' as u32 + self.parts as u32)?;
+        if self.sections > 0 && num.chars().eq([part]) {
+            self.parts += 1;
+            return Some((format!("{}-{part}", Self::roman(self.sections)), title.to_string()));
+        }
+        None
+    }
+}
+
+/// The heading of a statement whose title goes on in the lines below, in one
+/// line, and how many lines those are.
+fn whole_heading(lines: &[(usize, String)], idx: usize) -> Option<(String, usize)> {
+    let open = |t: &str| t.matches('(').count() > t.matches(')').count();
+    let mut t = lines[idx].1.trim().to_string();
+    if !open(&t) || !OPEN_ENV.is_match(&t) {
+        return None;
+    }
+    for (k, (_, l)) in lines[idx + 1..].iter().take(3).enumerate() {
+        if l.trim().is_empty() || l.contains(END) {
+            return None;
+        }
+        t.push(' ');
+        t.push_str(l.trim());
+        if !open(&t) {
+            return Some((t, k + 1));
+        }
+    }
+    None
+}
+
+/// Whether a line ends in the middle of a phrase: "... follows from".
+fn expects_more(line: &str) -> bool {
+    const LINKS: [&str; 22] = [
+        "a", "and", "as", "both", "by", "for", "from", "in", "into", "is", "like", "of", "on", "or", "see", "than",
+        "that", "the", "then", "to", "via", "with",
+    ];
+    let line = line.trim_end();
+    line.ends_with(',') || line.rsplit(' ').next().is_some_and(|w| LINKS.contains(&w))
 }
 
 fn looks_like_section(num: &str, title: &str) -> bool {
@@ -335,13 +552,17 @@ fn looks_like_section(num: &str, title: &str) -> bool {
         && !title.ends_with(',')
         && title.len() <= 80
         && !title.contains("  ")
+        && !title.contains(". . .")
         && !(num.chars().all(|c| c.is_ascii_digit()) && num.len() > 2)
 }
 
 pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
     let lines = preprocess(pages);
-    let mut s = Structure { pages: pages.iter().map(|p| kurt_kb::normalize(p)).collect(), ..Structure::default() };
-    s.words = lines.iter().map(|(_, l)| l.split_whitespace().count()).sum();
+    // The marks of the layout are no text.
+    let plain = |p: &String| kurt_kb::normalize(&p.replace([END, ASIDE], "").replace(APART, " "));
+    let mut s = Structure { pages: pages.iter().map(plain).collect(), ..Structure::default() };
+    let notes = pages.iter().flat_map(|p| p.lines()).filter(|l| l.starts_with(ASIDE));
+    s.words = lines.iter().map(|(_, l)| l.as_str()).chain(notes).map(|l| l.split_whitespace().count()).sum();
 
     // ------------------------------------------------------------- front matter
     let first_page: Vec<&String> = lines.iter().filter(|(p, _)| *p == 1).map(|(_, l)| l).collect();
@@ -405,7 +626,7 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
     // Names may come one per line (authors set side by side); the first
     // line that is not a name after some names ends the list.
     for t in candidates {
-        if t.starts_with("Abstract") {
+        if t.starts_with("Abstract") || t.starts_with("ABSTRACT") {
             break;
         }
         let lower = t.to_lowercase();
@@ -422,7 +643,7 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
             }
             break;
         }
-        for a in t.split([',', ';']).flat_map(|x| x.split(" and ")) {
+        for a in t.split([',', ';', APART]).flat_map(|x| x.split(" and ")) {
             // Affiliation marks: digits, stars, daggers, and `^{1}` from word boxes.
             let a = a.split('^').next().unwrap_or("");
             let a = a.trim().trim_matches(|c: char| c.is_ascii_digit() || c == '*' || c == '†' || c == '∗');
@@ -433,11 +654,12 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
     }
 
     // ------------------------------------------------------------------ body
-    #[derive(PartialEq)]
+    /// What is being read; statements and proofs with their element.
+    #[derive(Clone, Copy, PartialEq)]
     enum State {
         Prose,
-        Statement,
-        Proof,
+        Statement(usize),
+        Proof(usize),
         Abstract,
         Bibliography,
     }
@@ -454,10 +676,38 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
     // line, header, end of proof) separates it from the current one.
     let mut prev_text = String::new();
     let mut prev_boundary = true;
+    // Gaps passed since the text of a statement or an abstract last went on.
+    let mut gap = false;
+    // Whether the type says that the text before is over.
+    let mut over = false;
+    // What a figure or a table interrupts.
+    let mut interrupted: Option<State> = None;
+    let mut numerals = Numerals::default();
+    // Lines before this one have been dealt with.
+    let mut next = 0;
 
     for (idx, (page, line)) in lines.iter().enumerate() {
+        if idx < next {
+            continue;
+        }
+        over |= line.contains(END);
+        let whole = whole_heading(&lines, idx).map(|(t, more)| {
+            next = idx + more + 1;
+            t
+        });
+        let line = EQUATION.replace(whole.as_deref().unwrap_or(line), "").replace(APART, " ");
         let t = line.trim();
+        if CONTENTS.is_match(t) {
+            next = contents_end(&lines, idx);
+            if state == State::Abstract {
+                state = State::Prose;
+            }
+            prev_boundary = true;
+            continue;
+        }
         let blank = t.is_empty();
+        let after_gap = prev_boundary;
+        let dangling = expects_more(&prev_text);
         let continues_sentence =
             !prev_boundary && !prev_text.ends_with(['.', '!', '?', ':', '□', '■', '∎', ')']) && !prev_text.is_empty();
         if blank {
@@ -472,6 +722,8 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
             let mut header: Option<(String, String)> = None;
             if UNNUMBERED.is_match(t) {
                 header = Some((String::new(), t.trim_end_matches('.').to_string()));
+            } else if let Some(h) = numerals.next(t) {
+                header = Some(h);
             } else if let Some(c) = SECTION.captures(t) {
                 let num = c["num"].to_string();
                 let title = c["title"].trim().to_string();
@@ -482,15 +734,10 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                 }
             }
             if let Some((num, title)) = header {
-                if title.starts_with("Appendix") || title.starts_with("References") || title.starts_with("Bibliography")
-                {
-                    in_appendix = true;
-                }
-                if title == "References" || title == "Bibliography" {
-                    state = State::Bibliography;
-                } else {
-                    state = State::Prose;
-                }
+                let is = |w: &str| title.get(..w.len()).is_some_and(|x| x.eq_ignore_ascii_case(w));
+                in_appendix |= is("Appendix") || is("References") || is("Bibliography");
+                let works = title.eq_ignore_ascii_case("References") || title.eq_ignore_ascii_case("Bibliography");
+                state = if works { State::Bibliography } else { State::Prose };
                 let label = if num.is_empty() { title.clone() } else { format!("{num} {title}") };
                 cur_section = Some(label);
                 let level = num.matches('.').count() as u8 + 1;
@@ -498,6 +745,17 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                 prev_boundary = true;
                 continue;
             }
+        }
+
+        // Behind the caption of a figure, the text that it interrupts goes on.
+        if let (State::Statement(i), Some(before)) = (state, interrupted)
+            && gap
+            && !blank
+            && floats(s.elements[i].kind)
+        {
+            state = before;
+            interrupted = None;
+            gap = matches!(before, State::Statement(_));
         }
 
         match state {
@@ -519,36 +777,50 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                 continue;
             }
             State::Abstract => {
-                if blank && !abstract_buf.is_empty() {
-                    state = State::Prose;
-                } else if !blank {
-                    abstract_buf.push(t.to_string());
+                if blank {
+                    gap = !abstract_buf.is_empty();
+                    continue;
                 }
-                continue;
+                let ends = KEYWORDS_LINE.is_match(t);
+                if !ends
+                    && (!std::mem::take(&mut gap)
+                        || (!std::mem::take(&mut over) && goes_on(abstract_buf.last().map_or("", String::as_str), t)))
+                {
+                    abstract_buf.push(t.to_string());
+                    continue;
+                }
+                state = State::Prose;
             }
             _ => {}
         }
 
-        if s.abstract_text.is_empty() && abstract_buf.is_empty() && t.starts_with("Abstract") {
-            let rest = t.trim_start_matches("Abstract").trim_start_matches(['.', ':', '—', '-', ' ']);
+        if s.abstract_text.is_empty()
+            && abstract_buf.is_empty()
+            && let Some(rest) = t.strip_prefix("Abstract").or_else(|| t.strip_prefix("ABSTRACT"))
+        {
+            let rest = rest.trim_start_matches(['.', ':', '—', '-', ' ']);
             if !rest.is_empty() {
                 abstract_buf.push(rest.to_string());
             }
             state = State::Abstract;
+            (gap, over) = (false, false);
             continue;
         }
         if !abstract_buf.is_empty() && s.abstract_text.is_empty() && state != State::Abstract {
             s.abstract_text = abstract_buf.join(" ");
         }
 
-        if let Some(c) = ENV.captures(t) {
+        // Some styles put nothing between a heading and the statement.
+        if let Some(c) = ENV.captures(t).or_else(|| BARE_ENV.captures(t).filter(|_| after_gap)) {
             let kind = ElementKind::from_word(&c["kind"]);
-            let sep_ok = !c["sep"].is_empty() || c["rest"].is_empty();
+            let sep_ok = !c["sep"].is_empty() || c["rest"].is_empty() || after_gap;
             // "... the proof of\nTheorem 1." ends a sentence; it is not a header.
             // A QED mark on the same line ("Theorem 1. □") ends the proof too.
             let rest_lower = c["rest"].chars().next().is_none_or(|ch| ch.is_lowercase()) || is_qed_line(&c["rest"]);
-            let mid_sentence = continues_sentence && c.name("title").is_none() && rest_lower;
-            if let (Some(kind), true, false) = (kind, sep_ok, mid_sentence) {
+            let mid_sentence = continues_sentence && c.name("title").is_none() && (rest_lower || dangling);
+            // "Corollary 2.3 (rounding) gives ..." names no "Corollary 2".
+            let cut = c.name("sep").is_some_and(|m| t[m.end()..].starts_with(|c: char| c.is_ascii_digit()));
+            if let (Some(kind), true, false) = (kind, sep_ok, mid_sentence || cut) {
                 let number = c["num"].to_string();
                 let title = c.name("title").map(|m| m.as_str().trim().to_string());
                 let mut id = format!("{}-{}", kind.as_str(), number.to_lowercase());
@@ -580,8 +852,15 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                     anchor: None,
                     label: None,
                 });
-                state = State::Statement;
+                interrupted = match state {
+                    _ if !floats(kind) => None,
+                    State::Statement(i) if floats(s.elements[i].kind) => interrupted,
+                    State::Statement(_) | State::Proof(_) => Some(state),
+                    _ => None,
+                };
+                state = State::Statement(s.elements.len() - 1);
                 statement_lines = 1;
+                (gap, over) = (false, false);
                 continue;
             }
         }
@@ -607,7 +886,8 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
                     sketch,
                     anchor: None,
                 });
-                state = if is_qed_line(t) { State::Prose } else { State::Proof };
+                state = if is_qed_line(t) { State::Prose } else { State::Proof(i) };
+                interrupted = None;
                 proof_lines = 1;
                 last_provable = None;
                 continue;
@@ -615,31 +895,29 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
         }
 
         match state {
-            State::Statement => {
-                let el = s.elements.last_mut().expect("statement state implies an element");
+            State::Statement(i) => {
+                let el = &mut s.elements[i];
                 if blank {
-                    if !el.statement.is_empty() {
-                        state = State::Prose;
-                    }
-                } else {
-                    if !el.statement.is_empty() {
-                        el.statement.push(' ');
-                    }
-                    el.statement.push_str(t);
-                    statement_lines += 1;
-                    if statement_lines > 40 {
-                        state = State::Prose;
-                    }
+                    gap = !el.statement.is_empty();
+                    continue;
+                }
+                if std::mem::take(&mut gap)
+                    && (floats(el.kind) || std::mem::take(&mut over) || !goes_on(&el.statement, t))
+                {
+                    state = State::Prose;
+                    continue;
+                }
+                if !el.statement.is_empty() {
+                    el.statement.push(' ');
+                }
+                el.statement.push_str(t);
+                statement_lines += 1;
+                if statement_lines > 40 {
+                    state = State::Prose;
                 }
             }
-            State::Proof => {
-                let el = s
-                    .elements
-                    .iter_mut()
-                    .rev()
-                    .find(|e| e.proof.as_ref().is_some_and(|p| !p.qed))
-                    .expect("proof state implies an open proof");
-                let p = el.proof.as_mut().expect("open proof");
+            State::Proof(i) => {
+                let p = s.elements[i].proof.as_mut().expect("the state is set with the proof");
                 if !blank {
                     if !p.text.is_empty() {
                         p.text.push(' ');
@@ -685,13 +963,12 @@ pub fn cross_refs(text: &str) -> (Vec<String>, Vec<String>) {
     let mut refs = Vec::new();
     let mut secs = Vec::new();
     for c in XREF.captures_iter(text) {
-        let word = &c["kind"];
-        let nums: Vec<&str> = NUM.find_iter(&c["nums"]).map(|m| m.as_str()).collect();
-        let lower = word.to_lowercase();
-        if lower.starts_with("sec") || lower.starts_with("append") {
-            secs.extend(nums.iter().map(|n| n.to_string()));
+        if let Some(parts) = c.name("parts") {
+            secs.extend(NUM.find_iter(parts.as_str()).map(|m| m.as_str().to_string()));
             continue;
         }
+        let word = &c["kind"];
+        let nums: Vec<&str> = NUM.find_iter(&c["nums"]).map(|m| m.as_str()).collect();
         let Some(kind) = ElementKind::from_word(word) else { continue };
         let mut expanded: Vec<String> = nums.iter().map(|n| n.to_string()).collect();
         // "Lemmas 3-5": expand simple integer ranges.
@@ -756,6 +1033,47 @@ mod tests {
         assert_eq!(s.bibliography[0].key, "GMW91");
         assert!(s.bibliography[0].text.contains("JACM 1991."));
         assert!(s.sections.iter().any(|x| x.title == "Preliminaries"));
+    }
+
+    #[test]
+    fn a_table_of_contents_is_no_text() {
+        let page = "A Note on Things\nAlice Smith\n\nContents\n\n1 Introduction\n\n2 Lower bounds for\nnon-interactive proofs . . . . . 7\n2.1 The outer game . . . . 12\nReferences\n\n1 Introduction\nWe begin.\n\n2 Lower bounds for non-interactive proofs\nTheorem 2.1. Something holds.\n\n2.1 The outer game\nMore text.\n\nReferences\n[1] A. Smith. A work.\n";
+        let s = segment(&[page.to_string()], None);
+        let titles: Vec<&str> = s.sections.iter().map(|x| x.title.as_str()).collect();
+        assert_eq!(titles, ["Introduction", "Lower bounds for non-interactive proofs", "The outer game", "References"]);
+        assert_eq!((s.elements.len(), s.bibliography.len()), (1, 1));
+    }
+
+    #[test]
+    fn numerals_and_capitals() {
+        let page = "On Things\n\nAbstract\u{2014}We study things.\n\nI. INTRODUCTION\nWe begin.\n\nA. The statement\nTheorem I.1 (Main). Something holds.\nPROOF. By Section II-A. \u{2294}\u{2293}\n\nII. TOOLS\nD. Boneh and others found them.\nA. A lemma\nLEMMA II.1. Something else holds.\n\nREFERENCES\n[1] A. Smith. A work.\n";
+        let s = segment(&[page.to_string()], Some("On Things in General"));
+        assert_eq!(s.abstract_text, "We study things.");
+        let numbers: Vec<&str> = s.sections.iter().map(|x| x.number.as_str()).collect();
+        assert_eq!(numbers, ["I", "I-A", "II", "II-A", ""]);
+        let ids: Vec<&str> = s.elements.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["theorem-i.1", "lemma-ii.1"]);
+        assert!(s.elements[0].proof.as_ref().unwrap().qed);
+        assert_eq!(s.elements[0].section_refs, ["II-A"]);
+        assert_eq!(s.bibliography.len(), 1);
+    }
+
+    #[test]
+    fn headings_over_two_lines_or_without_a_stop() {
+        let page = "Theorem A.1 (Unique games; Theorem 1.1 of\n[KM02] (informal)). It is hard.\n\nLemma 2 For every x there is a y with\nx < y\t(3)\nand more.\n\nWe use Lemma 2, Theorem 1 and\nTheorem A.1. The last of these is deep.\n";
+        let s = segment(&[page.to_string()], None);
+        let ids: Vec<&str> = s.elements.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["theorem-a.1", "lemma-2"]);
+        assert_eq!(s.elements[0].title.as_deref(), Some("Unique games; Theorem 1.1 of [KM02] (informal)"));
+        assert_eq!(s.elements[0].statement, "It is hard.");
+        assert_eq!(s.elements[1].statement, "For every x there is a y with x < y and more.");
+    }
+
+    #[test]
+    fn hyphens_at_the_end_of_a_line() {
+        let page = "Theorem 1. A one-\nway function, an algo-\nrithm and an n-\nbit string. Both one-way functions and algorithms are used.\n";
+        let s = segment(&[page.to_string()], None);
+        assert!(s.elements[0].statement.starts_with("A one-way function, an algorithm and an n-bit string."));
     }
 
     #[test]

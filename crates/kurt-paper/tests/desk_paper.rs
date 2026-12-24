@@ -104,12 +104,10 @@ fn from_the_compiled_pdf() {
     let bad = a.claims.iter().find(|c| c.claim.element == "theorem-4.1").expect("claim of theorem 4.1");
     assert!(bad.checks.iter().any(|c| c.status == CheckStatus::Separated));
     assert!(a.elements.iter().find(|e| e.element.id == "theorem-3.2").unwrap().element.proof.is_some());
-    if text.method != "pdftotext" {
-        return;
-    }
+    assert_eq!(text.method, kurt_paper::extract::OWN);
 
-    // Word boxes give the title as typeset, both authors, the numbered
-    // sections, and the scripts of the mathematics.
+    // The title as typeset, both authors, the numbered sections, and the
+    // scripts of the mathematics.
     assert_eq!(a.title, "Commitments from Pseudorandomness, and a Suspicious Encryption Scheme");
     assert_eq!(a.authors, vec!["Ada Example", "Bertrand Placeholder"]);
     let numbered: Vec<&str> = a.sections.iter().filter(|s| !s.number.is_empty()).map(|s| s.number.as_str()).collect();
@@ -121,4 +119,30 @@ fn from_the_compiled_pdf() {
     let sk = a.game_sketches.iter().find(|s| s.element == "theorem-3.2").expect("games of theorem 3.2");
     assert_eq!((sk.hops_read, sk.hops), (3, 3), "{}", sk.draft);
     assert_eq!(sk.check.as_ref().and_then(|c| c.claim_holds), Some(true));
+}
+
+/// The same paper in the style of IEEE's proceedings, in two columns, with
+/// Roman numerals, and distilled by Ghostscript.
+#[test]
+fn set_in_two_columns() {
+    let kb = KnowledgeBase::load().unwrap();
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/two-columns.pdf");
+    let text = extract(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(text.method, kurt_paper::extract::OWN);
+    let a = analyze(&kb, &text, "two-columns");
+    assert_eq!(a.title, "Commitments from Pseudorandomness, and a Suspicious Encryption Scheme");
+    assert!(a.abstract_text.starts_with("This synthetic paper exercises Kurt."), "{}", a.abstract_text);
+    assert!(a.abstract_text.ends_with("separation."), "{}", a.abstract_text);
+    let sections: Vec<&str> = a.sections.iter().map(|s| s.number.as_str()).collect();
+    assert_eq!(sections[..5], ["I", "II", "III", "IV", "V"]);
+    let element = |id: &str| &a.elements.iter().find(|e| e.element.id == id).unwrap().element;
+    assert_eq!(a.elements.len(), 8);
+    let naor = element("theorem-iii.2");
+    assert_eq!(naor.heading(), "Theorem III.2");
+    assert_eq!(element("definition-ii.1").heading(), "Definition II.1 (One-way function)");
+    assert!(naor.statement.contains("Adv^{prg}_G(D_1)"), "{}", naor.statement);
+    let proof = naor.proof.as_ref().unwrap();
+    assert!(proof.qed && !proof.sketch && naor.refs.contains(&"definition-ii.2".to_string()), "{naor:?}");
+    let sk = a.game_sketches.iter().find(|s| s.element == "theorem-iii.2").unwrap();
+    assert_eq!((sk.hops_read, sk.hops), (3, 3), "{}", sk.draft);
 }
