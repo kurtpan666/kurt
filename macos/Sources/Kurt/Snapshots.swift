@@ -14,6 +14,7 @@ enum Snapshots {
     static func runIfAsked(_ w: Workspace) {
         guard !started, let dir = ProcessInfo.processInfo.environment["KURT_SNAPSHOT_DIR"], !dir.isEmpty else { return }
         started = true
+        Exceptions.watch()
         let out = URL(fileURLWithPath: dir, isDirectory: true)
         Task { await run(w, out) }
     }
@@ -410,5 +411,27 @@ enum Snapshots {
         guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: file)
+    }
+}
+
+/// Writes every exception of Objective-C into the log at the moment it is
+/// thrown, with its stack. AppKit catches those that nobody else catches and
+/// goes on, but Swift code that one went through never does: after it, the
+/// main queue stands still, and nothing is saved any more.
+private enum Exceptions {
+    typealias Preprocessor = @convention(c) (AnyObject) -> AnyObject
+    nonisolated(unsafe) static var before: Preprocessor?
+
+    static func watch() {
+        typealias Setter = @convention(c) (Preprocessor) -> Preprocessor?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "objc_setExceptionPreprocessor") else { return }
+        before = unsafeBitCast(symbol, to: Setter.self)({ object in
+            let thrown = Exceptions.before?(object) ?? object
+            var lines = ["snapshots: exception: \(thrown)"]
+            if let e = thrown as? NSException { lines[0] = "snapshots: exception: \(e.name.rawValue): \(e.reason ?? "")" }
+            lines += Thread.callStackSymbols.dropFirst().prefix(45).map { "    " + $0 }
+            FileHandle.standardError.write(Data((lines.joined(separator: "\n") + "\n").utf8))
+            return thrown
+        })
     }
 }

@@ -51,7 +51,7 @@ fi
 grep '^snapshots: wrong' "$SHOTS/stderr.log" && STATUS=1
 grep -qs '^% Typed last' "$KURT_DATA/desk/kurt-example/paper.tex" || { echo "what was typed last was not saved"; STATUS=1; }
 echo "exit status: $STATUS"
-echo "--- stderr"; grep '^snapshots:' "$SHOTS/stderr.log"; tail -80 "$SHOTS/stderr.log"
+echo "--- stderr"; grep '^snapshots:' "$SHOTS/stderr.log"; echo "--- its end"; tail -160 "$SHOTS/stderr.log" | cut -c1-260
 ls -la "$SHOTS"
 for f in "$SHOTS"/shot-*.png; do
   [[ -f "$f" ]] || continue
