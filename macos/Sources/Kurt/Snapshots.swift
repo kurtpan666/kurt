@@ -209,18 +209,23 @@ enum Snapshots {
         let file = w.url(tex.path)
         func disk() -> String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
         func write(_ text: String) { try? Data(text.utf8).write(to: file) }
-        func insert(_ text: String, at place: Int) { view.insertText(text, replacementRange: NSRange(location: place, length: 0)) }
+        // As typing does, with an event of its own.
+        func insert(_ text: String, at place: Int) async {
+            view.insertText(text, replacementRange: NSRange(location: place, length: 0))
+            NSApp.endUndoStep()
+            await pause(0.1)
+        }
         await tex.buffer?.save()
         let before = editor.text
         let line = "% Written elsewhere.\n"
-        insert("% Typed here.\n", at: (before as NSString).length)
+        await insert("% Typed here.\n", at: (before as NSString).length)
         let typed = editor.text
         let cursor = editor.location
         write(line + before)
         await pause(2)
         check("what was typed and what was written elsewhere are both kept", editor.text == line + typed && disk() == editor.text)
         check("the cursor is still behind what was typed", editor.location == cursor + (line as NSString).length)
-        insert("% Typed after it.\n", at: (editor.text as NSString).length)
+        await insert("% Typed after it.\n", at: (editor.text as NSString).length)
         view.undoManager?.undo()
         check("what was typed last is undone by itself", editor.text, is: line + typed)
         view.undoManager?.undo()
@@ -229,7 +234,7 @@ enum Snapshots {
         check("then what was typed before it", editor.text, is: before)
         await tex.buffer?.save()
 
-        insert("% Mine. ", at: 0)
+        await insert("% Mine. ", at: 0)
         write("% Theirs. " + before)
         await pause(2)
         shoot("26b-changed-twice", out)
@@ -239,7 +244,7 @@ enum Snapshots {
         await pause(1)
         check("what was typed counts then", editor.text == "% Mine. " + before && disk() == editor.text && !w.toasts.contains { $0.stays })
 
-        insert("% Last. ", at: 0)
+        await insert("% Last. ", at: 0)
         w.open("kurt-example/paper.pdf")
         await pause(1)
         check("what was typed last is saved when another file is opened", disk() == "% Last. % Mine. " + before)
@@ -367,14 +372,30 @@ enum Snapshots {
         await pause(3)
         shoot("11-desk-dark", out)
 
-        // `smoke.sh` looks for this line in the file: it has to be saved as
-        // the application ends.
         w.open("kurt-example/paper.tex")
         await pause(3)
-        let editor = (w.document as? TexModel)?.editor
-        editor?.textView?.insertText("% Typed last.\n", replacementRange: NSRange(location: 0, length: 0))
-        try? Data().write(to: out.appendingPathComponent("done"))
-        NSApp.terminate(nil)
+        standstill(w, out)
+    }
+
+    /// The end: a job of the main queue throws, and nothing is done in this
+    /// queue any more. What was typed gets to the disk all the same, and so
+    /// does what is typed as the application ends.
+    private static func standstill(_ w: Workspace, _ out: URL) {
+        guard let tex = w.document as? TexModel, let view = tex.editor?.textView else {
+            return check("a document to type in at the end", false)
+        }
+        let file = w.url(tex.path)
+        func insert(_ text: String) { view.insertText(text, replacementRange: NSRange(location: 0, length: 0)) }
+        Heartbeat.stopped = {
+            let saved = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            check("what was typed is saved when the main queue stands still", saved.hasPrefix("% Typed late.\n"))
+            // `smoke.sh` looks for this line in the file.
+            insert("% Typed last.\n")
+            try? Data().write(to: out.appendingPathComponent("done"))
+            NSApp.terminate(nil)
+        }
+        insert("% Typed late.\n")
+        Task { @MainActor in NSException(name: NSExceptionName("KurtSmokeRun"), reason: "thrown to see what follows", userInfo: nil).raise() }
     }
 
     /// Scrolls what fills the window, or the inspector beside it: 0 is the

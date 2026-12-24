@@ -428,7 +428,7 @@ final class KurtTextView: NSTextView {
     /// apart from what was typed before it and after it.
     func change(_ edits: [TextEdit], selecting selection: NSRange, named name: String) {
         guard !edits.isEmpty, let storage = textStorage else { return }
-        endUndoStep()
+        breakUndoCoalescing()
         let ranges = edits.map { NSValue(range: NSRange(location: $0.at, length: $0.length)) }
         guard shouldChangeText(inRanges: ranges, replacementStrings: edits.map { $0.text }) else { return }
         storage.beginEditing()
@@ -440,15 +440,8 @@ final class KurtTextView: NSTextView {
         setSelectedRange(NSRange(location: start, length: min(selection.length, storage.length - start)))
         didChangeText()
         undoManager?.setActionName(name)
-        endUndoStep()
-    }
-
-    /// Ends what one undo takes back. AppKit does so after each event, which
-    /// is too late for a change that comes between two events: it would be
-    /// undone together with what was typed around it.
-    private func endUndoStep() {
         breakUndoCoalescing()
-        if let undo = undoManager, undo.groupsByEvent, undo.groupingLevel == 1 { undo.endUndoGrouping() }
+        NSApp.endUndoStep()
     }
 
     override func keyDown(with event: NSEvent) {
@@ -458,6 +451,21 @@ final class KurtTextView: NSTextView {
             return
         }
         super.keyDown(with: event)
+    }
+}
+
+extension NSApplication {
+    /// AppKit ends what one undo takes back after each event. A change that
+    /// comes without one, as from another program, is given an event here: it
+    /// would be undone together with what is typed next. The undo manager
+    /// must not be told to end it. It would take the group for open still,
+    /// and throw at the next change.
+    func endUndoStep() {
+        let event = NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
+        )
+        if let event { postEvent(event, atStart: true) }
     }
 }
 
