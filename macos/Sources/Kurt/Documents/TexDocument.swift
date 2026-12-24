@@ -77,6 +77,12 @@ final class TexModel: DocumentModel {
         return super.find(replacing: replacing)
     }
 
+    override func step(_ by: Int) -> Bool {
+        if let beside, beside.step(by) { return true }
+        if pane == .pdf, pdf.step(by) { return true }
+        return super.step(by)
+    }
+
     override func zoom(_ way: Zoom) {
         if let beside, beside.view.hasKeys { return beside.zoom(way) }
         if pane == .pdf, editor?.hasKeys != true { pdf.zoom(way) } else { super.zoom(way) }

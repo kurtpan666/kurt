@@ -35,8 +35,14 @@ enum Snapshots {
         FileHandle.standardError.write(Data("snapshots: \(line)\n".utf8))
     }
 
+    /// What became of the last key, told when something is wrong.
+    private static var lastKey = ""
+
     /// The run fails when one of these is wrong.
-    private static func check(_ what: String, _ right: Bool) { say("\(right ? "right" : "wrong"): \(what)") }
+    private static func check(_ what: String, _ right: Bool) {
+        say("\(right ? "right" : "wrong"): \(what)")
+        if !right, !lastKey.isEmpty { say("the last key: \(lastKey)") }
+    }
 
     /// The same for a text. The log says where it goes wrong.
     private static func check(_ what: String, _ text: String, is expected: String) {
@@ -74,12 +80,24 @@ enum Snapshots {
         check("and be set larger", isOn("Zoom In", in: "View"))
     }
 
+    /// The item of the menus that stands for a key, as it is at the moment.
+    private static func item(for key: String, _ modifiers: NSEvent.ModifierFlags) -> String {
+        for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+            for item in menu.items where item.keyEquivalent == key && item.keyEquivalentModifierMask == modifiers {
+                return "\(menu.title) › \(item.title)\(item.isEnabled ? "" : " (off)")"
+            }
+        }
+        return "no item"
+    }
+
     /// A key, as the keyboard sends it.
     private static func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command) async {
         let codes: [String: UInt16] = [
             "s": 1, "f": 3, "g": 5, "=": 24, "+": 24, "-": 27, "0": 29, "]": 30, "[": 33, "i": 34, "\r": 36, "l": 37, "\u{1B}": 53,
         ]
         guard let window = NSApp.keyWindow else { return check("a window for the keys", false) }
+        let before = item(for: key, modifiers)
+        let keys = window.firstResponder.map { "\(Swift.type(of: $0))" } ?? "nothing"
         for kind in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(
                 with: kind, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -87,6 +105,23 @@ enum Snapshots {
             if let event { NSApp.postEvent(event, atStart: false) }
         }
         await pause(0.35)
+        lastKey = "\(key.debugDescription) while \(keys) had the keys; in the menus \(before), then \(item(for: key, modifiers))"
+    }
+
+    /// What the menus make of a key by themselves, after what it stands for
+    /// has changed. Only said, not checked.
+    private static func alone(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command, for what: String, _ done: () -> Bool) async {
+        Keys.watched = false
+        await press(key, modifiers)
+        Keys.watched = true
+        say("the menus by themselves: \(what): \(done()); \(lastKey)")
+        guard !done(), let menu = NSApp.mainMenu else { return }
+        for sub in menu.items.compactMap(\.submenu) { sub.delegate?.menuNeedsUpdate?(sub) }
+        await pause(0.2)
+        Keys.watched = false
+        await press(key, modifiers)
+        Keys.watched = true
+        say("and once they were asked for: \(done()); \(lastKey)")
     }
 
     /// Writes into the field that has the cursor, over what is there.
@@ -108,6 +143,12 @@ enum Snapshots {
         check("⌘↵ does what the document is there for", w.inspectorShown || tex.compiling)
         await press("i", [.command, .option])
         check("⌥⌘I puts the inspector away", !w.inspectorShown)
+        await pause(0.4)
+        await alone("i", [.command, .option], for: "⌥⌘I shows the inspector") { w.inspectorShown }
+        w.inspectorShown = true
+        await pause(0.4)
+        await alone("i", [.command, .option], for: "⌥⌘I puts it away") { !w.inspectorShown }
+        w.inspectorShown = false
         await pause(0.4)
 
         view.insertText("% Typed.\n", replacementRange: NSRange(location: 0, length: 0))
@@ -161,6 +202,9 @@ enum Snapshots {
         await press("]")
         check("⌘] goes forward again", w.route.isPapers)
         await press("[")
+        await alone("]", for: "⌘] goes forward") { w.route.isPapers }
+        if w.route.isPapers { await alone("[", for: "⌘[ goes back") { w.route == here } }
+        w.route = here
         check("a source is open again", await wait(10, until: { (w.document as? TexModel)?.analysis != nil }))
         await pause(1)
     }
@@ -184,6 +228,7 @@ enum Snapshots {
         await press("g")
         check("⌘G goes to the next place, and not to the atlas", view.search.current == (first + 1) % max(1, view.search.count) && w.route != .atlas)
         await press("\u{1B}", [])
+        say("the search is \(view.search.shown ? "still there" : "gone"), at \(view.search.standing); selected: “\(view.selectedText.prefix(40))”; the window shows \(w.route)")
         check("Esc puts the search away and selects what it found", !view.search.shown && view.selectedText.lowercased().hasPrefix("pseudorandom gen"))
         let (scale, place) = (view.scaleFactor, view.place)
         await press("=")
@@ -714,6 +759,14 @@ enum Snapshots {
         scroll(to: 1)
         await pause(1)
         shoot("05b-hop-security", out)
+        if let hop = w.document as? DocumentModel, let view = hop.editor?.textView {
+            view.insertText("# Typed.\n", replacementRange: NSRange(location: 0, length: 0))
+            await alone("s", for: "⌘S saves a source that was opened after a PDF") {
+                (try? String(contentsOf: w.url(hop.path), encoding: .utf8)) == view.string
+            }
+            view.undoManager?.undo()
+            await hop.buffer?.save()
+        }
 
         w.open("kurt-example/handshake.anb")
         await pause(3)

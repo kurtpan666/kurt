@@ -20,7 +20,7 @@ Kurt asks the site for new papers when it opens, at most every six hours, and fo
 
 Choose a theorem for a close reading of it. Kurt says how it is established (with a proof, a sketch, a citation, or nothing), what it rests on and how well each of those is established in turn, and what the paper takes from the literature. Its proof is laid out sentence by sentence with what each one does and uses, and where each hypothesis enters. What deserves a second look comes first: a hypothesis the proof never names, a step that is only called easy to see, a stated bound that the steps do not add up to, a lemma that is itself only sketched. These notes show where to look; they are no judgement on whether the proof is right.
 
-A document opens where you left it, also after a new start: a PDF on the line you were reading, a LaTeX source with its cursor and its typeset page.
+A document opens where you left it, also after a new start: a PDF on the line you were reading, a LaTeX source with its cursor and its typeset page. ⌘F searches it: in a PDF, words are found though the end of a line, a hyphen or a ligature divides them, and with or without their accents. ⌘+ and ⌘− make PDFs, sources and typeset pages larger and smaller.
 
 ![Reading: a theorem that a black-box separation rules out, and what to look at closely](docs/read.jpg)
 
@@ -158,7 +158,7 @@ Kurt 是一個幫助密碼學研究者閱讀、撰寫與驗證論文的 Mac 原�
 
 論文的來源是 [SNARK Express](https://news.snark.express)。按 ⌘L 打開論文庫，裡面有該站公開 API 提供的全部論文，連同摘要、標籤、票數、評論，以及讀者記錄下來的關係（某篇攻破、修復或取代另一篇），另外還有 Kurt 知識庫自己引用的文獻。可以用字詞、作者、編號或連結搜尋，也可以用標籤、會議、年份或主題縮小範圍。每篇論文的頁面有摘要、討論、相關論文，以及知識庫對其主題所知道的事；按一下就能把 PDF 收進資料夾，按 ⇧⌘K 則把它引用到游標所在的 LaTeX 原始碼，並把書目寫進參考文獻檔。被回報攻破的論文，無論出現在論文庫、打開它的 PDF，還是被別的論文倚賴，都會標示出來。Kurt 打開時會向該站詢問新論文，最多每六小時一次；打開論文頁面時才會讀取評論，兩者都可以在設定裡關掉。它不會送出任何關於你或你檔案的資料，也從不寫入該站。其他論文可以用網址、ePrint 編號或 arXiv 編號抓取。有些網站（例如 ePrint）只把 PDF 交給瀏覽器前的人而不交給程式，這時 Kurt 會用自己的視窗打開該網站，由你通過它的檢查，再由 Kurt 收下 PDF。
 
-不論從 PDF 還是 LaTeX 讀入，Kurt 都會找出定義、定理與證明之間的依賴。它逐字讀取 PDF，並把公式連同上下標、分數與求和範圍還原成文字，因此證明裡的界可以像從原始碼那樣讀出來相加。選一個定理就能細讀：它是附有證明、只有概要、引自他處，還是什麼依據都沒有；它倚賴哪些結果，而那些結果本身站不站得住；證明逐句攤開，標明每一句在做什麼、用到什麼，以及各個假設在哪裡進場。最該留意的地方排在最前面，例如證明從未提到的假設、只說「顯然」的步驟、各步加起來並不涵蓋的界。這些提示只告訴你該看哪裡，並不判斷證明對不對。每份文件都會在你離開的地方重新打開，重新啟動之後也一樣：PDF 停在你讀到的那一行，LaTeX 則連同游標與排版頁一起回到原處。
+不論從 PDF 還是 LaTeX 讀入，Kurt 都會找出定義、定理與證明之間的依賴。它逐字讀取 PDF，並把公式連同上下標、分數與求和範圍還原成文字，因此證明裡的界可以像從原始碼那樣讀出來相加。選一個定理就能細讀：它是附有證明、只有概要、引自他處，還是什麼依據都沒有；它倚賴哪些結果，而那些結果本身站不站得住；證明逐句攤開，標明每一句在做什麼、用到什麼，以及各個假設在哪裡進場。最該留意的地方排在最前面，例如證明從未提到的假設、只說「顯然」的步驟、各步加起來並不涵蓋的界。這些提示只告訴你該看哪裡，並不判斷證明對不對。每份文件都會在你離開的地方重新打開，重新啟動之後也一樣：PDF 停在你讀到的那一行，LaTeX 則連同游標與排版頁一起回到原處。按 ⌘F 可以在文件裡搜尋：在 PDF 裡，詞語就算被換行、連字號或連字拆開也找得到，重音符號打不打都可以。按 ⌘+ 與 ⌘− 可以放大與縮小 PDF、原始碼和排版頁。
 
 Kurt 能說明一個證明是怎麼搭起來的；它為什麼行得通，可以交給語言模型來講。讓 Kurt 能使用你的 Claude 帳號之後，從「Document」選單選「Explain the main proof with Claude」，Claude 就會把論文的主要證明寫成一篇講解：證明了什麼、一般人會先怎麼試又為什麼不行、突破的想法、各個步驟，以及給細心讀者的備註；可以選擇寫給大學生、研究生還是研究者看，也可以選擇語言。送出任何東西之前，Kurt 會先說明要送什麼給 Anthropic、由誰的帳號付費、大約多少錢。Claude 寫完會再對照論文重讀一遍並更正。成果是資料夾裡的一個 LaTeX 檔，打開時論文就在旁邊，文中提到的每個定理都能點回論文裡的位置。文件本身會寫明它出自模型、沒有人檢查過；Kurt 的判定從不以它為依據，沒有 Claude 時其餘功能也都照常運作。
 

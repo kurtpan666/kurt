@@ -136,6 +136,8 @@ final class PdfModel: DocumentModel {
         return true
     }
 
+    override func step(_ by: Int) -> Bool { view.step(by) }
+
     override var usualSize: String? { "Zoom to Fit" }
     override func zoom(_ way: Zoom) { view.zoom(way) }
 

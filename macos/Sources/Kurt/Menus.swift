@@ -59,6 +59,48 @@ struct InFront: ViewModifier {
     }
 }
 
+/// Keys whose meaning changes with what is in front. The menus name them
+/// too, but a menu learns of a change only when it is opened, and until then
+/// it takes a key for what it was before.
+@MainActor
+enum Keys {
+    /// Set to false to see what the menus make of the keys by themselves.
+    static var watched = true
+    private static var monitor: Any?
+
+    static func watch() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { watched && takes(event) } ? nil : event
+        }
+    }
+
+    private static func takes(_ event: NSEvent) -> Bool {
+        guard let window = event.window, let w = Launcher.shared.workspaces.values.first(where: { $0.window === window }) else { return false }
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let held = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        // While something is looked for, ⌘G goes to its next place, as
+        // everywhere on a Mac, and not to the atlas.
+        if key == "g", held == .command || held == [.command, .shift] {
+            return w.document?.step(held == .command ? 1 : -1) ?? false
+        }
+        if key == "i", held == [.command, .option] {
+            w.inspectorShown.toggle()
+            return true
+        }
+        guard held == .command else { return false }
+        if key == "[", w.canGoBack {
+            w.goBack()
+            return true
+        }
+        if key == "]", w.canGoForward {
+            w.goForward()
+            return true
+        }
+        return false
+    }
+}
+
 struct KurtCommands: Commands {
     @FocusedValue(\.front) private var front
 

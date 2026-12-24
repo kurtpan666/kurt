@@ -100,6 +100,9 @@ protocol DocumentCommands: AnyObject {
     func save()
     /// Shows the field to search it, if there is something to search.
     func find(replacing: Bool) -> Bool
+    /// Goes to the next place that was looked for, or back to the one before.
+    /// Whether anything is looked for.
+    func step(_ by: Int) -> Bool
     /// What its usual size is called, if it can be set larger and smaller.
     var usualSize: String? { get }
     func zoom(_ way: Zoom)
@@ -113,6 +116,7 @@ protocol DocumentCommands: AnyObject {
 }
 
 extension DocumentCommands {
+    func step(_ by: Int) -> Bool { false }
     var usualSize: String? { nil }
     func zoom(_ way: Zoom) {}
     func visit(_ goal: Goal) {

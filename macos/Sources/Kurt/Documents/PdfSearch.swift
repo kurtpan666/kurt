@@ -189,13 +189,10 @@ struct FindBar: View {
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(search.standing == "Not found" ? Color.bad : Color.muted)
                 .fixedSize()
-            // While the field is there, ⌘G is not the atlas.
             Button { search.step(-1) } label: { Image(systemName: "chevron.up") }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
                 .help("The place before  ⇧⌘G")
                 .accessibilityLabel("Previous Place")
             Button { search.step(1) } label: { Image(systemName: "chevron.down") }
-                .keyboardShortcut("g")
                 .help("The next place  ⌘G")
                 .accessibilityLabel("Next Place")
             Button { search.close() } label: { Image(systemName: "xmark") }

@@ -131,6 +131,14 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         textView?.find(replacing ? .showReplaceInterface : .showFindInterface)
     }
 
+    /// Goes to the next place, or to the one before, while the field for it
+    /// is there. Whether it is.
+    func step(_ by: Int) -> Bool {
+        guard let textView, textView.enclosingScrollView?.isFindBarVisible == true else { return false }
+        textView.find(by > 0 ? .nextMatch : .previousMatch)
+        return true
+    }
+
     /// Whether something else is shown in its place. Nothing is typed into it
     /// then, and the pointer over it is not that of a text.
     var covered = false {
@@ -491,24 +499,6 @@ final class KurtTextView: NSTextView {
         let sender = NSMenuItem()
         sender.tag = action.rawValue
         performTextFinderAction(sender)
-    }
-
-    /// While the field of the search is there, ⌘G goes to the next place, as
-    /// everywhere on a Mac, and not to the atlas.
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if enclosingScrollView?.isFindBarVisible == true, event.charactersIgnoringModifiers?.lowercased() == "g" {
-            switch event.modifierFlags.intersection([.command, .shift, .option, .control]) {
-            case .command:
-                find(.nextMatch)
-                return true
-            case [.command, .shift]:
-                find(.previousMatch)
-                return true
-            default:
-                break
-            }
-        }
-        return super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {

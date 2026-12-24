@@ -194,6 +194,8 @@ class DocumentModel: DocumentCommands {
         return editor != nil
     }
 
+    func step(_ by: Int) -> Bool { editor?.step(by) ?? false }
+
     var usualSize: String? { editor == nil ? nil : "Actual Size" }
     func zoom(_ way: Zoom) { TextSize.change(way) }
 

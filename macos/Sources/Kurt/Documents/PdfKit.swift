@@ -367,6 +367,14 @@ final class KurtPDFView: PDFView {
         if let there { turn(to: there) }
     }
 
+    /// Goes to the next place, or to the one before, while the field to
+    /// search the paper is there. Whether it is.
+    func step(_ by: Int) -> Bool {
+        guard search.shown else { return false }
+        search.step(by)
+        return true
+    }
+
     /// Scrolls to a passage, unless it is in sight.
     func bring(_ passage: PDFSelection) {
         guard let page = passage.pages.first, let doc = document else { return }
