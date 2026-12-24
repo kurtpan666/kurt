@@ -812,8 +812,8 @@ struct TargetView: View {
         }
         .task {
             guard let path = target.path, let lines = target.lines, let engine = workspace.engine else { return }
-            if let (data, _) = try? await engine.read(path) {
-                let all = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            if let there = try? await engine.text(path) {
+                let all = there.text.components(separatedBy: "\n")
                 let lo = max(1, lines.lowerBound)
                 let hi = min(all.count, lines.upperBound)
                 if lo <= hi { text = all[(lo - 1)..<hi].joined(separator: "\n") }
@@ -898,8 +898,8 @@ struct LinkEditor: View {
         if t.hasPrefix("http://") || t.hasPrefix("https://") { o.href = t } else if !t.isEmpty { o.path = t }
         let nums = lines.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
         if let first = nums.first { o.lines = first...max(first, nums.count > 1 ? nums[1] : first) }
-        if let path = o.path, let r = o.lines, let engine = workspace.engine, let (data, _) = try? await engine.read(path) {
-            let all = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+        if let path = o.path, let r = o.lines, let engine = workspace.engine, let there = try? await engine.text(path) {
+            let all = there.text.components(separatedBy: "\n")
             let lo = max(1, r.lowerBound)
             let hi = min(all.count, r.upperBound)
             if lo <= hi { o.snippet = all[(lo - 1)..<hi].joined(separator: "\n") }

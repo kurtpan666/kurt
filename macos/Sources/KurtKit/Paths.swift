@@ -37,6 +37,13 @@ public enum Paths {
         dir.isEmpty ? name : "\(dir)/\(name)"
     }
 
+    /// What `path` is called after `from`, which is this file or a folder it
+    /// is in, was renamed to `to`; nil when that does not concern it.
+    public static func moved(_ path: String, from: String, to: String) -> String? {
+        if path == from { return to }
+        return path.hasPrefix(from + "/") ? to + path.dropFirst(from.count) : nil
+    }
+
     public static func kind(_ path: String) -> FileKind {
         let e = ext(path)
         switch e {

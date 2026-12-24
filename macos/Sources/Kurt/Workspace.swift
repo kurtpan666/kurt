@@ -66,11 +66,19 @@ enum InspectorPage: Identifiable {
 
 struct Toast: Identifiable, Equatable {
     enum Kind { case info, error }
+
+    struct Choice: Identifiable {
+        let label: String
+        let run: () -> Void
+        var id: String { label }
+    }
+
     let id = UUID()
     let message: String
     let kind: Kind
-    var actionLabel: String?
-    var action: (() -> Void)?
+    var choices: [Choice] = []
+    /// A question stays until it is answered.
+    var stays = false
 
     static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
 }
@@ -140,7 +148,15 @@ final class Workspace {
     var outline: [OutlineItem] = []
     /// Folders open in the sidebar.
     var expanded: Set<String> = []
-    @ObservationIgnored weak var document: (any DocumentCommands)?
+    /// The open document. The toolbar and the outline are its own, and empty
+    /// until it fills them.
+    @ObservationIgnored weak var document: (any DocumentCommands)? {
+        didSet {
+            guard document !== oldValue else { return }
+            toolbar.items = []
+            outline = []
+        }
+    }
 
     /// The atlas: what is assumed, and what to show.
     var hypotheses: [String] {
@@ -269,14 +285,25 @@ final class Workspace {
     // MARK: - Messages
 
     func toast(_ message: String, _ kind: Toast.Kind = .info, action: (String, () -> Void)? = nil) {
-        let t = Toast(message: message, kind: kind, actionLabel: action?.0, action: action?.1)
+        let t = Toast(message: message, kind: kind, choices: action.map { [Toast.Choice(label: $0.0, run: $0.1)] } ?? [])
         toasts.append(t)
-        let delay: UInt64 = kind == .error ? 7_000_000_000 : 3_500_000_000
+        // A long message, or one with something to do in it, takes more time.
+        let seconds = max(kind == .error || action != nil ? 7 : 3.5, Double(message.count) * 0.06)
         Task {
-            try? await Task.sleep(nanoseconds: delay)
-            toasts.removeAll { $0.id == t.id }
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            withdraw(t.id)
         }
     }
+
+    /// Offers a choice. It stops nobody, and stays until it is made or
+    /// withdrawn because it no longer matters.
+    func offer(_ message: String, _ choices: [Toast.Choice]) -> Toast.ID {
+        let t = Toast(message: message, kind: .error, choices: choices, stays: true)
+        toasts.append(t)
+        return t.id
+    }
+
+    func withdraw(_ id: Toast.ID) { toasts.removeAll { $0.id == id } }
 
     func fail(_ error: Error) { toast(error.localizedDescription, .error) }
 
@@ -342,22 +369,44 @@ final class Workspace {
         }
     }
 
+    /// Renames a file or folder. What is open in it stays open.
     func rename(_ from: String, to: String) async {
         guard let engine, from != to, !to.isEmpty else { return }
-        do {
+        let work: @MainActor () async throws -> Void = {
             _ = try await engine.post("/api/fs/rename", ["from": .string(from), "to": .string(to)])
-            await refreshFiles()
-            if case .file(let p) = route, p == from { route = .file(to) }
+        }
+        let doc = document as? DocumentModel
+        do {
+            if let doc, let buffer = doc.buffer, let path = Paths.moved(doc.path, from: from, to: to) {
+                try await buffer.file.follow(to: path, work)
+                cursors[path] = doc.editor?.location
+            } else {
+                try await work()
+            }
         } catch {
             fail(error)
+            return
         }
+        func moved(_ r: Route) -> Route {
+            guard case .file(let p) = r, let q = Paths.moved(p, from: from, to: to) else { return r }
+            return .file(q)
+        }
+        if moved(route) != route { route = moved(route) }
+        back = back.map { moved($0) }
+        UserDefaults.standard.set(recent.map { Paths.moved($0, from: from, to: to) ?? $0 }, forKey: recentKey)
+        await refreshFiles()
     }
 
     /// Moves a file or folder to the Trash.
     func trash(_ path: String) async {
+        func inside(_ p: String) -> Bool { Paths.moved(p, from: path, to: path) != nil }
+        let doc = (document as? DocumentModel).flatMap { inside($0.path) ? $0 : nil }
+        // What was typed last goes there with the rest.
+        await doc?.buffer?.save(.mine)
         do {
             try FileManager.default.trashItem(at: url(path), resultingItemURL: nil)
-            if case .file(let p) = route, p == path || p.hasPrefix(path + "/") { route = .desk }
+            doc?.buffer?.discard()
+            if case .file(let p) = route, inside(p) { route = .desk }
             await refreshFiles()
         } catch {
             fail(error)

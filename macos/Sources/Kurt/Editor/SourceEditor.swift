@@ -79,15 +79,33 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         return s.lineRange(for: NSRange(location: min(start, s.length), length: 0))
     }
 
-    /// Replaces the text, keeping the cursor where it was (a reload from disk).
-    func setText(_ text: String) {
-        guard let tv = textView, tv.string != text else { return }
+    /// Whether a character is being composed, as with an input method.
+    var composing: Bool { textView?.hasMarkedText() ?? false }
+
+    /// Makes the changes of another program. The cursor stays where it is in
+    /// the text, and so do the lines on screen.
+    func apply(_ edits: [TextEdit]) {
+        guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else {
+            initialText = TextEdit.apply(edits, to: initialText)
+            onChange?(initialText)
+            return
+        }
+        func top(of character: Int) -> CGFloat {
+            let length = (tv.string as NSString).length
+            guard length > 0 else { return 0 }
+            let glyph = lm.glyphIndexForCharacter(at: min(character, length - 1))
+            return lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).minY
+        }
+        let origin = tv.textContainerOrigin
+        let seen = lm.glyphRange(forBoundingRect: tv.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y), in: tc)
+        let first = lm.characterRange(forGlyphRange: seen, actualGlyphRange: nil).location
+        let before = top(of: first)
         let sel = tv.selectedRange()
-        let visible = tv.enclosingScrollView?.contentView.bounds.origin
-        tv.string = text
-        tv.setSelectedRange(NSRange(location: min(sel.location, (text as NSString).length), length: 0))
-        if let visible { tv.enclosingScrollView?.contentView.scroll(to: visible) }
-        highlightAll()
+        let from = TextEdit.moved(sel.location, by: edits)
+        let to = TextEdit.moved(NSMaxRange(sel), by: edits)
+        tv.change(edits, selecting: NSRange(location: from, length: max(0, to - from)), named: "Change by Another Program")
+        let shift = top(of: TextEdit.moved(first, by: edits)) - before
+        if shift != 0 { tv.scroll(NSPoint(x: tv.visibleRect.minX, y: max(0, tv.visibleRect.minY + shift))) }
     }
 
     func goto(line: Int, select: Bool = true) {
@@ -159,26 +177,27 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         guard let tv = textView else { return .nowhere }
         let source = tv.string
         let at = NSMaxRange(tv.selectedRange())
-        var pieces: [(at: Int, text: String)] = []
+        var pieces: [TextEdit] = []
         var outcome = Cited.nowhere
         var cursor = at
         if Citing.accepts(at, in: source) {
             let c = Citing.insertion(of: key, at: at, in: source)
             outcome = c.text.isEmpty ? .already : .placed
             cursor = c.cursor
-            if !c.text.isEmpty { pieces.append((c.at, c.text)) }
+            if !c.text.isEmpty { pieces.append(TextEdit(at: c.at, text: c.text)) }
         }
         for l in lines {
             let start = rangeOf(line: l.line).map { $0.location + l.column } ?? (source as NSString).length
             // At the same place, the citation ends the line before.
             if l.column == 0, let i = pieces.firstIndex(where: { $0.at == start }) {
-                pieces[i].text += "\n" + l.text
+                pieces[i] = TextEdit(at: start, text: pieces[i].text + "\n" + l.text)
             } else {
-                pieces.append((start, l.text))
+                pieces.append(TextEdit(at: start, text: l.text))
                 if start < at { cursor += (l.text as NSString).length }
             }
         }
-        tv.insert(pieces.sorted { $0.at < $1.at }, cursor: cursor)
+        tv.change(pieces.sorted { $0.at < $1.at }, selecting: NSRange(location: cursor, length: 0), named: "Citation")
+        tv.scrollRangeToVisible(tv.selectedRange())
         focus()
         return outcome
     }
@@ -376,20 +395,22 @@ final class KurtTextView: NSTextView {
         }
     }
 
-    /// Puts pieces of text in at several places, in order, as one change.
-    func insert(_ pieces: [(at: Int, text: String)], cursor: Int) {
-        guard !pieces.isEmpty, let storage = textStorage else { return }
-        let ranges = pieces.map { NSValue(range: NSRange(location: $0.at, length: 0)) }
-        guard shouldChangeText(inRanges: ranges, replacementStrings: pieces.map { $0.text }) else { return }
+    /// Makes changes in several places as one, which is undone in one step.
+    func change(_ edits: [TextEdit], selecting selection: NSRange, named name: String) {
+        guard !edits.isEmpty, let storage = textStorage else { return }
+        // What is typed next does not count as part of what was typed before.
+        breakUndoCoalescing()
+        let ranges = edits.map { NSValue(range: NSRange(location: $0.at, length: $0.length)) }
+        guard shouldChangeText(inRanges: ranges, replacementStrings: edits.map { $0.text }) else { return }
         storage.beginEditing()
-        for p in pieces.reversed() {
-            storage.replaceCharacters(in: NSRange(location: p.at, length: 0), with: NSAttributedString(string: p.text, attributes: typingAttributes))
+        for e in edits.reversed() {
+            storage.replaceCharacters(in: NSRange(location: e.at, length: e.length), with: NSAttributedString(string: e.text, attributes: typingAttributes))
         }
         storage.endEditing()
-        setSelectedRange(NSRange(location: min(cursor, storage.length), length: 0))
+        let start = min(selection.location, storage.length)
+        setSelectedRange(NSRange(location: start, length: min(selection.length, storage.length - start)))
         didChangeText()
-        undoManager?.setActionName("Citation")
-        scrollRangeToVisible(selectedRange())
+        undoManager?.setActionName(name)
     }
 
     override func keyDown(with event: NSEvent) {

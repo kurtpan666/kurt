@@ -33,6 +33,8 @@ final class TexModel: DocumentModel {
     @ObservationIgnored private let analyzeSoon = Debouncer(milliseconds: 450)
     @ObservationIgnored private let popover = ConceptPopover()
     @ObservationIgnored private var lexicon: JSON = .null
+    /// How often the paper was read: of two answers, the later question's counts.
+    @ObservationIgnored private var readings = 0
 
     override var commands: [DocCommand] {
         var list = [
@@ -53,6 +55,7 @@ final class TexModel: DocumentModel {
         if let analysis { workspace.show(.overview(analysis: analysis, dir: dir)) }
     }
 
+    /// The source in its editor, and the page beside it.
     func load() async {
         preview = PreviewController(workspace: workspace.folder)
         preview.onMessage = { [weak self] m in self?.heard(m) }
@@ -82,7 +85,13 @@ final class TexModel: DocumentModel {
         pdf.backgroundColor = Palette.paper2
         pdf.onSourceClick = { [weak self] page, x, y in Task { await self?.inverse(page: page, x: x, y: y) } }
         render()
+    }
+
+    /// What Kurt makes of the paper.
+    func study() async {
+        guard failure == nil else { return }
         lexicon = await workspace.lexicon()
+        guard shown else { return }
         preview.lexicon(lexicon)
         await analyze()
         await probeBuild()
@@ -159,7 +168,7 @@ final class TexModel: DocumentModel {
 
     private func paintOutline() {
         let byLine = statementsByLine()
-        workspace.outline = outline.array.map { o in
+        show(outline: outline.array.map { o in
             let line = o["line"].int ?? 1
             let e = o["kind"].string == "statement" ? byLine[line] : nil
             let v = e.map { Verdict.of(analysis ?? .null, $0["id"].str).cls.rawValue } ?? "none"
@@ -168,7 +177,7 @@ final class TexModel: DocumentModel {
                 self?.editor?.goto(line: line)
                 self?.preview.sync(line: line, force: true)
             }
-        }
+        })
     }
 
     /// The keys that can be cited, those in use first.
@@ -179,8 +188,10 @@ final class TexModel: DocumentModel {
 
     private func analyze() async {
         guard let engine = workspace.engine, let editor else { return }
+        readings += 1
+        let mine = readings
         let ask: JSON = ["path": .string(path), "text": .string(editor.text), "keys": keysVersion.map(JSON.string) ?? .null]
-        guard let r = try? await engine.post("/api/tex/analyze", ask) else { return }
+        guard let r = try? await engine.post("/api/tex/analyze", ask), mine == readings else { return }
         analysis = r["analysis"].with("cited", r["cited"])
         tex = r["tex"]
         root = r["root"].string ?? root
@@ -240,18 +251,18 @@ final class TexModel: DocumentModel {
         if canCompile {
             items.append(ToolbarAction(id: "compile", label: "Compile", symbol: "play.fill", busy: compiling, help: "Compile to PDF  ⌘↵") { [weak self] in self?.primary() })
         }
-        workspace.toolbar.items = items
+        show(toolbar: items)
     }
 
     func compile() async {
         guard let engine = workspace.engine, !compiling else { return }
-        await buffer?.save(force: true)
         compiling = true
         updateToolbar()
         defer {
             compiling = false
             updateToolbar()
         }
+        await buffer?.save()
         do {
             let r = try await engine.post("/api/tex/compile", ["path": .string(path)])
             root = r["root"].string ?? root
@@ -350,8 +361,9 @@ struct TexDocumentView: View {
         .task {
             let m = TexModel(path: path, workspace: workspace)
             await m.load()
+            guard m.attach() else { return }
             model = m
-            m.attach()
+            await m.study()
         }
         .onDisappear { model?.detach() }
     }

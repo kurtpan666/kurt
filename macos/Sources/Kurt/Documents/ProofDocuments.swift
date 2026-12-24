@@ -14,6 +14,8 @@ final class CheckedSourceModel: DocumentModel {
     var runs: [String: JSON] = [:]
     var running: Set<String> = []
     @ObservationIgnored private let soon = Debouncer(milliseconds: 220)
+    /// How often the source was read: of two answers, the later one counts.
+    @ObservationIgnored private var readings = 0
 
     init(path: String, workspace: Workspace, kind: Kind) {
         self.kind = kind
@@ -23,12 +25,14 @@ final class CheckedSourceModel: DocumentModel {
     override func primary() { Task { await check() } }
 
     func load() async throws {
-        let editor = try await loadEditor { [weak self] _ in
+        _ = try await loadEditor { [weak self] _ in
             self?.soon.call { await self?.check() }
         }
-        _ = editor
-        tools = await workspace.tools()
+    }
+
+    func study() async {
         await check()
+        tools = await workspace.tools()
     }
 
     func installed(_ id: String) -> Bool {
@@ -38,17 +42,20 @@ final class CheckedSourceModel: DocumentModel {
     func check() async {
         guard let engine = workspace.engine, let editor else { return }
         let route = kind == .games ? "/api/games/check" : "/api/protocols/compile"
+        readings += 1
+        let mine = readings
         do {
-            result = try await engine.post(route, ["source": .string(editor.text)])
+            let r = try await engine.post(route, ["source": .string(editor.text)])
+            guard mine == readings else { return }
+            result = r
             stale = false
             editor.setMarks([])
-        } catch let e as EngineError {
+        } catch {
+            guard mine == readings else { return }
             stale = true
-            if let line = e.body["line"].int {
+            if let e = error as? EngineError, let line = e.body["line"].int {
                 editor.setMarks([Mark(line: line, severity: "error", message: e.body["message"].string ?? e.message)])
             }
-        } catch {
-            stale = true
         }
     }
 
@@ -101,7 +108,7 @@ struct CheckedSourceView: View {
                     }
                     .frame(minWidth: 340, idealWidth: 560)
                     .background(Color.paper2)
-                    .opacity(model.stale ? 0.55 : 1)
+                    .opacity(model.stale ? 0.55 : model.result == nil ? 0 : 1)
                     .animation(.easeOut(duration: 0.2), value: model.stale)
                 }
             } else if let failure {
@@ -114,8 +121,9 @@ struct CheckedSourceView: View {
             let m = CheckedSourceModel(path: path, workspace: workspace, kind: kind)
             do {
                 try await m.load()
+                guard m.attach() else { return }
                 model = m
-                m.attach()
+                await m.study()
             } catch {
                 failure = error.localizedDescription
             }

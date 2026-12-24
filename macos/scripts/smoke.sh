@@ -3,7 +3,7 @@
 # saves a picture of each (KURT_SNAPSHOT_DIR), then quits. The pictures are
 # also printed into the log as small JPEGs in base64, between markers, so
 # that they can be read where artifacts cannot be downloaded. Fails when
-# the application crashes or never finishes.
+# the application crashes, never finishes, or says that something is wrong.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 SHOTS="$(pwd)/build/shots"
@@ -40,6 +40,8 @@ if kill -0 "$PID" 2>/dev/null; then
   STATUS=124
 fi
 [[ -f "$SHOTS/done" ]] || { echo "the application did not finish its pictures"; [[ "$STATUS" == 0 ]] && STATUS=1; }
+grep '^snapshots: wrong' "$SHOTS/stderr.log" && STATUS=1
+grep -qs '^% Typed last' "$KURT_DATA/desk/kurt-example/paper.tex" || { echo "what was typed last was not saved"; STATUS=1; }
 echo "exit status: $STATUS"
 echo "--- stderr"; grep '^snapshots:' "$SHOTS/stderr.log"; tail -80 "$SHOTS/stderr.log"
 ls -la "$SHOTS"

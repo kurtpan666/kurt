@@ -139,10 +139,19 @@ public final class Engine: @unchecked Sendable {
         return (reply.body, reply.headers["x-kurt-version"] ?? "")
     }
 
+    /// Reads a file as a text, and says how it is encoded.
+    public func text(_ path: String) async throws -> (text: String, version: String, encoding: String) {
+        let reply = await send("GET", Engine.uri("/api/fs/read", ["path": path, "text": "true"]))
+        if !reply.ok { _ = try Engine.check(reply) }
+        return (reply.text, reply.headers["x-kurt-version"] ?? "", reply.headers["x-kurt-encoding"] ?? "utf-8")
+    }
+
     /// Writes a file; with `base`, refuses (status 409) when the file
     /// changed on disk since that version. Returns the new version.
-    public func write(_ path: String, _ data: Data, base: String?) async throws -> String {
-        let reply = await send("PUT", Engine.uri("/api/fs/write", ["path": path, "base": base]), body: data)
+    /// The bytes are a text in UTF-8 when an `encoding` for the file is given.
+    @discardableResult
+    public func write(_ path: String, _ data: Data, base: String?, encoding: String? = nil) async throws -> String {
+        let reply = await send("PUT", Engine.uri("/api/fs/write", ["path": path, "base": base, "encoding": encoding]), body: data)
         return try Engine.check(reply)["version"].str
     }
 

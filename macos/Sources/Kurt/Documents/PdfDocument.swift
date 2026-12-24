@@ -9,9 +9,10 @@ import SwiftUI
 final class PdfLinks {
     let pdfPath: String
     var items: [PaperLink] = []
-    private var version: String?
     @ObservationIgnored weak var view: KurtPDFView?
-    @ObservationIgnored unowned let workspace: Workspace
+    @ObservationIgnored weak var workspace: Workspace?
+    @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored private var changes = 0
 
     init(pdfPath: String, workspace: Workspace) {
         self.pdfPath = pdfPath
@@ -22,40 +23,57 @@ final class PdfLinks {
     var formalized: Int { items.filter { $0.status == "formalized" }.count }
 
     func load() async {
-        guard let engine = workspace.engine else { return }
-        // Most papers have no links yet: ask before reading, rather than fail.
-        guard let st = try? await engine.get("/api/fs/stat", ["path": file]), st["exists"].isTrue,
-              let (data, v) = try? await engine.read(file), let json = try? JSON(data: data) else {
-            items = []
-            paint()
-            return
-        }
-        version = v
-        items = PaperLink.parse(json)
+        items = (try? await read())?.items ?? []
         paint()
     }
 
-    func save() async {
-        guard let engine = workspace.engine else { return }
-        let doc = PaperLink.document(items, source: Paths.basename(pdfPath))
-        do {
-            version = try await engine.write(file, doc.data(pretty: true), base: version)
-        } catch {
-            workspace.fail(error)
-        }
-        paint()
+    /// The links as the file has them now, and its version. Most papers have
+    /// none yet, and no file.
+    private func read() async throws -> (items: [PaperLink], version: String?) {
+        guard let engine = workspace?.engine else { return ([], nil) }
+        guard try await engine.get("/api/fs/stat", ["path": file])["exists"].isTrue else { return ([], nil) }
+        let (data, version) = try await engine.read(file)
+        let json = try JSON(data: data)
+        return (PaperLink.parse(json), version)
     }
 
     func paint() { view?.showRegions(items) }
 
     func update(_ link: PaperLink) {
-        if let i = items.firstIndex(where: { $0.id == link.id }) { items[i] = link } else { items.append(link) }
-        Task { await save() }
+        change { all in
+            if let i = all.firstIndex(where: { $0.id == link.id }) { all[i] = link } else { all.append(link) }
+        }
     }
 
     func remove(_ link: PaperLink) {
-        items.removeAll { $0.id == link.id }
-        Task { await save() }
+        change { $0.removeAll { $0.id == link.id } }
+    }
+
+    /// Makes a change here, and in the file as it is by then: Git or another
+    /// window may have brought in links of others.
+    private func change(_ edit: @escaping (inout [PaperLink]) -> Void) {
+        edit(&items)
+        paint()
+        changes += 1
+        let mine = changes
+        let before = last
+        last = Task {
+            await before?.value
+            guard let workspace, let engine = workspace.engine else { return }
+            do {
+                let there = try await read()
+                var all = there.items
+                edit(&all)
+                let doc = PaperLink.document(all, source: Paths.basename(pdfPath))
+                try await engine.write(file, doc.data(pretty: true), base: there.version)
+                // The file does not have the changes yet that came after.
+                guard mine == changes else { return }
+                items = all
+                paint()
+            } catch {
+                workspace.toast("\(Paths.basename(file)) was not saved: \(error.localizedDescription)", .error)
+            }
+        }
     }
 
     func reveal(_ link: PaperLink) {
@@ -65,13 +83,13 @@ final class PdfLinks {
     /// A new link for the passage selected in the PDF.
     func createFromSelection() {
         guard let subject = view?.selectionRegion() else {
-            workspace.toast("Select a sentence, an equation or a proof step first.")
+            workspace?.toast("Select a sentence, an equation or a proof step first.")
             return
         }
         let head = subject.text.range(of: #"^(Theorem|Lemma|Proposition|Corollary|Definition|Claim)\b"#, options: .regularExpression)
         let kind = head.map { subject.text[$0].lowercased() } ?? "proof_step"
         let link = PaperLink(id: "link-\(String(Int(Date().timeIntervalSince1970 * 1000), radix: 36))", kind: kind, status: "formalized", relation: "exactMatch", subject: subject, object: [PaperLink.Target(type: "lean")])
-        workspace.show(.editLink(link, links: self, fresh: true))
+        workspace?.show(.editLink(link, links: self, fresh: true))
     }
 }
 
@@ -176,7 +194,7 @@ final class PdfModel: DocumentModel {
             let alert = analysis?["claims"].array.contains { $0["checks"].array.contains { $0["status"].string == "separated" } } ?? false
             items.append(ToolbarAction(id: "glance", label: "At a glance", symbol: alert ? "exclamationmark.triangle" : "text.magnifyingglass", help: "The paper at a glance: verdicts, advice, concepts") { [weak self] in self?.overview() })
         }
-        workspace.toolbar.items = items
+        show(toolbar: items)
     }
 
     func showLinksOverview() {
@@ -211,7 +229,7 @@ final class PdfModel: DocumentModel {
             record = r["corpus"]
             let a = r["analysis"].with("cited", r["cited"]).with("record", record)
             analysis = a
-            if record["standing"].string == "broken" {
+            if shown, record["standing"].string == "broken" {
                 let by = PaperText.reports(record).first { $0["kind"].string == "breaks" }
                 let id = record["id"].str
                 workspace.toast("This paper is reported broken by “\(by?["other_title"].str ?? "another")”", .error, action: ("Show", { [weak self] in
@@ -283,7 +301,7 @@ final class PdfModel: DocumentModel {
             })
         }
         entries.sort { $0.order < $1.order }
-        workspace.outline = entries.map { OutlineItem(label: $0.label, level: $0.level, verdict: $0.verdict, run: $0.run) }
+        show(outline: entries.map { OutlineItem(label: $0.label, level: $0.level, verdict: $0.verdict, run: $0.run) })
     }
 }
 
@@ -306,8 +324,8 @@ struct PdfDocumentView: View {
         }
         .task {
             let m = PdfModel(path: path, workspace: workspace)
+            guard m.attach() else { return }
             model = m
-            m.attach()
             await m.load()
         }
         .onDisappear { model?.detach() }

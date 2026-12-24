@@ -169,6 +169,7 @@ final class PapersModel {
             let r = try await engine.post("/api/corpus/sync", quietly ? ["max_age": .number(Self.interval)] : [:])
             // Another window or the `kurt` command may have asked just now.
             if r["skipped"].isTrue {
+                problem = r["last_sync"]["error"].string
                 await refresh()
                 if loaded { await load() }
                 return

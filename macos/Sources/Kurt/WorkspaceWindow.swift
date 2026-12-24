@@ -50,6 +50,7 @@ struct WorkspaceRoot: View {
         .onDisappear { Launcher.shared.unregister(workspace) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task {
+                await (workspace.document as? DocumentModel)?.buffer?.refresh()
                 await workspace.refreshFiles()
                 await workspace.papers.syncIfDue()
             }
@@ -249,16 +250,18 @@ struct Toasts: View {
                     Image(systemName: t.kind == .error ? "exclamationmark.circle.fill" : "info.circle.fill")
                         .foregroundStyle(t.kind == .error ? Color.bad : Color.kurtAccent)
                     Text(t.message).lineLimit(3).textSelection(.enabled)
-                    if let label = t.actionLabel, let action = t.action {
-                        Button(label) {
-                            action()
-                            workspace.toasts.removeAll { $0.id == t.id }
+                    ForEach(t.choices) { c in
+                        Button(c.label) {
+                            c.run()
+                            workspace.withdraw(t.id)
                         }
                         .buttonStyle(.link)
                     }
-                    Button { workspace.toasts.removeAll { $0.id == t.id } } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
+                    if !t.stays {
+                        Button { workspace.withdraw(t.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .font(.callout)
                 .padding(.horizontal, 14)

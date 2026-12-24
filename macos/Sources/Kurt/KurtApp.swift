@@ -35,6 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    /// What was typed in the last moment is not on disk yet.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Buffer.saveAll()
+        return .terminateNow
+    }
+
     /// Files and folders opened from the Finder or dropped on the icon.
     func application(_ application: NSApplication, open urls: [URL]) {
         for u in urls { Launcher.shared.open(u) }

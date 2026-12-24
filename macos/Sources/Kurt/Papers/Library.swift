@@ -155,7 +155,7 @@ extension Workspace {
             let bib = r["file"].string.map { Paths.basename($0) }
             await refreshFiles()
             if Paths.ext(path) == "bib" {
-                await doc.buffer?.reread()
+                await doc.buffer?.refresh()
                 let all = editor.text
                 if let entry = all.range(of: "{\(key),") {
                     editor.goto(line: all[..<entry.lowerBound].split(separator: "\n", omittingEmptySubsequences: false).count)
@@ -204,8 +204,8 @@ extension Workspace {
     /// Puts lines into a file that is not open.
     private func put(_ lines: [Citing.Line], into file: String) async throws {
         guard let engine else { return }
-        let (data, version) = try await engine.read(file)
-        let text = Citing.put(lines, into: String(decoding: data, as: UTF8.self))
-        _ = try await engine.write(file, Data(text.utf8), base: version)
+        let there = try await engine.text(file)
+        let text = Citing.put(lines, into: there.text)
+        try await engine.write(file, Data(text.utf8), base: there.version, encoding: there.encoding)
     }
 }

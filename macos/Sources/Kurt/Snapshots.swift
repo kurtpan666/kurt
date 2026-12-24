@@ -26,6 +26,9 @@ enum Snapshots {
         FileHandle.standardError.write(Data("snapshots: \(line)\n".utf8))
     }
 
+    /// The run fails when one of these is wrong.
+    private static func check(_ what: String, _ right: Bool) { say("\(right ? "right" : "wrong"): \(what)") }
+
     /// The library: with the papers of the site when it answers, else with
     /// those of the knowledge base. The log says which.
     private static func library(_ w: Workspace, _ out: URL) async {
@@ -152,6 +155,48 @@ enum Snapshots {
         shoot("26-cited", out)
     }
 
+    /// A document that another program changes while it is being typed in.
+    private static func together(_ w: Workspace, _ out: URL) async {
+        guard let tex = w.document as? TexModel, let editor = tex.editor, let view = editor.textView else {
+            return check("a document to type in", false)
+        }
+        let file = w.url(tex.path)
+        func disk() -> String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
+        func write(_ text: String) { try? Data(text.utf8).write(to: file) }
+        func insert(_ text: String, at place: Int) { view.insertText(text, replacementRange: NSRange(location: place, length: 0)) }
+        await tex.buffer?.save()
+        let before = editor.text
+        let line = "% Written elsewhere.\n"
+        insert("% Typed here.\n", at: (before as NSString).length)
+        let typed = editor.text
+        let cursor = editor.location
+        write(line + before)
+        await pause(2)
+        check("what was typed and what was written elsewhere are both kept", editor.text == line + typed && disk() == editor.text)
+        check("the cursor is still behind what was typed", editor.location == cursor + (line as NSString).length)
+        view.undoManager?.undo()
+        check("the change from elsewhere is undone by itself", editor.text == typed)
+        view.undoManager?.undo()
+        check("and then what was typed", editor.text == before)
+        await tex.buffer?.save()
+
+        insert("% Mine. ", at: 0)
+        write("% Theirs. " + before)
+        await pause(2)
+        shoot("26b-changed-twice", out)
+        let question = w.toasts.last { $0.stays }
+        check("a question about the line that both changed", question != nil && disk().hasPrefix("% Theirs. "))
+        question?.choices.first?.run()
+        await pause(1)
+        check("what was typed counts then", editor.text == "% Mine. " + before && disk() == editor.text && !w.toasts.contains { $0.stays })
+
+        insert("% Last. ", at: 0)
+        w.open("kurt-example/paper.pdf")
+        await pause(1)
+        check("what was typed last is saved when another file is opened", disk() == "% Last. % Mine. " + before)
+        write(before)
+    }
+
     private static func run(_ w: Workspace, _ out: URL) async {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         await pause(1)
@@ -172,6 +217,7 @@ enum Snapshots {
         shoot("03-tex-overview", out)
         w.inspectorShown = false
         await citing(w, out)
+        await together(w, out)
 
         w.open("kurt-example/paper.pdf")
         await pause(8)
@@ -263,8 +309,13 @@ enum Snapshots {
         await pause(3)
         shoot("11-desk-dark", out)
 
+        // `smoke.sh` looks for this line in the file: it has to be saved as
+        // the application ends.
+        w.open("kurt-example/paper.tex")
+        await pause(3)
+        let editor = (w.document as? TexModel)?.editor
+        editor?.textView?.insertText("% Typed last.\n", replacementRange: NSRange(location: 0, length: 0))
         try? Data().write(to: out.appendingPathComponent("done"))
-        await pause(0.5)
         NSApp.terminate(nil)
     }
 
