@@ -419,7 +419,7 @@ pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
         Some(("equal", 2)) => format!("{} = {}", d(0), d(1)),
         Some(("member", 2)) => format!("{} ∈ {}", d(0), d(1)),
         Some(("complete", 2)) => format!("{} is {}-complete", d(0), d(1)),
-        Some(("achieves", 2)) => format!("{} is a {}", d(0), d(1)),
+        Some(("achieves", 2)) => instance(kb, &atom.args()[0], &atom.args()[1]),
         Some(("based_on", 2)) => format!("{} relies on {}", d(0), d(1)),
         Some(("relies_on", 2)) => format!("{} ultimately relies on {}", d(0), d(1)),
         Some(("uses", 2)) => format!("{} uses {}", d(0), d(1)),
@@ -435,7 +435,73 @@ pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
         Some(("broken_by_quantum", 1)) => format!("{} is broken by quantum algorithms", d(0)),
         Some(("quantum_vulnerable", 1)) => format!("{} is not post-quantum secure", d(0)),
         Some(("pq_plausible", 1)) => format!("{} is plausibly post-quantum", d(0)),
+        Some(("holds", 1)) => stands(kb, &atom.args()[0], true),
+        Some(("fails", 1)) => stands(kb, &atom.args()[0], false),
+        Some(("broken_classically", 1)) => format!("{} is broken by classical algorithms", d(0)),
+        Some(("circumvented_by", 3)) => format!("{} gets around {}: {}", d(1), d(0), d(2)),
+        Some(("closed_under_reductions", 1)) => format!("{} is closed under reductions", d(0)),
+        Some(("complement", 2)) if atom.args()[0] == atom.args()[1] => format!("{} is closed under complement", d(0)),
+        Some(("complement", 2)) => format!("{} is the complement of {}", d(1), d(0)),
+        Some(("falsifiable", 1)) => format!("{} is falsifiable", d(0)),
+        Some(("non_falsifiable", 1)) => format!("{} is not falsifiable", d(0)),
+        Some(("q_type", 1)) => format!("{} is a q-type assumption", d(0)),
+        Some(("random_self_reducible", 1)) => format!("{} is random self-reducible", d(0)),
+        Some(("proximity_parameters", 1)) => format!("the parameters of {} rest on proximity gaps", d(0)),
+        Some(("instantiates_ro_in_circuit", 1)) => format!("{} evaluates its random oracle inside a circuit", d(0)),
         _ => atom.pretty(),
+    }
+}
+
+/// Whether a noun has no plural: "encryption", but not "one-way function".
+fn is_mass(noun: &str) -> bool {
+    ["encryption", "obfuscation", "computation", "iO", "agreement", "flipping", "retrieval", "transfer"]
+        .iter()
+        .any(|w| noun.ends_with(w))
+}
+
+/// A name cut into its noun and what follows it: "for NP", "(IND-CPA)".
+fn split_noun(name: &str) -> (&str, &str) {
+    let end = [" for ", " ("].iter().filter_map(|p| name.find(p)).min().unwrap_or(name.len());
+    name.split_at(end)
+}
+
+/// `achieves(nova, folding)` as "Nova is a Folding scheme".
+fn instance(kb: &KnowledgeBase, what: &Term, of: &Term) -> String {
+    let (a, b) = (kb.display(what), kb.display(of));
+    let (noun, _) = split_noun(&b);
+    if is_mass(noun) || noun.ends_with('s') {
+        format!("{a} achieves {b}")
+    } else {
+        let article = if b.starts_with(['A', 'E', 'I', 'O']) { "an" } else { "a" };
+        format!("{a} is {article} {b}")
+    }
+}
+
+/// `holds(owf)` as "One-way functions exist", `fails(lwe)` as "Learning with
+/// errors is easy": primitives exist, problems are hard, the rest holds.
+fn stands(kb: &KnowledgeBase, what: &Term, yes: bool) -> String {
+    let name = kb.display(what);
+    let kind = if let Term::Sym(s) = what { kb.concept(s).map(|c| c.kind) } else { None };
+    let (noun, rest) = split_noun(&name);
+    match kind {
+        Some(Kind::Primitive) if is_mass(noun) => format!("{name} {}", if yes { "exists" } else { "does not exist" }),
+        Some(Kind::Primitive) => {
+            let ending = match noun {
+                n if n.ends_with('s') => "",
+                n if n.ends_with("sh") => "es",
+                _ => "s",
+            };
+            format!("{noun}{ending}{rest} {}", if yes { "exist" } else { "do not exist" })
+        }
+        Some(Kind::Assumption)
+            if !["assumption", "hypothesis", "hardness", "requires", "⊄", "security", "Sound", "PRG"]
+                .iter()
+                .any(|w| name.contains(w)) =>
+        {
+            let is = if noun.ends_with("problems") { "are" } else { "is" };
+            format!("{name} {is} {}", if yes { "hard" } else { "easy" })
+        }
+        _ => format!("{name} {}", if yes { "holds" } else { "fails" }),
     }
 }
 
@@ -443,6 +509,23 @@ pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
 mod tests {
     use super::*;
     use crate::reason::parse_hypotheses;
+
+    #[test]
+    fn every_fact_that_cites_a_paper_is_put_in_words() {
+        let kb = KnowledgeBase::load().unwrap();
+        for f in kb.theory().facts().iter().filter(|f| !f.meta.cite.is_empty()) {
+            assert_ne!(render_fact(&kb, &f.atom), f.atom.pretty(), "no wording for this predicate");
+        }
+        let say = |atom: &str| render_fact(&kb, &parse_hypotheses(&[atom.into()]).unwrap()[0]);
+        assert_eq!(say("holds(owf)"), "One-way functions exist");
+        assert_eq!(say("holds(pke)"), "Public-key encryption (IND-CPA) exists");
+        assert_eq!(say("fails(nizk_np)"), "NIZKs for NP do not exist");
+        assert_eq!(say("holds(lwe)"), "Learning with errors is hard");
+        assert_eq!(say("holds(eth)"), "Exponential time hypothesis holds");
+        assert_eq!(say("achieves(kzg, pcs)"), "KZG polynomial commitment is a Polynomial commitment scheme");
+        assert_eq!(say("achieves(nova, ivc)"), "Nova achieves Incrementally verifiable computation");
+        assert_eq!(say("proved_in(nova, rom)"), "Nova is proven secure in the Random oracle model");
+    }
 
     #[test]
     fn complexity_map_collapses_under_hypotheses() {

@@ -10,30 +10,65 @@ struct PapersScreen: View {
 
     var body: some View {
         let papers = workspace.papers
-        HSplitView {
+        ListSplit {
             PaperList(papers: papers, chosen: chosen)
-                .frame(minWidth: 290, idealWidth: 380, maxWidth: 560)
-            Group {
-                if let chosen {
-                    ScrollView {
-                        PaperPage(id: chosen)
-                            .padding(.horizontal, 36)
-                            .padding(.vertical, 30)
-                            .frame(maxWidth: 820)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .id(chosen)
-                } else {
-                    LibraryOverview(papers: papers)
+        } main: {
+            if let chosen {
+                ScrollView {
+                    PaperPage(id: chosen)
+                        .padding(.horizontal, 36)
+                        .padding(.vertical, 30)
+                        .frame(maxWidth: 820)
+                        .frame(maxWidth: .infinity)
                 }
+                .id(chosen)
+            } else {
+                LibraryOverview(papers: papers)
             }
-            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.paper)
-            .layoutPriority(1)
         }
+        .background(Color.paper)
         .onAppear { workspace.document = papers }
         .onDisappear { if workspace.document === papers { workspace.document = nil } }
         .task { if !papers.loaded { await papers.load() } }
+    }
+}
+
+/// A list beside what it opens, split where it was last dragged to.
+private struct ListSplit<Side: View, Main: View>: View {
+    @ViewBuilder let side: Side
+    @ViewBuilder let main: Main
+    @AppStorage("paperListWidth") private var width = 400.0
+    @State private var before: Double?
+
+    var body: some View {
+        GeometryReader { g in
+            let shown: Double = max(280, min(width, Double(g.size.width) - 340))
+            HStack(spacing: 0) {
+                side.frame(width: shown)
+                Rectangle()
+                    .fill(Color.rule)
+                    .frame(width: 1)
+                    .overlay {
+                        Color.clear
+                            .frame(width: 9)
+                            .contentShape(Rectangle())
+                            .onHover { inside in
+                                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                            }
+                            .gesture(
+                                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                                    .onChanged { d in
+                                        let from = before ?? shown
+                                        before = from
+                                        width = max(280, min(from + Double(d.translation.width), 620))
+                                    }
+                                    .onEnded { _ in before = nil }
+                            )
+                    }
+                    .zIndex(1)
+                main.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
     }
 }
 
@@ -49,14 +84,13 @@ private struct PaperList: View {
         VStack(spacing: 0) {
             search
             PaperFilters(papers: papers)
+            order
             Divider()
             if papers.hits.isEmpty && papers.loaded {
                 nothing
             } else {
                 list
             }
-            Divider()
-            footer
         }
         .background(Color.paper)
         .onAppear { DispatchQueue.main.async { searching = true } }
@@ -148,17 +182,30 @@ private struct PaperList: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
-            let all = "\(papers.count.formatted()) papers"
+    /// How many papers the list has, and in what order.
+    private var order: some View {
+        let f = papers.filter
+        let all = "\(papers.count.formatted()) papers"
+        return HStack(spacing: 8) {
             Text(papers.total == papers.count || !papers.loaded ? all : "\(papers.total.formatted()) of \(all)").monospacedDigit()
             Spacer(minLength: 6)
-            SyncButton(papers: papers)
+            Menu {
+                Picker("Order", selection: Binding(get: { f.sorting }, set: { order in papers.narrow { $0.order = order } })) {
+                    ForEach(PaperFilter.Order.allCases.filter { $0 != .relevance || !f.query.isEmpty }) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Text(f.sorting.label)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("The order of the list")
         }
-        .font(.caption)
+        .font(.callout)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 14)
-        .frame(height: 30)
+        .padding(.bottom, 8)
     }
 }
 
@@ -201,42 +248,27 @@ private struct PaperFilters: View {
     var body: some View {
         let f = papers.filter
         let counts = papers.facets
-        HStack(alignment: .top, spacing: 8) {
-            FlowLayout(spacing: 6) {
-                FacetButton(title: "Tag", value: f.tag, items: counts["tags"].array.map { t in
-                    Facet(id: t["name"].str, name: t["name"].str, detail: t["label"].str, also: t["aliases"].strings, count: t["count"].int ?? 0)
-                }) { v in papers.narrow { $0.tag = v } }
-                FacetButton(title: "Venue", value: f.venue, items: counts["venues"].array.map { v in
-                    Facet(id: v["name"].str, name: v["name"].str, count: v["count"].int ?? 0)
-                }) { v in papers.narrow { $0.venue = v } }
-                FacetButton(title: "Year", value: f.year, items: named(counts["years"])) { v in papers.narrow { $0.year = v } }
-                FacetButton(title: "Show", value: f.show.map { id in named(counts["show"]).first { $0.id == id }?.name ?? id }, items: named(counts["show"])) { v in
-                    papers.narrow { $0.show = v }
-                }
-                if let author = f.author {
-                    FacetButton(title: author, value: author, items: []) { _ in papers.narrow { $0.author = nil } }
-                }
-                if let topic = f.topic {
-                    FacetButton(title: topic.name, value: topic.name, items: []) { _ in papers.narrow { $0.topic = nil } }
-                }
+        FlowLayout(spacing: 6) {
+            FacetButton(title: "Tag", value: f.tag, items: counts["tags"].array.map { t in
+                Facet(id: t["name"].str, name: t["name"].str, detail: t["label"].str, also: t["aliases"].strings, count: t["count"].int ?? 0)
+            }) { v in papers.narrow { $0.tag = v } }
+            FacetButton(title: "Venue", value: f.venue, items: counts["venues"].array.map { v in
+                Facet(id: v["name"].str, name: v["name"].str, count: v["count"].int ?? 0)
+            }) { v in papers.narrow { $0.venue = v } }
+            FacetButton(title: "Year", value: f.year, items: named(counts["years"])) { v in papers.narrow { $0.year = v } }
+            FacetButton(title: "Show", value: f.show.map { id in named(counts["show"]).first { $0.id == id }?.name ?? id }, items: named(counts["show"])) { v in
+                papers.narrow { $0.show = v }
             }
-            Spacer(minLength: 0)
-            Menu {
-                Picker("Order", selection: Binding(get: { f.sorting }, set: { order in papers.narrow { $0.order = order } })) {
-                    ForEach(PaperFilter.Order.allCases.filter { $0 != .relevance || !f.query.isEmpty }) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                Text(f.sorting.label)
+            if let author = f.author {
+                FacetButton(title: author, value: author, items: []) { _ in papers.narrow { $0.author = nil } }
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .font(.callout)
-            .help("The order of the list")
+            if let topic = f.topic {
+                FacetButton(title: topic.name, value: topic.name, items: []) { _ in papers.narrow { $0.topic = nil } }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
-        .padding(.bottom, 10)
+        .padding(.bottom, 9)
     }
 
     private func named(_ list: JSON) -> [Facet] {
@@ -371,7 +403,11 @@ private struct LibraryOverview: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(papers.filter.tag ?? "Papers").font(Fonts.serif(30, weight: .semibold)).foregroundStyle(Color.ink)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(papers.filter.tag ?? "Papers").font(Fonts.serif(30, weight: .semibold)).foregroundStyle(Color.ink)
+                        Spacer(minLength: 12)
+                        SyncButton(papers: papers).font(.callout).foregroundStyle(.secondary)
+                    }
                     Text(about).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     if let problem = papers.problem {
                         Label(problem, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Color.warn).textSelection(.enabled)
@@ -397,14 +433,11 @@ private struct LibraryOverview: View {
                         }
                     }
                 }
-                let tags = papers.facets["tags"].array.filter { $0["name"].string != papers.filter.tag }.prefix(28)
-                if !tags.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionTitle("What they are about")
-                        Chips(items: tags.map { ChipItem(id: $0["name"].str, label: "\($0["name"].str)  \($0["count"].int ?? 0)", help: $0["label"].str) }) { tag in
-                            papers.narrow { $0.tag = tag }
-                        }
-                    }
+                counted("What they are about", papers.facets["tags"].array.filter { $0["name"].string != papers.filter.tag }.prefix(28)) { tag in
+                    papers.narrow { $0.tag = tag }
+                }
+                counted("Where they appeared", papers.facets["venues"].array.filter { $0["name"].string != papers.filter.venue }.prefix(16)) { venue in
+                    papers.narrow { $0.venue = venue }
                 }
             }
             .padding(.horizontal, 36)
@@ -423,6 +456,16 @@ private struct LibraryOverview: View {
         }
         let others = papers.count - papers.fromSite
         return "\(papers.fromSite.formatted()) papers from \(URL(string: papers.site)?.host() ?? papers.site)"
-            + (others > 0 ? ", and \(others.formatted()) publications of Kurt's knowledge base. " : ". ") + papers.standing + "."
+            + (others > 0 ? ", and \(others.formatted()) publications of Kurt's knowledge base." : ".")
+    }
+
+    @ViewBuilder
+    private func counted(_ title: String, _ list: ArraySlice<JSON>, choose: @escaping (String) -> Void) -> some View {
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle(title)
+                Chips(items: list.map { ChipItem(id: $0["name"].str, label: "\($0["name"].str)  \($0["count"].int ?? 0)", help: $0["label"].str) }, action: choose)
+            }
+        }
     }
 }

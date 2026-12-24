@@ -73,7 +73,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(cited("\\cite{|}"), "\\cite{K|}")
         XCTAssertEqual(cited("\\cite{| and more"), "\\cite{K}| and more")
         XCTAssertEqual(cited("\\citep[p.~3]{A|}, so"), "\\citep[p.~3]{A,K|}, so")
-        XCTAssertEqual(cited("\\parencite{A,|B}"), "\\parencite{A,K,|B}")
+        XCTAssertEqual(cited("\\parencite{A,|B}"), "\\parencite{A,K|,B}")
         XCTAssertEqual(cited("\\cite{A, |} and \\cite{B}"), "\\cite{A, K|} and \\cite{B}")
         // Behind one, as when several papers are cited in a row.
         XCTAssertEqual(cited("by \\cite{A}|."), "by \\cite{A,K}|.")

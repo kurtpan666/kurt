@@ -3,8 +3,8 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use kurt_formal::Target;
-use kurt_kb::{Kind, nl, reason};
-use kurt_kernel::Certificate;
+use kurt_kb::{Kind, KnowledgeBase, nl, reason};
+use kurt_kernel::{Certificate, Term};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -57,6 +57,11 @@ pub async fn lexicon(State(s): State<Shared>) -> ApiResult<Value> {
             .map(|c| (c.id.clone(), json!({ "name": c.name, "kind": c.kind, "summary": c.summary, "world": c.world })))
             .collect();
     Ok(Json(json!({ "digest": s.kb.theory().digest(), "folded": folded, "exact": exact, "concepts": concepts })))
+}
+
+/// Hypotheses as the interface shows them.
+pub fn assumed(kb: &KnowledgeBase, hypotheses: &[Term]) -> Vec<Value> {
+    hypotheses.iter().map(|h| json!({ "atom": h.pretty(), "text": kurt_kb::maps::render_fact(kb, h) })).collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,7 +238,10 @@ pub async fn ask(State(s): State<Shared>, Json(b): Json<AskBody>) -> ApiResult<V
             }
         }
         let resp = reason::ask(&kb, &query, &hyps, b.limit.unwrap_or(50)).map_err(ApiError::bad)?;
-        Ok(Json(json!({ "interpretation": interp, "query": query, "hypotheses": hyps, "response": resp })))
+        let assumed = assumed(&kb, &reason::parse_hypotheses(&hyps).map_err(ApiError::bad)?);
+        Ok(Json(json!({
+            "interpretation": interp, "query": query, "hypotheses": hyps, "assumed": assumed, "response": resp,
+        })))
     })
     .await
 }

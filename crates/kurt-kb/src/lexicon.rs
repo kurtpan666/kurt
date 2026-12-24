@@ -2,14 +2,15 @@
 //!
 //! Aliases are matched ASCII-case-insensitively, acronyms case-sensitively,
 //! both on word boundaries. Overlapping candidates are resolved by preferring
-//! the earliest, then the longest, match.
+//! the earliest, then the longest, match. A class named by one letter, such as
+//! P, is only seen where the words around it speak of classes.
 
 use std::collections::HashMap;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use serde::Serialize;
 
-use crate::concepts::Concept;
+use crate::concepts::{Concept, Kind};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Mention {
@@ -27,6 +28,8 @@ pub struct Lexicon {
     exact: Option<AhoCorasick>,
     exact_targets: Vec<usize>,
     ids: Vec<String>,
+    /// Classes named by a single letter: P, L, E.
+    letters: Vec<(char, usize)>,
     /// Every surface form: (text, concept index, matched case-sensitively).
     forms: Vec<(String, usize, bool)>,
 }
@@ -48,7 +51,8 @@ impl Lexicon {
         for (ci, c) in concepts.iter().enumerate() {
             let mut add_folded = |raw: &str| {
                 let norm = normalize(raw);
-                if norm.trim().is_empty() {
+                // A single letter is a variable far more often than a class.
+                if norm.trim().chars().count() < 2 {
                     return;
                 }
                 let key = norm.to_ascii_lowercase();
@@ -143,6 +147,12 @@ impl Lexicon {
                 exact: build(&exact_patterns, false),
                 exact_targets,
                 ids: concepts.iter().map(|c| c.id.clone()).collect(),
+                letters: concepts
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.kind == Kind::Class && c.name.len() == 1)
+                    .filter_map(|(i, c)| Some((c.name.chars().next()?, i)))
+                    .collect(),
                 forms,
             },
             clash_list,
@@ -180,6 +190,13 @@ impl Lexicon {
         };
         collect(&self.folded, &self.folded_targets);
         collect(&self.exact, &self.exact_targets);
+        for (s, letter) in norm.char_indices() {
+            if let Some((_, ci)) = self.letters.iter().find(|(l, _)| *l == letter)
+                && names_a_class(norm, s, s + 1)
+            {
+                cands.push((s, s + 1, *ci));
+            }
+        }
         cands.sort_by(|a, b| a.0.cmp(&b.0).then((b.1 - b.0).cmp(&(a.1 - a.0))));
         let mut out = Vec::new();
         let mut covered = 0usize;
@@ -199,6 +216,27 @@ fn on_boundary(text: &str, start: usize, end: usize) -> bool {
     let after = text[end..].chars().next();
     let ok = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
     ok(before) && ok(after)
+}
+
+/// Whether the letter at `start..end` is a complexity class: "the class P",
+/// "problems in P", "P-complete", "L ⊆ NL", "BPP = P".
+fn names_a_class(text: &str, start: usize, end: usize) -> bool {
+    const RELATIONS: [char; 8] = ['⊆', '⊂', '⊊', '⊄', '⊈', '⊇', '=', '≠'];
+    if !on_boundary(text, start, end) {
+        return false;
+    }
+    let (before, after) = (text[..start].trim_end(), &text[end..]);
+    let is_class = |w: &str| w.len() > 1 && w.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '/');
+    let word = |s: &str| s.split_whitespace().next().unwrap_or("").trim_end_matches(['.', ',', ';', ')']).to_string();
+    let last = |s: &str| s.split_whitespace().next_back().unwrap_or("").trim_start_matches('(').to_string();
+    let lower = before.to_ascii_lowercase();
+    ["class", "classes", "languages in", "problems in", "language in", "problem in"]
+        .iter()
+        .any(|w| lower.strip_suffix(w).is_some_and(|rest| !rest.ends_with(char::is_alphanumeric)))
+        || after.starts_with("-complete")
+        || after.starts_with("-hard")
+        || after.trim_start().strip_prefix(RELATIONS).is_some_and(|rest| is_class(&word(rest)))
+        || before.strip_suffix(RELATIONS).is_some_and(|rest| is_class(&last(rest)))
 }
 
 /// Normalises typography so that aliases match text extracted from PDFs:
@@ -226,7 +264,6 @@ pub fn normalize(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::concepts::Kind;
 
     fn concept(id: &str, aliases: &[&str], acronyms: &[&str]) -> Concept {
         Concept {
@@ -261,6 +298,22 @@ mod tests {
         let (_, ms) = lex.find(text);
         let ids: Vec<&str> = ms.iter().map(|m| m.concept.as_str()).collect();
         assert_eq!(ids, vec!["owf", "owf", "rom", "zk_snark"]);
+    }
+
+    #[test]
+    fn letters_are_classes_only_among_classes() {
+        let class = |id: &str, name: &str| Concept { name: name.into(), kind: Kind::Class, ..concept(id, &[], &[]) };
+        let (lex, _) = Lexicon::build(&[class("p", "P"), class("l", "L"), class("nl", "NL")]);
+        let found = |t: &str| lex.find(t).1.into_iter().map(|m| m.concept).collect::<Vec<_>>();
+        for text in ["the class P", "Problems in P are easy", "BPP = P.", "a P-complete language", "whether P ≠ NP"] {
+            assert_eq!(found(text), ["p"], "{text}");
+        }
+        assert_eq!(found("L ⊆ NL"), ["l", "nl"]);
+        for text in
+            ["the prover P sends p", "k intervals of length L", "x = P(r)", "let P = [0, L]", "Pr[E] ≤ ε", "P' ≠ P"]
+        {
+            assert!(found(text).is_empty(), "{text}: {:?}", found(text));
+        }
     }
 
     #[test]

@@ -142,8 +142,10 @@ private struct PaperHeader: View {
         let number = paper["eprint"].string.map { "ePrint \($0)" } ?? paper["arxiv"].string.map { "arXiv \($0)" } ?? ""
         let votes = paper["votes"].int ?? 0
         let comments = paper["comments"].int ?? 0
+        let place = PaperText.place(paper)
+        let date = paper["date"].str
         let parts = [
-            PaperText.place(paper), number, When.day(paper["date"].str),
+            place, number, date.count == 4 && place.contains(date) ? "" : When.day(date),
             votes > 0 ? "\(votes) vote\(votes == 1 ? "" : "s")" : "",
             comments > 0 ? "\(comments) comment\(comments == 1 ? "" : "s")" : "",
         ]
@@ -401,7 +403,13 @@ struct PaperLine: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             HStack(spacing: 7) {
-                Text(PaperText.byline(p)).lineLimit(1).truncationMode(.tail)
+                // Authors give way before the place does, unless that is long.
+                let place = PaperText.place(p)
+                HStack(spacing: 0) {
+                    Text(PaperText.authors(p, upTo: 2)).truncationMode(.tail)
+                    if !place.isEmpty { Text(" · " + place).truncationMode(.tail).layoutPriority(place.count > 28 ? 0 : 1) }
+                }
+                .lineLimit(1)
                 Spacer(minLength: 4)
                 if let v = PaperText.standing(p) { Badge(text: p["standing"].str, cls: v.cls.rawValue).help(v.word) }
                 if let n = p["votes"].int, n > 0 { mark("arrow.up", n, "votes on SNARK Express") }

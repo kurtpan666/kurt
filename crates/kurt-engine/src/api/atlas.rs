@@ -14,7 +14,7 @@ use axum::Json;
 use axum::extract::State;
 use kurt_kb::maps;
 use kurt_kb::reason::{self, Proof};
-use kurt_kb::{Kind, KnowledgeBase};
+use kurt_kb::{Kind, KnowledgeBase, nl};
 use kurt_kernel::{Justification, Term};
 use kurt_logic::Model;
 use serde::{Deserialize, Serialize};
@@ -561,13 +561,32 @@ pub async fn atlas(State(s): State<Shared>, Json(b): Json<AtlasBody>) -> ApiResu
     .await
 }
 
-/// Only the part that depends on the hypotheses.
-pub async fn atlas_state(State(s): State<Shared>, Json(b): Json<AtlasBody>) -> ApiResult<Value> {
+#[derive(Debug, Deserialize)]
+pub struct StateBody {
+    #[serde(default)]
+    hypotheses: Vec<String>,
+    /// One more assumption, in words or as an atom: `P = NP`, `holds(io)`.
+    assume: Option<String>,
+}
+
+/// Only the part that depends on the hypotheses, with `assumed`, the
+/// hypotheses and what they say.
+pub async fn atlas_state(State(s): State<Shared>, Json(b): Json<StateBody>) -> ApiResult<Value> {
     blocking(move || {
         let base = s.atlas.get_or_init(|| build(&s.kb));
-        let hyps = reason::parse_hypotheses(&b.hypotheses).map_err(ApiError::bad)?;
+        let mut hyps = reason::parse_hypotheses(&b.hypotheses).map_err(ApiError::bad)?;
+        if let Some(text) = &b.assume {
+            let more = nl::read_assumptions(&s.kb, text).map_err(|part| {
+                ApiError::bad(format!("“{part}” is no assumption Kurt can read. Try “P = NP” or “LWE is easy”."))
+            })?;
+            hyps.extend(more);
+        }
+        let mut seen = BTreeSet::new();
+        hyps.retain(|h| seen.insert(h.pretty()));
         let model = s.kb.model_with(&hyps).map_err(ApiError::bad)?;
-        Ok(Json(state(&s.kb, base, &model, hyps.is_empty())))
+        let mut out = state(&s.kb, base, &model, hyps.is_empty());
+        out["assumed"] = super::kb::assumed(&s.kb, &hyps).into();
+        Ok(Json(out))
     })
     .await
 }

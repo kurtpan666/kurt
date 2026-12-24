@@ -38,11 +38,14 @@ public func scriptParts(_ s: String, prose: Bool = false) -> [ScriptPart] {
                 }
             } else {
                 var j = i + 1
-                if j < chars.count && (chars[j] == "+" || chars[j] == "-") { j += 1 }
+                let signed = j < chars.count && (chars[j] == "+" || chars[j] == "-")
+                if signed { j += 1 }
                 let start = j
                 while j < chars.count && (chars[j].isLetter || chars[j].isNumber || chars[j] == "′" || chars[j] == "*") { j += 1 }
                 let isName = prose && c == "_" && j - start > 2 && text.reversed().prefix(while: \.isLetter).count > 2
-                if j > start && !isName {
+                // A sign on its own is one too, as in `f^+`, but not in `x^-y`.
+                let sign = signed && c == "^" && (j == chars.count || !"([{\\".contains(chars[j]))
+                if (j > start && !isName) || (j == start && sign) {
                     body = String(chars[(i + 1)..<j])
                     end = j
                 }

@@ -192,10 +192,10 @@ struct GamesPane: View {
                     }
                 }
             }
-            if !r["concrete"].isNull { concrete(r["concrete"]) }
             ForEach(r["warnings"].strings, id: \.self) { w in
                 Label(w, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Color.warn)
             }
+            findings(r)
             HStack(spacing: 14) {
                 Button("EasyCrypt skeleton") { workspace.newFile(Paths.join(model.dir, "\(r["name"].str).ec"), r["easycrypt"].str) }
                 if let smt = r["smtlib"].string {
@@ -218,6 +218,16 @@ struct GamesPane: View {
         .padding(20)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.panel))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rule))
+    }
+
+    /// What the proof leaves: security, open obligations, and how far the
+    /// check itself can be relied on.
+    @ViewBuilder
+    private func findings(_ r: JSON) -> some View {
+        if !r["concrete"].isNull { concrete(r["concrete"]) }
+        if !r["margins"].isNull { MarginsView(margins: r["margins"]) }
+        if !r["steps"].array.isEmpty { ProofObligations(steps: r["steps"].array) { line in model.goto(line: line) } }
+        if !r["planted"].array.isEmpty { PlantedErrors(planted: r["planted"].array) { line in model.goto(line: line) } }
     }
 
     private func concrete(_ c: JSON) -> some View {

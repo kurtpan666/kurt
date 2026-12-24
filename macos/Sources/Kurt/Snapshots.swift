@@ -51,11 +51,44 @@ enum Snapshots {
             w.choosePaper(hit.id)
             await pause(2)
             shoot(name, out)
+            if filter.order == .active { await discussion(w, out) }
         }
         w.papers.narrow { $0 = PaperFilter() }
         w.home()
         await pause(2)
         shoot("24-desk-papers", out)
+    }
+
+    /// What people say of the paper that was talked about last, as the site
+    /// has it now.
+    private static func discussion(_ w: Workspace, _ out: URL) async {
+        guard let engine = w.engine, let id = w.papers.hits.first?.id else { return }
+        do {
+            let r = try await engine.get("/api/corpus/comments", ["id": id])
+            say("discussion of \(id): \(r["comments"].array.count) comments, read \(r["read_at"].str); \(r["error"].string ?? "no problem")")
+        } catch {
+            say("discussion of \(id): \(error.localizedDescription)")
+        }
+        scroll(to: 1)
+        await pause(1)
+        shoot("22b-paper-discussion", out)
+    }
+
+    /// Bringing a paper of the library into the folder, and reading it.
+    private static func reading(_ w: Workspace, _ out: URL) async {
+        guard let engine = w.engine,
+              let r = try? await engine.get("/api/corpus/search", ["q": "Nova recursive folding schemes", "limit": "1"]),
+              case let paper = r["hits"][0]["paper"], !paper["pdf_url"].str.isEmpty else { return say("no paper to download") }
+        await w.openPDF(of: paper)
+        await pause(10)
+        guard let pdf = w.document as? PdfModel, let a = pdf.analysis else {
+            return say("\(paper["id"].str) was not read: \(w.toasts.last?.message ?? "no message")")
+        }
+        say("\(paper["id"].str): \(pdf.path), \(a["elements"].array.count) statements")
+        w.document?.commands.first { $0.label.hasPrefix("Show the paper") }?.run()
+        await pause(2)
+        shoot("27-paper-read", out)
+        w.inspectorShown = false
     }
 
     /// Finding a paper from a document, and citing it where the cursor is.
@@ -102,16 +135,30 @@ enum Snapshots {
         shoot("04-pdf", out)
         if let pdf = w.document as? PdfModel, let a = pdf.analysis,
            let bad = a["elements"].array.first(where: { Verdict.of(a, $0["id"].str).cls == .bad }) {
-            pdf.gotoElement(bad["id"].str)
+            pdf.locate(bad, in: a)
             pdf.showStatement(bad["id"].str)
             await pause(3)
             shoot("04b-pdf-statement", out)
+            // The statement with the longest proof, and how it goes.
+            let length = { (id: String) in a["reading"]["statements"][id]["steps"].array.count }
+            if let long = a["elements"].array.max(by: { length($0["id"].str) < length($1["id"].str) }) {
+                pdf.locate(long, in: a)
+                pdf.showStatement(long["id"].str)
+                await pause(3)
+                shoot("04c-pdf-proof", out)
+                scroll(to: 1, inspector: true)
+                await pause(1)
+                shoot("04d-pdf-proof-end", out)
+            }
         }
         w.inspectorShown = false
 
         w.open("kurt-example/hiding.hop")
         await pause(3)
         shoot("05-hop", out)
+        scroll(to: 1)
+        await pause(1)
+        shoot("05b-hop-security", out)
 
         w.open("kurt-example/handshake.anb")
         await pause(3)
@@ -142,6 +189,10 @@ enum Snapshots {
         w.ask("Does iO plus one-way functions give public-key encryption?")
         await pause(4)
         shoot("09-answer", out)
+        scroll(to: 1)
+        await pause(1)
+        shoot("09b-answer-evidence", out)
+        await reading(w, out)
 
         NSApp.appearance = NSAppearance(named: .darkAqua)
         w.open("kurt-example/paper.tex")
@@ -154,6 +205,26 @@ enum Snapshots {
         try? Data().write(to: out.appendingPathComponent("done"))
         await pause(0.5)
         NSApp.terminate(nil)
+    }
+
+    /// Scrolls what fills the window, or the inspector beside it: 0 is the
+    /// top, 1 the end.
+    private static func scroll(to part: CGFloat, inspector: Bool = false) {
+        guard let content = NSApp.keyWindow?.contentView else { return }
+        var found: NSScrollView?
+        func size(_ s: NSScrollView) -> CGFloat { s.frame.width * s.frame.height }
+        func look(_ v: NSView) {
+            if let s = v as? NSScrollView, let d = s.documentView, d.frame.height > s.contentSize.height + 1 {
+                let aside = s.convert(s.bounds, to: nil).minX > content.bounds.width * 0.6
+                if aside == inspector, found.map({ size($0) < size(s) }) ?? true { found = s }
+            }
+            v.subviews.forEach(look)
+        }
+        look(content)
+        guard let found, let d = found.documentView else { return }
+        let rest = d.frame.height - found.contentSize.height
+        found.contentView.scroll(to: NSPoint(x: 0, y: d.isFlipped ? rest * part : rest * (1 - part)))
+        found.reflectScrolledClipView(found.contentView)
     }
 
     /// The window as the screen shows it, through `screencapture`; failing

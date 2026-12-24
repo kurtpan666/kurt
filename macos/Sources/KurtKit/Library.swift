@@ -230,12 +230,10 @@ public enum Citing {
             if (keys(typed) + keys(rest)).contains(key) { return Insertion(at: at, text: "", cursor: at) }
             let head = typed.trimmingCharacters(in: .whitespaces)
             var text = head.isEmpty || head.hasSuffix(",") ? key : "," + key
-            if closed == nil {
-                text += "}"
-            } else if let next = rest.first(where: { !$0.isWhitespace }), next != "," {
-                text += ","
-            }
-            return Insertion(at: at, text: text, cursor: at + (text as NSString).length)
+            if closed == nil { text += "}" }
+            let cursor = at + (text as NSString).length
+            if closed != nil, let next = rest.first(where: { !$0.isWhitespace }), next != "," { text += "," }
+            return Insertion(at: at, text: text, cursor: cursor)
         }
         if let r = before.range(of: command + #"\}$"#, options: .regularExpression), let brace = before[r].lastIndex(of: "{") {
             let there = keys(before[before.index(after: brace)...].dropLast())

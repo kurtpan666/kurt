@@ -316,6 +316,16 @@ async fn the_atlas_and_the_tools() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["status"]["pke"], "holds");
     assert_eq!(v["status"]["owf"], "holds");
+    assert_eq!(v["assumed"], json!([{ "atom": "holds(lwe)", "text": "Learning with errors is hard" }]));
+
+    // An assumption can be added in words.
+    let body = json!({ "hypotheses": ["holds(lwe)"], "assume": "P ≠ NP, LWE is hard" });
+    let (s, v) = call(&app, "POST", "/api/atlas/state", Some(body)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let atoms: Vec<&str> = v["assumed"].as_array().unwrap().iter().map(|a| a["atom"].as_str().unwrap()).collect();
+    assert_eq!(atoms, ["holds(lwe)", "not_subset(np, p)"]);
+    let (s, v) = call(&app, "POST", "/api/atlas/state", Some(json!({ "assume": "the moon is cheese" }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
 
     // What is known between two concepts comes with derivations and the
     // edges they walk along.

@@ -138,6 +138,7 @@ struct OmniField: View {
     var large = false
     var onRun: () -> Void = {}
     @FocusState private var focused: Bool
+    @State private var fresh = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -168,6 +169,14 @@ struct OmniField: View {
         .onAppear {
             model.update(workspace)
             DispatchQueue.main.async { focused = true }
+        }
+        .onChange(of: focused) {
+            // A field selects its text when it gets the focus. What it was
+            // opened with is there to be continued, not to be typed over.
+            guard focused, fresh else { return }
+            fresh = false
+            guard !model.query.isEmpty else { return }
+            DispatchQueue.main.async { NSApp.sendAction(#selector(NSResponder.moveToEndOfDocument(_:)), to: nil, from: nil) }
         }
         .onChange(of: workspace.files) { model.update(workspace) }
     }

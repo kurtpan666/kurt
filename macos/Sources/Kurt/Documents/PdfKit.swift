@@ -214,6 +214,26 @@ final class KurtPDFView: PDFView {
         go(to: PDFDestination(page: page, at: CGPoint(x: pb.minX, y: pb.maxY - CGFloat(fraction) * pb.height + 30)))
     }
 
+    /// The first of `phrases` that stands on `pages`, in this order, below
+    /// `heading` on the page where that is. Lines may break within a phrase.
+    func passage(_ phrases: [String], pages: ClosedRange<Int>, after heading: String) -> PDFSelection? {
+        guard let doc = document else { return nil }
+        let texts = pages.compactMap { n -> (page: PDFPage, text: String, from: String.Index)? in
+            guard n > 0, let page = doc.page(at: n - 1), let text = page.string else { return nil }
+            let from = n == pages.lowerBound ? text.range(of: heading)?.upperBound : nil
+            return (page, text, from ?? text.startIndex)
+        }
+        for phrase in phrases {
+            let pattern = ReadingText.pattern(phrase)
+            for t in texts {
+                if let r = t.text.range(of: pattern, options: [.regularExpression, .caseInsensitive], range: t.from..<t.text.endIndex) {
+                    return t.page.selection(for: NSRange(r, in: t.text))
+                }
+            }
+        }
+        return nil
+    }
+
     /// Briefly marks a box given in points from the page's top left.
     func flash(page number: Int, x: Double, y: Double, width: Double, height: Double) {
         guard let doc = document, let page = doc.page(at: max(0, number - 1)) else { return }

@@ -190,8 +190,18 @@ final class PdfModel: DocumentModel {
 
     override func goto(line: Int) {}
 
-    func gotoElement(_ id: String) {
-        if let p = places[id] { view.scroll(toPage: p.page, fraction: p.y) }
+    override func locate(_ element: JSON, in analysis: JSON) {
+        if let p = places[element["id"].str] { view.scroll(toPage: p.page, fraction: p.y) }
+    }
+
+    override func reveal(_ sentence: String, in element: JSON, of analysis: JSON) {
+        let proof = element["proof"]
+        let first = element["page"].int ?? proof["page"].int ?? 1
+        let last = max(first, proof["end_page"].int ?? proof["page"].int ?? first)
+        let found = view.passage(ReadingText.needles(sentence), pages: first...last, after: element["heading"].str.components(separatedBy: " (")[0])
+        guard let found else { return locate(element, in: analysis) }
+        view.go(to: found)
+        view.setCurrentSelection(found, animate: true)
     }
 
     private func analyze() async {

@@ -269,20 +269,59 @@ fn split_hypotheses(q: &str) -> (Vec<String>, String) {
     (hyps, main.join(", "))
 }
 
+/// Reads what someone assumes, one statement or several, separated by commas
+/// or semicolons: words such as "P = NP" or "iO and one-way functions
+/// exist", and atoms such as `subset(np, p)` as they are. The error is the
+/// part that says nothing Kurt knows of.
+pub fn read_assumptions(kb: &KnowledgeBase, text: &str) -> Result<Vec<Term>, String> {
+    let text = normalize(text);
+    let mut parts = vec![String::new()];
+    let mut depth = 0i32;
+    for c in text.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if c == ';' || (c == ',' && depth <= 0) {
+            parts.push(String::new());
+        } else if let Some(p) = parts.last_mut() {
+            p.push(c);
+        }
+    }
+    let mut out: Vec<Term> = Vec::new();
+    for part in parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        let atoms = if looks_like_query(part) { vec![part.to_string()] } else { parse_statements(kb, part) };
+        let read = crate::reason::parse_hypotheses(&atoms).ok().filter(|t| !t.is_empty());
+        for t in read.ok_or_else(|| part.to_string())? {
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Parses statements such as "P = NP", "NP ⊆ BPP", "OWFs exist",
 /// "key agreement does not exist", "LWE is hard" into hypotheses. Several
 /// statements may be joined by "and" or "but".
 fn parse_statements(kb: &KnowledgeBase, clause: &str) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out: Vec<Term> = Vec::new();
     for rel in class_relations(kb, clause) {
-        match rel {
-            Relation::Subset(a, b) => out.push(format!("subset({a}, {b})")),
-            Relation::NotSubset(a, b) => out.push(format!("not_subset({a}, {b})")),
-        }
+        let (predicate, a, b) = match &rel {
+            Relation::Subset(a, b) => ("subset", a, b),
+            Relation::NotSubset(a, b) => ("not_subset", a, b),
+        };
+        out.push(Term::app(predicate, vec![Term::sym(a), Term::sym(b)]));
     }
     if !out.is_empty() {
-        return out;
+        // P = NP assumes one inclusion; the other is known.
+        if out.iter().any(|t| !kb.holds(t)) {
+            out.retain(|t| !kb.holds(t));
+        }
+        return out.iter().map(Term::pretty).collect();
     }
+    let mut out = Vec::new();
     let lower = clause.to_lowercase();
     if lower.contains("quantum") {
         out.push("quantum_adversary".into());
@@ -488,7 +527,11 @@ fn describe(kb: &KnowledgeBase, intent: &Intent, hyps: &[String]) -> String {
         Intent::Unknown => "Not understood; try a Kurt Logic query such as implies(owf, X).".into(),
     };
     if !hyps.is_empty() {
-        s.push_str(&format!(" Assuming: {}.", hyps.join(", ")));
+        let said: Vec<String> = hyps
+            .iter()
+            .map(|h| Term::parse(h).map_or_else(|_| h.clone(), |t| crate::maps::render_fact(kb, &t)))
+            .collect();
+        s.push_str(&format!(" Assuming: {}.", said.join("; ")));
     }
     s
 }
@@ -553,5 +596,20 @@ mod tests {
 
         let i = interpret(&kb, "Is P ≠ NP?");
         assert_eq!(i.query.as_deref(), Some("not_subset(np, p)"));
+    }
+
+    #[test]
+    fn reads_what_someone_assumes() {
+        let kb = kb();
+        let read =
+            |text: &str| read_assumptions(&kb, text).map(|v| v.iter().map(Term::pretty).collect::<Vec<_>>().join("; "));
+        assert_eq!(read("P = NP").as_deref(), Ok("subset(np, p)"));
+        assert_eq!(read("P ≠ NP").as_deref(), Ok("not_subset(np, p)"));
+        assert_eq!(read("iO and one-way functions exist").as_deref(), Ok("holds(io); holds(owf)"));
+        assert_eq!(read("LWE is easy, holds(ddh)").as_deref(), Ok("fails(lwe); holds(ddh)"));
+        assert_eq!(read("subset(np, bpp); OWF; one-way functions").as_deref(), Ok("subset(np, bpp); holds(owf)"));
+        assert_eq!(read("").as_deref(), Ok(""));
+        assert_eq!(read("P = NP, the moon is cheese"), Err("the moon is cheese".into()));
+        assert_eq!(read("holds(X)"), Err("holds(X)".into()), "an assumption has no variables");
     }
 }

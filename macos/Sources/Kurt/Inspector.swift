@@ -345,6 +345,8 @@ struct SketchView: View {
     }
 }
 
+/// One statement of a paper, closely read: how it stands in the paper and
+/// against the knowledge base, its proof step by step, and what it rests on.
 struct StatementPage: View {
     let analysis: JSON
     let id: String
@@ -352,123 +354,243 @@ struct StatementPage: View {
     @Environment(Workspace.self) private var workspace
 
     var body: some View {
-        let elements = analysis["elements"].array
-        if let e = elements.first(where: { $0["id"].string == id }) {
-            let report = analysis["claims"].array.first { $0["claim"]["element"].string == id }
-            let sketch = analysis["game_sketches"].array.first { $0["element"].string == id }
-            let edges = analysis["graph"]["edges"].array
-            let uses = edges.filter { $0["to"].string == id }.map { $0["from"].str }
-            let usedBy = edges.filter { $0["from"].string == id }.map { $0["to"].str }
-            let heading = { (x: String) in elements.first { $0["id"].string == x }?["heading"].string ?? x }
+        if let e = element(id) {
+            let guide = analysis["reading"]["statements"][id]
             VStack(alignment: .leading, spacing: 14) {
-                PageTitle(text: e["heading"].str)
-                let statement = e["statement"].str
-                scripted(statement.count > 520 ? String(statement.prefix(520)) + "…" : statement, size: 15)
-                    .foregroundStyle(Color.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .padding(.leading, 12)
-                    .overlay(alignment: .leading) { Rectangle().fill(Color.rule).frame(width: 2) }
-                if let report { ClaimView(report: report) }
-                if let sketch {
-                    SectionTitle("Games")
-                    SketchView(sketch: sketch, dir: dir)
-                }
-                if e["proof"].isNull && ["theorem", "lemma", "corollary", "proposition", "claim"].contains(e["kind"].str) {
-                    Label("No proof of this statement was found in the paper.", systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
-                }
-                if !uses.isEmpty {
-                    SectionTitle("Relies on")
-                    Chips(items: uses.map { ChipItem(id: $0, label: heading($0)) }) { x in jump(x) }
-                }
-                if !usedBy.isEmpty {
-                    SectionTitle("Used by")
-                    Chips(items: usedBy.map { ChipItem(id: $0, label: heading($0)) }) { x in jump(x) }
-                }
-                let concepts = unique(e["concepts"].strings + e["proof_concepts"].strings)
-                if !concepts.isEmpty {
-                    SectionTitle("Concepts")
-                    Chips(items: concepts.prefix(14).map { ChipItem(id: $0, label: $0) }) { workspace.showConcept($0, push: true) }
-                }
+                head(e, guide)
+                check(e, guide)
+                proof(e, guide)
+                supports(e, guide)
             }
         } else {
             Text("This statement is no longer in the paper.").foregroundStyle(.secondary)
         }
     }
 
-    private func jump(_ x: String) {
-        if let tex = workspace.document as? TexModel {
-            let e = analysis["elements"].array.first { $0["id"].string == x }
-            if let file = e?["anchor"]["file"].int, let line = e?["anchor"]["line"].int {
-                let f = analysis["files"][file].str
-                if f == tex.path { tex.goto(line: line) } else { workspace.open(f, line: line) }
+    @ViewBuilder
+    private func head(_ e: JSON, _ guide: JSON) -> some View {
+        let statement = e["statement"].str
+        PageTitle(text: e["heading"].str)
+        scripted(statement.count > 520 ? String(statement.prefix(520)) + "…" : statement, size: 15)
+            .foregroundStyle(Color.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .padding(.leading, 12)
+            .overlay(alignment: .leading) { Rectangle().fill(Color.rule).frame(width: 2) }
+        if !guide["standing"].str.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                FootingMark(name: guide["footing"].str)
+                Text(guide["standing"].str).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-        } else if let pdf = workspace.document as? PdfModel {
-            pdf.gotoElement(x)
         }
-        workspace.show(.statement(analysis: analysis, id: x, dir: dir))
+    }
+
+    /// What to look at, and what the knowledge base says of the claim.
+    @ViewBuilder
+    private func check(_ e: JSON, _ guide: JSON) -> some View {
+        let notes = guide["notes"].array
+        if !notes.isEmpty {
+            SectionTitle("Look closely")
+            ReadingNotes(notes: notes) { n in
+                if let q = n["quote"].string { workspace.document?.reveal(q, in: e, of: analysis) } else { workspace.document?.locate(e, in: analysis) }
+            }
+        }
+        if let report = analysis["claims"].array.first(where: { $0["claim"]["element"].string == id }) {
+            SectionTitle("Against what is known")
+            ClaimView(report: report)
+        }
+    }
+
+    @ViewBuilder
+    private func proof(_ e: JSON, _ guide: JSON) -> some View {
+        let steps = guide["steps"].array
+        let places = guide["hypotheses"].array
+        if !steps.isEmpty {
+            SectionTitle("The proof, step by step")
+            ProofSteps(steps: steps, heading: heading, cited: analysis["cited"], reveal: { s in
+                workspace.document?.reveal(s["text"].str, in: e, of: analysis)
+            }, jump: jump)
+        }
+        if !places.isEmpty {
+            SectionTitle("Where the hypotheses enter")
+            HypothesisPlaces(places: places, heading: heading) { i in
+                workspace.document?.reveal(steps[min(i, steps.count - 1)]["text"].str, in: e, of: analysis)
+            }
+        }
+        if let sketch = analysis["game_sketches"].array.first(where: { $0["element"].string == id }) {
+            SectionTitle("Games")
+            SketchView(sketch: sketch, dir: dir)
+        }
+    }
+
+    @ViewBuilder
+    private func supports(_ e: JSON, _ guide: JSON) -> some View {
+        if !guide["rests_on"].array.isEmpty {
+            SectionTitle("Rests on")
+            RestsOn(supports: guide["rests_on"].array, jump: jump)
+        }
+        if !guide["imports"].array.isEmpty {
+            SectionTitle("Takes from the literature")
+            ImportedWorks(keys: guide["imports"].strings, analysis: analysis)
+        }
+        if !guide["used_by"].array.isEmpty {
+            SectionTitle("Used by")
+            Chips(items: guide["used_by"].strings.map { ChipItem(id: $0, label: heading($0)) }) { x in jump(x) }
+        }
+        let concepts = unique(e["concepts"].strings + e["proof_concepts"].strings)
+        if !concepts.isEmpty {
+            SectionTitle("Concepts")
+            Chips(items: concepts.prefix(14).map { ChipItem(id: $0, label: name($0)) }) { workspace.showConcept($0, push: true) }
+        }
+    }
+
+    private func element(_ x: String) -> JSON? { analysis["elements"].array.first { $0["id"].string == x } }
+    private func heading(_ x: String) -> String { (element(x)?["heading"].string ?? x).components(separatedBy: " (")[0] }
+    private func name(_ x: String) -> String { analysis["concepts"].array.first { $0["id"].string == x }?["name"].string ?? x }
+
+    private func jump(_ x: String) {
+        if let e = element(x) { workspace.document?.locate(e, in: analysis) }
+        workspace.show(.statement(analysis: analysis, id: x, dir: dir), push: true)
     }
 }
 
-/// The whole paper at a glance: verdicts, advice, concepts, directions.
+/// The whole paper at a glance: what it proves and how that stands, what to
+/// look at closely, the works it leans on, advice, concepts, directions.
 struct OverviewPage: View {
     let analysis: JSON
     let dir: String
     @Environment(Workspace.self) private var workspace
 
     var body: some View {
-        let flagged = analysis["elements"].array.map { ($0, Verdict.of(analysis, $0["id"].str)) }.filter { $0.1.cls != .none }
         VStack(alignment: .leading, spacing: 14) {
             PageTitle(text: analysis["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "Paper", subtitle: analysis["authors"].strings.joined(separator: ", "))
-            if !flagged.isEmpty {
-                SectionTitle("Statements")
-                ForEach(Array(flagged.enumerated()), id: \.offset) { _, x in
-                    Button {
-                        let id = x.0["id"].str
-                        if let pdf = workspace.document as? PdfModel { pdf.gotoElement(id) }
-                        if let tex = workspace.document as? TexModel, let line = x.0["anchor"]["line"].int, analysis["files"][x.0["anchor"]["file"].int ?? -1].string == tex.path { tex.goto(line: line) }
-                        workspace.show(.statement(analysis: analysis, id: id, dir: dir), push: true)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Badge(text: x.1.word, cls: x.1.cls.rawValue)
-                            Text(x.0["heading"].str).font(.callout)
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            if !analysis["advice"].array.isEmpty {
-                SectionTitle("Advice")
-                AdviceView(items: analysis["advice"].array)
-            }
-            if !analysis["directions"].array.isEmpty {
-                SectionTitle("Directions")
-                ForEach(Array(analysis["directions"].array.prefix(6).enumerated()), id: \.offset) { _, d in
-                    DisclosureGroup(d["title"].str) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(d["text"].str).font(.callout).fixedSize(horizontal: false, vertical: true)
-                            Chips(items: d["concepts"].strings.prefix(5).map { ChipItem(id: $0, label: $0) }) { workspace.showConcept($0, push: true) }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .font(.callout)
-                }
-            }
-            let concepts = Array(analysis["concepts"].array.prefix(26))
-            if !concepts.isEmpty {
-                SectionTitle("Concepts")
-                Chips(items: concepts.map { ChipItem(id: $0["id"].str, label: $0["name"].str, help: "\($0["kind"].str) · \($0["count"].int ?? 0)×") }) { workspace.showConcept($0, push: true) }
-                Button { workspace.showAtlas(footprint: analysis["concepts"].array.map { $0["id"].str }) } label: {
-                    Label("Footprint in the Atlas", systemImage: "point.3.connected.trianglepath.dotted")
-                }
-                .controlSize(.small)
-            }
+            record
+            results
+            notes
+            remarks
+            concepts
             ForEach(analysis["warnings"].strings, id: \.self) { w in
                 Label(w, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Color.warn)
             }
         }
+    }
+
+    /// What the library has on this very paper.
+    @ViewBuilder
+    private var record: some View {
+        let p = analysis["record"]
+        if !p.isNull {
+            PaperReports(paper: p)
+            Button { workspace.show(.paper(p["id"].str), push: true) } label: {
+                Label("\(PaperText.place(p)) · in the library", systemImage: "books.vertical")
+            }
+            .buttonStyle(.link)
+            .font(.callout)
+        }
+    }
+
+    /// The main results, then every other statement with a verdict.
+    @ViewBuilder
+    private var results: some View {
+        let reading = analysis["reading"]
+        let main = reading["main"].strings
+        let all = analysis["elements"].array
+        let first = main.prefix(8).compactMap { id in all.first { $0["id"].string == id } }
+        let flagged = all.filter { !main.prefix(8).contains($0["id"].str) && Verdict.of(analysis, $0["id"].str).cls != .none }
+        if !first.isEmpty {
+            SectionTitle(first.count == 1 ? "Main result" : "Main results")
+            ForEach(Array(first.enumerated()), id: \.offset) { _, e in row(e, detail: true) }
+            let summary = Footing.summary(reading["footing"])
+            if !summary.isEmpty {
+                Text("Of the statements, \(summary).").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if !flagged.isEmpty {
+            SectionTitle(first.isEmpty ? "Statements" : "Other statements")
+            ForEach(Array(flagged.enumerated()), id: \.offset) { _, e in row(e, detail: false) }
+        }
+    }
+
+    private func row(_ e: JSON, detail: Bool) -> some View {
+        let id = e["id"].str
+        let v = Verdict.of(analysis, id)
+        return Button { open(id) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(e["heading"].str).font(.callout.weight(detail ? .semibold : .regular)).lineLimit(1)
+                    if v.cls != .none { Badge(text: v.word, cls: v.cls.rawValue) }
+                    if let f = Footing(rawValue: analysis["reading"]["statements"][id]["footing"].str), f.verdict.cls == .open {
+                        Badge(text: f.verdict.word, cls: f.verdict.cls.rawValue)
+                    }
+                    Spacer(minLength: 0)
+                }
+                if detail {
+                    scripted(e["snippet"].str, size: 13)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var notes: some View {
+        let notes = analysis["reading"]["notes"].array
+        let imports = analysis["reading"]["imports"].array.map { $0["key"].str }
+        if !notes.isEmpty {
+            SectionTitle("Look closely")
+            ReadingNotes(notes: notes, heading: heading) { n in open(n["element"].str) }
+        }
+        if !imports.isEmpty {
+            SectionTitle("Takes from the literature")
+            ImportedWorks(keys: imports, analysis: analysis)
+        }
+    }
+
+    @ViewBuilder
+    private var remarks: some View {
+        if !analysis["advice"].array.isEmpty {
+            SectionTitle("Advice")
+            AdviceView(items: analysis["advice"].array)
+        }
+        if !analysis["directions"].array.isEmpty {
+            SectionTitle("Directions")
+            ForEach(Array(analysis["directions"].array.prefix(6).enumerated()), id: \.offset) { _, d in
+                DisclosureGroup(d["title"].str) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(d["text"].str).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Chips(items: d["concepts"].strings.prefix(5).map { ChipItem(id: $0, label: $0) }) { workspace.showConcept($0, push: true) }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .font(.callout)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var concepts: some View {
+        let concepts = Array(analysis["concepts"].array.prefix(26))
+        if !concepts.isEmpty {
+            SectionTitle("Concepts")
+            Chips(items: concepts.map { ChipItem(id: $0["id"].str, label: $0["name"].str, help: "\($0["kind"].str) · \($0["count"].int ?? 0)×") }) { workspace.showConcept($0, push: true) }
+            Button { workspace.showAtlas(footprint: analysis["concepts"].array.map { $0["id"].str }) } label: {
+                Label("Footprint in the Atlas", systemImage: "point.3.connected.trianglepath.dotted")
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func heading(_ x: String) -> String {
+        (analysis["elements"].array.first { $0["id"].string == x }?["heading"].string ?? x).components(separatedBy: " (")[0]
+    }
+
+    private func open(_ id: String) {
+        if let e = analysis["elements"].array.first(where: { $0["id"].string == id }) { workspace.document?.locate(e, in: analysis) }
+        workspace.show(.statement(analysis: analysis, id: id, dir: dir), push: true)
     }
 }
 

@@ -122,6 +122,24 @@ final class TexModel: DocumentModel {
         }
     }
 
+    override func locate(_ element: JSON, in analysis: JSON) { show(element["anchor"], of: analysis) }
+
+    override func reveal(_ sentence: String, in element: JSON, of analysis: JSON) {
+        let proof = element["proof"]["anchor"]
+        show(proof.isNull ? element["anchor"] : proof, of: analysis, sentence: sentence)
+    }
+
+    /// Goes to a passage of the source, in this file or another one, and to
+    /// the line of `sentence` in it when its words are found there.
+    private func show(_ anchor: JSON, of analysis: JSON, sentence: String = "") {
+        guard let file = anchor["file"].int, let line = anchor["line"].int else { return }
+        let source = analysis["files"][file].str
+        guard source == path else { return workspace.open(source, line: line) }
+        let at = editor.flatMap { ReadingText.line(of: sentence, in: $0.text, lines: line...max(line, anchor["end_line"].int ?? line)) } ?? line
+        goto(line: at)
+        preview.sync(line: at, force: true)
+    }
+
     /// Statements of this file by the line they start on.
     private func statementsByLine() -> [Int: JSON] {
         guard let analysis else { return [:] }

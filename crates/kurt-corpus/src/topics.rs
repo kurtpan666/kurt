@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use kurt_kb::maps::render_fact;
 use kurt_kb::{Kind, KnowledgeBase};
 use kurt_kernel::Term;
 use serde::Serialize;
@@ -231,7 +232,7 @@ pub fn facts_citing(kb: &KnowledgeBase, key: &str) -> Vec<CitingFact> {
             out.push(CitingFact {
                 id: f.id.clone(),
                 statement: f.atom.pretty(),
-                display: describe(kb, &f.atom),
+                display: render_fact(kb, &f.atom),
                 concepts: syms,
                 rule: false,
             });
@@ -253,42 +254,11 @@ pub fn facts_citing(kb: &KnowledgeBase, key: &str) -> Vec<CitingFact> {
                 } else {
                     format!("{} :- {}", r.head.pretty(), body.join(", "))
                 },
-                display: describe(kb, &r.head),
+                display: render_fact(kb, &r.head),
                 concepts: syms,
                 rule: true,
             });
         }
     }
     out
-}
-
-/// "implies(owf, prg)" → "One-way functions → Pseudorandom generators".
-fn describe(kb: &KnowledgeBase, t: &Term) -> String {
-    match t {
-        Term::App(f, args) if args.len() == 2 => {
-            let (a, b) = (kb.display(&args[0]), kb.display(&args[1]));
-            let rel = match f.as_ref() {
-                "implies" => "implies",
-                "implies_bb" => "implies (black-box)",
-                "bb_separated" => "has no black-box construction of",
-                "subset" => "is contained in",
-                "proper_subset" => "is strictly contained in",
-                "not_subset" => "is not contained in",
-                "equal" | "equivalent" => "is equivalent to",
-                "complement" => "has complement class",
-                "complete" => "is complete for",
-                "member" => "is a member of",
-                "joint_implies" => "jointly imply",
-                "barrier" => "is a barrier for",
-                "based_on" => "is based on",
-                "uses" => "uses",
-                "formalized" => "is formalized in",
-                "notion_implies" => "implies the notion",
-                "has_notion" => "achieves",
-                other => other,
-            };
-            format!("{a} {rel} {b}")
-        }
-        _ => kb.display(t),
-    }
 }

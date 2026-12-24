@@ -19,6 +19,8 @@ struct AtlasScreen: View {
     @Environment(Workspace.self) private var workspace
     @State private var canvas = AtlasCanvas(backdrop: false)
     @State private var assume = ""
+    /// What the assumptions say, by atom.
+    @State private var words: [String: String] = [:]
     @State private var worlds: JSON = []
     @State private var contradictions: [JSON] = []
     @State private var loaded = false
@@ -65,7 +67,8 @@ struct AtlasScreen: View {
     private func focus() {
         guard loaded, let id = workspace.atlasFocus else { return }
         workspace.atlasFocus = nil
-        if canvas.focusOn(id) != nil { workspace.showConcept(id) } else { workspace.showConcept(id) }
+        _ = canvas.focusOn(id)
+        workspace.showConcept(id)
     }
 
     private func footprint() {
@@ -90,19 +93,23 @@ struct AtlasScreen: View {
     }
 
     private func apply(_ state: JSON, animate: Bool) {
+        let assumed = state["assumed"].array
+        words = Dictionary(assumed.map { ($0["atom"].str, $0["text"].str) }, uniquingKeysWith: { a, _ in a })
+        workspace.hypotheses = assumed.map { $0["atom"].str }
         canvas.apply(state: state, hypotheses: workspace.hypotheses, animate: animate)
         worlds = state["worlds"]
         contradictions = state["contradictions"].array
     }
 
-    private func refresh() async {
+    /// Works the map out again, with one more assumption if there is one.
+    private func refresh(adding text: String? = nil) async {
         guard let engine = workspace.engine else { return }
         do {
-            let s = try await engine.post("/api/atlas/state", ["hypotheses": .from(workspace.hypotheses)])
+            let s = try await engine.post("/api/atlas/state", ["hypotheses": .from(workspace.hypotheses), "assume": .from(text)])
             apply(s, animate: true)
+            if text != nil { assume = "" }
         } catch {
             workspace.fail(error)
-            if !workspace.hypotheses.isEmpty { workspace.hypotheses.removeLast() }
         }
     }
 
@@ -126,8 +133,8 @@ struct AtlasScreen: View {
                 Text("Assuming").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
             ForEach(Array(workspace.hypotheses.enumerated()), id: \.offset) { i, h in
-                HStack(spacing: 4) {
-                    Text(h).font(.system(size: 12, design: .monospaced))
+                HStack(spacing: 5) {
+                    Text(words[h] ?? h).font(.callout).help(h)
                     Button {
                         workspace.hypotheses.remove(at: i)
                         Task { await refresh() }
@@ -139,17 +146,16 @@ struct AtlasScreen: View {
                 .padding(.vertical, 4)
                 .background(Capsule().fill(Color(nsColor: Palette.hyp).opacity(0.13)))
             }
-            TextField(workspace.hypotheses.isEmpty ? "Assume…  holds(io), subset(np, p)" : "and…", text: $assume)
+            TextField(workspace.hypotheses.isEmpty ? "Assume…  P = NP, or LWE is easy" : "and…", text: $assume)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5, design: .monospaced))
-                .frame(width: 250)
+                .font(.callout)
+                .frame(width: workspace.hypotheses.isEmpty ? 230 : 120)
                 .onSubmit {
-                    let parts = splitHypotheses(assume)
-                    guard !parts.isEmpty else { return }
-                    workspace.hypotheses += parts
-                    assume = ""
-                    Task { await refresh() }
+                    let text = assume.trimmingCharacters(in: .whitespaces)
+                    guard !text.isEmpty else { return }
+                    Task { await refresh(adding: text) }
                 }
+                .help("In words, or in Kurt Logic as in holds(io), subset(np, p)")
             if workspace.atlasFootprint != nil {
                 HStack(spacing: 4) {
                     Text("Paper footprint").font(.caption)
@@ -222,25 +228,6 @@ struct AtlasScreen: View {
         }
     }
 
-    /// `holds(io), subset(np, p); holds(lwe)` into its parts, commas inside
-    /// parentheses kept.
-    private func splitHypotheses(_ s: String) -> [String] {
-        var out: [String] = []
-        var depth = 0
-        var cur = ""
-        for c in s {
-            if c == "(" { depth += 1 }
-            if c == ")" { depth -= 1 }
-            if (c == "," && depth == 0) || c == ";" {
-                out.append(cur)
-                cur = ""
-            } else {
-                cur.append(c)
-            }
-        }
-        out.append(cur)
-        return out.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
 }
 
 struct AtlasRepresentable: NSViewRepresentable {
