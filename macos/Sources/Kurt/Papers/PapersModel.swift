@@ -56,6 +56,8 @@ final class PapersModel {
 
     @ObservationIgnored private var details: [String: JSON] = [:]
     @ObservationIgnored private var turn = 0
+    /// The filter that the list was read for.
+    @ObservationIgnored private var answered: PaperFilter?
     @ObservationIgnored private let soon = Debouncer(milliseconds: 90)
     private static let page = 100
 
@@ -92,10 +94,14 @@ final class PapersModel {
         guard let engine = workspace?.engine else { return }
         turn += 1
         let mine = turn
+        let asked = filter
+        // Read again, the list stays as long as it was.
+        let limit = asked == answered ? min(max(Self.page, hits.count), 500) : Self.page
         loading = true
         do {
-            let r = try await engine.get("/api/corpus/search", filter.parameters(limit: Self.page, facets: true))
+            let r = try await engine.get("/api/corpus/search", asked.parameters(limit: limit, facets: true))
             guard mine == turn else { return }
+            answered = asked
             hits = r["hits"].array.map { PaperHit($0) }
             total = r["total"].int ?? hits.count
             facets = r["facets"]
@@ -170,8 +176,9 @@ final class PapersModel {
             // Another window or the `kurt` command may have asked just now.
             if r["skipped"].isTrue {
                 problem = r["last_sync"]["error"].string
+                let before = stats
                 await refresh()
-                if loaded { await load() }
+                if stats != before { await self.changed() }
                 return
             }
             problem = r["problem"].string
@@ -179,11 +186,7 @@ final class PapersModel {
             let changed = (r["merge"]["updated"].int ?? 0) + (r["merge"]["removed"].int ?? 0)
             await refresh()
             await workspace.refreshStatus()
-            if added + changed > 0 {
-                details = [:]
-                revision += 1
-                if loaded { await load() }
-            }
+            if added + changed > 0 { await self.changed() }
             if added > 0 {
                 workspace.toast("\(added.formatted()) new paper\(added == 1 ? "" : "s") in the library", action: ("Show", { [weak workspace] in
                     workspace?.showPapers(narrowed: PaperFilter(order: .added))
@@ -199,6 +202,13 @@ final class PapersModel {
             problem = error.localizedDescription
             if !quietly { workspace.fail(error) }
         }
+    }
+
+    /// Reads again what is shown of the library.
+    private func changed() async {
+        details = [:]
+        revision += 1
+        if loaded { await load() }
     }
 
     /// How old a sync may be before Kurt asks again by itself: six hours.

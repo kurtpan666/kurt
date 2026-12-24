@@ -7,6 +7,7 @@ use regex::Regex;
 
 use crate::normalize;
 use crate::paper::Paper;
+use crate::search;
 
 static HEADER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(@\s*[A-Za-z]+\s*[{(]\s*)([^\s,{}()]+)(\s*,)").expect("valid regex"));
@@ -46,13 +47,10 @@ pub fn field(bib: &str, name: &str) -> Option<String> {
     Some(value.trim().to_string()).filter(|v| !v.is_empty())
 }
 
-/// The ASCII letters nearest to a Latin letter ("ß" → "ss", "ø" → "o").
-fn ascii(c: char) -> String {
-    if c.is_ascii() {
-        return c.to_string();
-    }
-    let lower = c.to_lowercase().next().unwrap_or(c);
-    let s = match lower {
+/// The ASCII letters nearest to a Latin letter with an accent, in lower case
+/// ("ß" → "ss", "Ø" → "o").
+pub(crate) fn plain_letter(c: char) -> Option<&'static str> {
+    Some(match c.to_lowercase().next().unwrap_or(c) {
         'à'..='å' | 'ā' | 'ă' | 'ą' | 'ǎ' => "a",
         'æ' => "ae",
         'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
@@ -72,9 +70,8 @@ fn ascii(c: char) -> String {
         'ý' | 'ÿ' => "y",
         'ź' | 'ż' | 'ž' => "z",
         'þ' => "th",
-        _ => "",
-    };
-    s.to_string()
+        _ => return None,
+    })
 }
 
 /// A readable key: the one the knowledge base or the paper's own entry uses,
@@ -98,14 +95,8 @@ pub fn suggest_key(p: &Paper, taken: impl Fn(&str) -> bool) -> String {
         .split(|c: char| !c.is_alphanumeric())
         .find(|w| w.len() >= 3 && w.chars().all(char::is_alphabetic) && !DULL.contains(&w.to_lowercase().as_str()))
         .unwrap_or("paper");
-    let base: String = format!("{surname}{year}{word}")
-        .chars()
-        .map(ascii)
-        .collect::<String>()
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_lowercase();
+    let mut base = search::folded(&format!("{surname}{year}{word}"));
+    base.retain(|c| c.is_ascii_alphanumeric());
     if !taken(&base) {
         return base;
     }

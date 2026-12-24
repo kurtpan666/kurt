@@ -36,12 +36,12 @@ final class PaperBrowser: NSObject {
     @ObservationIgnored let view: WKWebView
     @ObservationIgnored private let start: URL
     @ObservationIgnored private let take: (Data) -> Void
-    @ObservationIgnored private var file: URL?
+    /// Where what is being received goes.
+    private var files: [WKDownload: URL] = [:]
 
     private(set) var loading = true
-    private(set) var receiving = false
     private(set) var address = ""
-    private(set) var problem: String?
+    private(set) var problem: (what: String, why: String)?
     private(set) var canGoBack = false
 
     init(_ start: URL, take: @escaping (Data) -> Void) {
@@ -59,6 +59,8 @@ final class PaperBrowser: NSObject {
         view.allowsMagnification = true
         load()
     }
+
+    var receiving: Bool { !files.isEmpty }
 
     func load() {
         problem = nil
@@ -85,7 +87,7 @@ final class PaperBrowser: NSObject {
         // another one.
         if e.domain == "WebKitErrorDomain" && e.code == 102 { return }
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
-        problem = error.localizedDescription
+        problem = ("The page did not open", error.localizedDescription)
     }
 }
 
@@ -137,27 +139,30 @@ extension PaperBrowser: WKDownloadDelegate {
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("kurt-\(UUID().uuidString)", isDirectory: true)
         guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return nil }
-        receiving = true
         let to = dir.appendingPathComponent("paper.pdf")
-        file = to
+        files[download] = to
         return to
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        receiving = false
-        guard let file else { return }
-        let data = try? Data(contentsOf: file)
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
-        guard let data, data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil else {
-            problem = "What the site sent is not a PDF."
+        guard let data = received(download) else { return }
+        guard data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil else {
+            problem = ("No paper came", "What the site sent is not a PDF.")
             return
         }
         take(data)
     }
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
-        receiving = false
-        problem = error.localizedDescription
+        _ = received(download)
+        problem = ("The paper did not come through", error.localizedDescription)
+    }
+
+    /// What a download has brought, which is over now.
+    private func received(_ download: WKDownload) -> Data? {
+        guard let file = files.removeValue(forKey: download) else { return nil }
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        return try? Data(contentsOf: file)
     }
 }
 
@@ -204,9 +209,9 @@ struct PaperErrandSheet: View {
                 BrowserPane(view: browser.view)
                 if let problem = browser.problem {
                     ContentUnavailableView {
-                        Label("The page did not open", systemImage: "wifi.exclamationmark")
+                        Label(problem.what, systemImage: "wifi.exclamationmark")
                     } description: {
-                        Text(problem)
+                        Text(problem.why)
                     } actions: {
                         Button("Try Again") { browser.load() }
                     }

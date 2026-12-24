@@ -339,8 +339,8 @@ impl Corpus {
             return false;
         }
         if let Some(a) = &q.author {
-            let a = a.to_lowercase();
-            if !p.authors.iter().any(|x| x.to_lowercase().contains(&a)) {
+            let a = search::folded(a);
+            if !p.authors.iter().any(|x| search::folded(x).contains(&a)) {
                 return false;
             }
         }

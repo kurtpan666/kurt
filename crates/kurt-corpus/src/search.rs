@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use kurt_kb::KnowledgeBase;
 
+use crate::bibtex;
 use crate::paper::Paper;
 
 const K1: f64 = 1.2;
@@ -97,10 +98,28 @@ pub fn tokenize(s: &str) -> Vec<String> {
     tokens(s).map(|(_, t)| t).collect()
 }
 
+/// An accent that follows its letter as a character of its own.
+fn is_accent(c: char) -> bool {
+    ('\u{300}'..='\u{36f}').contains(&c)
+}
+
+/// Text to compare names and words by: in lower case and without accents,
+/// so that "damgard" finds Damgård.
+pub(crate) fn folded(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().filter(|c| !is_accent(*c)) {
+        match bibtex::plain_letter(c) {
+            Some(plain) => out.push_str(plain),
+            None => out.extend(c.to_lowercase()),
+        }
+    }
+    out
+}
+
 /// The tokens of `s`, each with the byte offset where its word starts.
 fn tokens(s: &str) -> impl Iterator<Item = (usize, String)> + '_ {
-    s.split(|c: char| !c.is_alphanumeric()).filter_map(move |raw| {
-        let t = raw.to_lowercase();
+    s.split(|c: char| !c.is_alphanumeric() && !is_accent(c)).filter_map(move |raw| {
+        let t = folded(raw);
         let lone_letter = t.chars().count() < 2 && !t.chars().all(|c| c.is_ascii_digit());
         if t.is_empty() || lone_letter || STOPWORDS.contains(&t.as_str()) {
             return None;
@@ -118,7 +137,8 @@ const PREFIX: char = '*';
 pub struct Query {
     pub terms: Vec<(String, f64)>,
     words: Vec<Vec<usize>>,
-    /// Text in quotation marks, in lower case, to be found as it stands.
+    /// Text in quotation marks, to be found as it stands, but for capitals
+    /// and accents.
     phrases: Vec<String>,
     /// Concepts of the knowledge base the query names.
     pub concepts: Vec<String>,
@@ -153,7 +173,7 @@ impl Query {
             .split('"')
             .skip(1)
             .step_by(2)
-            .map(|p| p.trim().to_lowercase())
+            .map(|p| folded(p.trim()))
             .filter(|p| p.contains(char::is_alphanumeric))
             .collect();
         // An opening quotation mark is still being typed after.
@@ -183,8 +203,8 @@ impl Query {
     /// Whether every quoted phrase occurs in the paper.
     pub fn quoted_in(&self, p: &Paper) -> bool {
         self.phrases.iter().all(|q| {
-            [&p.title, &p.summary].iter().any(|t| t.to_lowercase().contains(q))
-                || p.authors.iter().any(|a| a.to_lowercase().contains(q))
+            [&p.title, &p.summary].iter().any(|t| folded(t).contains(q))
+                || p.authors.iter().any(|a| folded(a).contains(q))
         })
     }
 }
@@ -378,6 +398,22 @@ mod tests {
             vec!["succinct", "argument", "property", "snark"]
         );
         assert_eq!(tokenize("NP is in P/poly?"), vec!["np", "poly"]);
+    }
+
+    #[test]
+    fn names_are_found_without_their_accents() {
+        let by = |title: &str, author: &str| Paper { authors: vec![author.into()], ..paper(title, "", &[]) };
+        let papers =
+            [by("Hash functions", "Ivan Damgård"), by("Circuits", "Johan Ha\u{30a}stad"), by("Łódź", "J. Groß")];
+        let idx = Index::build(&papers);
+        let find = |q: &str| idx.find(&Query::new(None, q)).into_iter().map(|(i, _)| i).collect::<Vec<_>>();
+        for (q, i) in
+            [("damgard", 0), ("Damgård", 0), ("DAMGA", 0), ("hastad", 1), ("Håstad", 1), ("lodz", 2), ("gross", 2)]
+        {
+            assert_eq!(find(q), [i], "{q}");
+        }
+        assert!(Query::new(None, "\"ivan damgard\"").quoted_in(&papers[0]));
+        assert!(Query::new(None, "\"Johan Håstad\"").quoted_in(&papers[1]));
     }
 
     #[test]
