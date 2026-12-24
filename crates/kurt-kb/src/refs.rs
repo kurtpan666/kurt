@@ -28,7 +28,11 @@ impl Reference {
     /// "Håstad, Impagliazzo, Levin, Luby. Title. Venue, 1999."
     pub fn citation(&self) -> String {
         let surnames: Vec<&str> = self.authors.iter().map(|a| a.rsplit(' ').next().unwrap_or(a)).collect();
-        format!("{}. {}. {}, {}.", surnames.join(", "), self.title, self.venue, self.year)
+        let stop = if self.title.ends_with(['.', '?', '!']) { "" } else { "." };
+        let year = self.year.to_string();
+        // "STOC 2014" says when.
+        let when = if self.venue.contains(&year) { String::new() } else { format!(", {year}") };
+        format!("{}. {}{stop} {}{when}.", surnames.join(", "), self.title, self.venue)
     }
 
     pub fn links(&self) -> Vec<Link> {
@@ -80,6 +84,8 @@ mod tests {
             url: None,
         };
         assert_eq!(r.citation(), "Goldreich, Goldwasser, Micali. How to Construct Random Functions. JACM, 1986.");
+        let at = Reference { venue: "FOCS 1986".into(), title: "Why?".into(), ..r.clone() };
+        assert_eq!(at.citation(), "Goldreich, Goldwasser, Micali. Why? FOCS 1986.");
         let links = r.links();
         assert_eq!(links[0].href, "https://eprint.iacr.org/1986/001");
         assert!(links[1].href.ends_with("How%20to%20Construct%20Random%20Functions"));

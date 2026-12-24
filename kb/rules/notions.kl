@@ -48,8 +48,10 @@ has_notion(S, ind_cca2) :- has_notion(S, ind_cpa), has_notion(S, int_ctxt).
 @status(definition) concerns(snark_from_falsifiable, snark).
 @status(definition) concerns(snark_from_falsifiable, snarg).
 @status(definition) concerns(snark_from_falsifiable, snarg_adaptive_np).
+@status(definition) concerns(snark_from_falsifiable, falsifiability).
 @status(definition) concerns(fs_standard_model, fiat_shamir).
 @status(definition) concerns(fs_standard_model, correlation_intractability).
+@status(definition) concerns(fs_standard_model, standard_model).
 @status(definition) concerns(proximity_beyond_johnson, fri).
 @status(definition) concerns(proximity_beyond_johnson, stir).
 @status(definition) concerns(proximity_beyond_johnson, whir).

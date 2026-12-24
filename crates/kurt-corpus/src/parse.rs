@@ -418,7 +418,9 @@ fn json_paper(o: &serde_json::Map<String, Value>, url: &str, source: &str) -> Pa
         ],
     )
     .and_then(|d| normalize::parse_date(&d));
-    p.venue = get_str(o, &["venue", "conference", "journal", "booktitle", "publication"]);
+    p.venue = get_str(o, &["venue", "conference", "journal", "booktitle", "publication"])
+        .as_deref()
+        .and_then(crate::browse::venue_named);
     p.tags = get_names(o, &["tags", "categories", "keywords", "topics", "labels", "category"]);
     // An id like "2024/123" or "arXiv:2401.00001" is as good as a link.
     if let Some(id) = get_str(o, &["id", "paper_id", "uid", "slug"]) {

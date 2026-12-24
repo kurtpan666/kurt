@@ -247,9 +247,30 @@ pub async fn ask(State(s): State<Shared>, Json(b): Json<AskBody>) -> ApiResult<V
             }
             _ => None,
         };
+        // A question that is not one for the knowledge base may still be one
+        // for the library.
+        let unread = interp.intent == Intent::Unknown;
+        let papers = if unread {
+            let q = kurt_corpus::SearchQuery {
+                q: b.question.clone(),
+                question: true,
+                limit: Some(8),
+                ..Default::default()
+            };
+            let c = s.corpus.read().map_err(ApiError::internal)?;
+            super::corpus::shown_hits(&c.search(Some(&kb), &q).hits, &s.downloads.all_in(&s.workspace))
+        } else {
+            Vec::new()
+        };
+        let named: Vec<Value> = interp
+            .concepts
+            .iter()
+            .filter(|_| unread)
+            .map(|id| json!({ "id": id, "name": kb.display(&Term::sym(id)) }))
+            .collect();
         Ok(Json(json!({
             "interpretation": interp, "query": interp.query, "hypotheses": hyps, "assumed": assumed(&kb, &read),
-            "response": resp, "scenario": scenario,
+            "response": resp, "scenario": scenario, "named": named, "papers": papers,
         })))
     })
     .await

@@ -13,17 +13,18 @@ public indirect enum ScriptPart: Equatable, Sendable {
 
 /// The parts of a statement; with `prose`, of a title, an abstract or a
 /// comment, where `some_name` between longer words is a name and not a
-/// subscript, and addresses are links.
-public func scriptParts(_ s: String, prose: Bool = false) -> [ScriptPart] {
-    guard prose, s.contains("://") else { return scripts(s, prose: prose) }
+/// subscript, and addresses are links; with `names`, of what Kurt says about
+/// concepts, where `_` is never a subscript, but the ₂ of Σ₂ᵖ is one.
+public func scriptParts(_ s: String, prose: Bool = false, names: Bool = false) -> [ScriptPart] {
+    guard prose, s.contains("://") else { return scripts(spelledOut(s), prose: prose, names: names) }
     var out: [ScriptPart] = []
     var rest = s[...]
     for link in Hyperlink.all(in: s) {
-        out += scripts(String(rest[..<link.range.lowerBound]), prose: true)
+        out += scripts(spelledOut(String(rest[..<link.range.lowerBound])), prose: true, names: names)
         out.append(.link(link.words, link.url))
         rest = s[link.range.upperBound...]
     }
-    return out + scripts(String(rest), prose: true)
+    return out + scripts(spelledOut(String(rest)), prose: true, names: names)
 }
 
 /// A link in prose: `[words](address)`, or an address as it stands.
@@ -62,7 +63,10 @@ private struct Hyperlink {
 private let raised = Dictionary(uniqueKeysWithValues: zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻ", "0123456789+-=()abcdefghijklmnoprstuvwxyz"))
 private let lowered = Dictionary(uniqueKeysWithValues: zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ", "0123456789+-=()aehijklmnoprstuvx"))
 
-/// Σ₂ᵖ as Σ_{2}^{p}.
+/// The signs of scripts that were raised or lowered characters.
+private let up: Character = "\u{E001}", down: Character = "\u{E002}"
+
+/// Σ₂ᵖ as Σ_{2}^{p}, with signs of its own.
 private func spelledOut(_ s: String) -> [Character] {
     var out: [Character] = []
     // The kind of the group that is open, if any.
@@ -71,7 +75,7 @@ private func spelledOut(_ s: String) -> [Character] {
     // Whether the raised characters stand alone, as a footnote's number does.
     var alone = false
     for c in s {
-        let kind: Character? = raised[c] != nil ? "^" : lowered[c] != nil ? "_" : nil
+        let kind = raised[c] != nil ? up : lowered[c] != nil ? down : nil
         if raised[before] == nil && lowered[before] == nil { alone = before.isWhitespace }
         before = c
         if open != nil && open != kind {
@@ -92,49 +96,62 @@ private func spelledOut(_ s: String) -> [Character] {
     return out
 }
 
-private func scripts(_ s: String, prose: Bool) -> [ScriptPart] {
-    let chars = spelledOut(s)
+/// What an exponent of a number takes its brackets along with: `2^O(n)`.
+private let growth: Set<String> = ["O", "o", "Ω", "ω", "Θ", "Õ", "poly", "polylog", "exp", "log"]
+
+/// Where the bracket at `i` closes.
+private func closing(_ chars: [Character], _ i: Int) -> Int? {
+    let open = chars[i], close: Character = open == "{" ? "}" : ")"
+    var depth = 0
+    for j in i..<chars.count {
+        if chars[j] == open { depth += 1 } else if chars[j] == close { depth -= 1 }
+        if depth == 0 { return j }
+    }
+    return nil
+}
+
+private func scripts(_ chars: [Character], prose: Bool, names: Bool) -> [ScriptPart] {
     var out: [ScriptPart] = []
     var text = ""
     var i = 0
     while i < chars.count {
         let c = chars[i]
         let prev: Character = i > 0 ? chars[i - 1] : " "
-        if (c == "^" || c == "_") && i + 1 < chars.count && !prev.isWhitespace {
-            var body: String?
+        let sup = c == up || c == "^", sub = c == down || (c == "_" && !names)
+        if sup || sub, i + 1 < chars.count, !prev.isWhitespace {
+            var body: [Character]?
             var end = i + 1
             if chars[i + 1] == "{" {
-                var depth = 0
-                var j = i + 1
-                while j < chars.count {
-                    if chars[j] == "{" { depth += 1 } else if chars[j] == "}" {
-                        depth -= 1
-                        if depth == 0 {
-                            body = String(chars[(i + 2)..<j])
-                            end = j + 1
-                            break
-                        }
-                    }
-                    j += 1
+                if let close = closing(chars, i + 1) {
+                    body = Array(chars[(i + 2)..<close])
+                    end = close + 1
                 }
+            } else if sup, chars[i + 1] == "(", let close = closing(chars, i + 1) {
+                // The brackets of `g^(ab)` only hold it together; those of
+                // `x^(i)` belong to the index.
+                body = Array(close - i > 3 ? chars[(i + 2)..<close] : chars[(i + 1)...close])
+                end = close + 1
             } else {
                 var j = i + 1
-                let signed = j < chars.count && (chars[j] == "+" || chars[j] == "-")
-                if signed { j += 1 }
+                let signed = chars[j] == "+" || chars[j] == "-"
+                if signed || (sup && chars[j] == "#") { j += 1 }
                 let start = j
                 while j < chars.count && (chars[j].isLetter || chars[j].isNumber || chars[j] == "′" || chars[j] == "*") { j += 1 }
-                let isName = prose && c == "_" && j - start > 2 && text.reversed().prefix(while: \.isLetter).count > 2
+                let isName = prose && sub && j - start > 2 && text.reversed().prefix(while: \.isLetter).count > 2
                 // A sign on its own is one too, as in `f^+`, but not in `x^-y`.
-                let sign = signed && c == "^" && (j == chars.count || !"([{\\".contains(chars[j]))
+                let sign = signed && sup && (j == chars.count || !"([{\\".contains(chars[j]))
+                if sup, prev.isNumber, j < chars.count, chars[j] == "(", growth.contains(String(chars[start..<j])), let close = closing(chars, j) {
+                    j = close + 1
+                }
                 if (j > start && !isName) || (j == start && sign) {
-                    body = String(chars[(i + 1)..<j])
+                    body = Array(chars[(i + 1)..<j])
                     end = j
                 }
             }
             if let body, !body.isEmpty {
                 if !text.isEmpty { out.append(.text(text)) }
                 text = ""
-                out.append(.script(sup: c == "^", body: scripts(body, prose: prose)))
+                out.append(.script(sup: sup, body: scripts(body, prose: prose, names: names)))
                 i = end
                 continue
             }

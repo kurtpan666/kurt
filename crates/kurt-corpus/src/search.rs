@@ -21,6 +21,66 @@ const STOPWORDS: [&str; 48] = [
     "your",
 ];
 
+/// Words of a question that say nothing of its subject.
+const ASKING: [&str; 44] = [
+    "about",
+    "any",
+    "anything",
+    "best",
+    "better",
+    "between",
+    "compare",
+    "could",
+    "did",
+    "difference",
+    "does",
+    "exist",
+    "exists",
+    "explain",
+    "find",
+    "give",
+    "gives",
+    "good",
+    "i",
+    "know",
+    "known",
+    "latest",
+    "literature",
+    "mean",
+    "means",
+    "more",
+    "most",
+    "paper",
+    "papers",
+    "possible",
+    "recent",
+    "result",
+    "results",
+    "show",
+    "some",
+    "tell",
+    "than",
+    "vs",
+    "why",
+    "will",
+    "work",
+    "works",
+    "would",
+    "me",
+];
+
+/// What a question is about: "What is known about time-lock puzzles?" is
+/// about "time-lock puzzles".
+pub fn subject(question: &str) -> String {
+    let asks = |w: &&str| {
+        let plain = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        plain.is_empty() || ASKING.contains(&plain.as_str()) || STOPWORDS.contains(&plain.as_str())
+    };
+    // The end of a question is the end of its last word.
+    let words: Vec<&str> = question.split_whitespace().filter(|w| !asks(w)).collect();
+    if words.is_empty() { String::new() } else { words.join(" ") + "?" }
+}
+
 /// Lowercases, splits on non-alphanumerics, drops stopwords and folds
 /// plurals ("proofs" → "proof", "properties" → "property").
 pub fn tokenize(s: &str) -> Vec<String> {
@@ -95,6 +155,11 @@ impl Query {
 
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
+    }
+
+    /// More than half of the words.
+    pub fn most_words(&self) -> usize {
+        self.words.len() / 2 + 1
     }
 
     fn term(&mut self, t: String, w: f64) -> usize {
@@ -207,11 +272,19 @@ impl Index {
     /// The best matches of a query: the papers that have all of its words,
     /// or, when there are none, as many of them as any paper has.
     pub fn find(&self, q: &Query) -> Vec<(usize, f64)> {
+        self.find_from(q, 0)
+    }
+
+    /// The same, if the best of them have at least `least` of the words.
+    pub fn find_from(&self, q: &Query, least: usize) -> Vec<(usize, f64)> {
         let mut found = self.rank(&q.terms);
         let has = |i: usize, t: usize| self.docs.get(i).is_some_and(|d| contains(d, &q.terms[t].0));
         let covered = |i: usize| q.words.iter().filter(|w| w.iter().any(|t| has(i, *t))).count();
         let covered: Vec<usize> = found.iter().map(|(i, _)| covered(*i)).collect();
         let most = covered.iter().copied().max().unwrap_or(0);
+        if most < least {
+            return Vec::new();
+        }
         let mut k = 0;
         found.retain(|_| {
             k += 1;

@@ -15,6 +15,10 @@ fails(owf) :- subset(np, bpp).
 @note("Average-case hardness over a samplable distribution implies worst-case hardness.")
 not_subset(np, bpp) :- holds(distnp_hard).
 
+@id(eth_np_hard) @cite("AB09")
+@note("A polynomial-time algorithm for 3-SAT runs in time 2^(o(n)).")
+not_subset(np, p) :- holds(eth).
+
 @id(easy_np_easy_avg) @cite("Imp95") @status(folklore)
 fails(distnp_hard) :- subset(np, bpp).
 

@@ -89,6 +89,9 @@ pub struct SearchQuery {
     /// Also count what each filter would leave.
     #[serde(default)]
     pub facets: bool,
+    /// `q` is a question: what it is about counts, and not how it asks.
+    #[serde(default)]
+    pub question: bool,
     /// The papers whose PDF is at hand, by id, for [`Show::Here`].
     #[serde(skip)]
     pub here: HashSet<String>,
@@ -178,6 +181,30 @@ pub fn venue_parts(venue: &str) -> Option<(String, Option<u16>)> {
         Some(c) if !c[1].trim().is_empty() => (c[1].trim().to_string(), c[2].parse().ok()),
         _ => (v.to_string(), None),
     })
+}
+
+/// The venue in what a site says of a publication: "Published by the IACR in
+/// CRYPTO 2026", as ePrint puts it, is "CRYPTO 2026".
+pub fn venue_named(said: &str) -> Option<String> {
+    const INTRODUCED: [&str; 8] = [
+        "published by the iacr in ",
+        "a minor revision of an iacr publication in ",
+        "a major revision of an iacr publication in ",
+        "published elsewhere.",
+        "minor revision.",
+        "major revision.",
+        "published in ",
+        "to appear in ",
+    ];
+    let mut v = said.trim();
+    for intro in INTRODUCED {
+        if v.get(..intro.len()).is_some_and(|start| start.eq_ignore_ascii_case(intro)) {
+            v = v[intro.len()..].trim_start();
+        }
+    }
+    let nowhere = ["preprint", "unknown", "unknown where it was published", "unknown status"];
+    let plain = v.trim_end_matches('.').to_lowercase();
+    (!plain.is_empty() && !nowhere.contains(&plain.as_str())).then(|| v.to_string())
 }
 
 /// What the names of one venue have in common: "ACM CCS 2026" and "CCS 2026"
@@ -364,9 +391,17 @@ impl Corpus {
             let facets = q.facets.then(|| self.facets(&[], &SearchQuery::default()));
             return SearchResults { total: 1, hits: vec![hit], concepts: Vec::new(), facets };
         }
-        let query = Query::new(kb, &q.q);
-        let mut found: Vec<(usize, f64)> =
-            if query.is_empty() { (0..self.papers.len()).map(|i| (i, 0.0)).collect() } else { self.index.find(&query) };
+        let subject = q.question.then(|| search::subject(&q.q));
+        let query = Query::new(kb, subject.as_deref().unwrap_or(&q.q));
+        if q.question && query.is_empty() {
+            return SearchResults { total: 0, hits: Vec::new(), concepts: Vec::new(), facets: None };
+        }
+        let mut found: Vec<(usize, f64)> = if query.is_empty() {
+            (0..self.papers.len()).map(|i| (i, 0.0)).collect()
+        } else {
+            // One word out of three does not answer a question.
+            self.index.find_from(&query, if q.question { query.most_words() } else { 0 })
+        };
         found.retain(|(i, _)| query.quoted_in(&self.papers[*i]));
         let facets = q.facets.then(|| self.facets(&found, q));
         let mut scored = found;

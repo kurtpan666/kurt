@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
+use kurt_kb::maps::noun;
 use kurt_kb::reason::{Proof, decide};
 use kurt_kb::{Kind, KnowledgeBase};
 use kurt_kernel::Term;
@@ -572,18 +573,18 @@ impl Reader<'_> {
             }
         }
         if let Some(claim) = &r.claim {
-            let achieved = listed(&claim.achieves.iter().map(|p| self.kb.display(&Term::sym(p))).collect::<Vec<_>>());
+            let name = |id: &String| noun(self.kb, &Term::sym(id)).0;
+            let achieved = listed(&claim.achieves.iter().map(name).collect::<Vec<_>>());
             for (a, proof) in self.spare_assumptions(claim) {
-                let rest: Vec<String> =
-                    claim.assumptions.iter().filter(|x| **x != a).map(|x| self.kb.display(&Term::sym(x))).collect();
+                let rest: Vec<String> = claim.assumptions.iter().filter(|x| **x != a).map(name).collect();
                 out.push(Note {
                     element: e.id.clone(),
                     kind: "spare",
                     weight: Weight::Look,
                     text: format!(
-                        "Known results give {achieved} from {} alone: what does {} add here?",
+                        "Known results give {achieved} from {} alone. What is the use of {} here?",
                         listed(&rest),
-                        self.kb.display(&Term::sym(&a))
+                        name(&a)
                     ),
                     quote: None,
                     step: None,

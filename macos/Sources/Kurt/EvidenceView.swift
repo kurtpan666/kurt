@@ -66,7 +66,7 @@ struct EvidenceView: View {
 
     private func line(_ text: String, _ word: String, needed: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(text).font(Fonts.serif(14)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
+            scripted(text, size: 14, names: true).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 6)
             Text(word).font(.caption.weight(needed ? .semibold : .regular)).foregroundStyle(needed ? Color.ink2 : Color.muted)
         }

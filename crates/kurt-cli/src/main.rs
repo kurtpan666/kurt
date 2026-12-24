@@ -269,9 +269,16 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
     let interp = kurt_kb::nl::interpret(&kb, question);
     let mut hyps: Vec<String> = assumptions(&kb, assume)?.iter().map(|h| h.pretty()).collect();
     hyps.extend(interp.hypotheses.iter().cloned());
+    if let (Intent::Explain { of }, false) = (&interp.intent, json) {
+        println!("Read as: {}", interp.reading);
+        return explain(&kb, of);
+    }
     let Some(query) = interp.query.clone() else {
         if !matches!(interp.intent, Intent::Worlds | Intent::WhatIf) {
-            bail!("could not read the question ({}); try a Kurt Logic query such as `implies(owf, X)`", interp.reading);
+            if !json && papers_for(cli, &kb, question)? {
+                return Ok(());
+            }
+            bail!("could not read the question; name what it is about, or write a query such as `implies(owf, X)`");
         }
         let found = verdict::scenario(&kb, &kb.model_with(&reason::parse_hypotheses(&hyps)?)?);
         if json {
@@ -322,6 +329,35 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
         println!("(more answers exist; raise --limit)");
     }
     Ok(())
+}
+
+/// What the knowledge base says about a concept.
+fn explain(kb: &KnowledgeBase, id: &str) -> anyhow::Result<()> {
+    let card = kurt_kb::maps::concept_card(kb, id).with_context(|| format!("no concept `{id}`"))?;
+    println!("\n{}\n{}", card.concept.name, card.concept.summary);
+    if !card.references.is_empty() {
+        println!();
+    }
+    for r in &card.references {
+        println!("[{}] {}", r.key, r.citation());
+    }
+    println!("\nMore: kurt kb concept {id}");
+    Ok(())
+}
+
+/// Papers of the library on a question that the knowledge base cannot read.
+/// Whether there are any.
+fn papers_for(cli: &Cli, kb: &KnowledgeBase, question: &str) -> anyhow::Result<bool> {
+    let c = kurt_corpus::Corpus::open(&data_dir(cli).join("corpus.json"), kb)?;
+    let q = kurt_corpus::SearchQuery { q: question.into(), question: true, limit: Some(5), ..Default::default() };
+    let hits = c.search(Some(kb), &q).hits;
+    if !hits.is_empty() {
+        println!("This is no question for the knowledge base. Papers that may help:\n");
+    }
+    for h in &hits {
+        print_paper(&h.paper);
+    }
+    Ok(!hits.is_empty())
 }
 
 fn named(items: &[Named]) -> String {
@@ -399,6 +435,7 @@ fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
                 set.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" = ")
             );
         }
+        list("Different classes", &s.apart);
         list("These exist or hold", &s.stand);
         list("These do not", &s.fall);
     }

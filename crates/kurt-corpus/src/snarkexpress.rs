@@ -285,7 +285,7 @@ pub fn paper_from_row(row: &Value) -> Option<Paper> {
         authors: row["authors"].as_str().map(normalize::split_authors).unwrap_or_default(),
         summary: text(&row["abstract"]).unwrap_or_default(),
         url: text(&row["url"]),
-        venue: text(&row["conference"]),
+        venue: text(&row["conference"]).as_deref().and_then(crate::browse::venue_named),
         tags: strings(&row["tags"]),
         sources: vec![SOURCE.to_string()],
         snark_express_id: Some(id),

@@ -764,8 +764,8 @@ pub async fn relation(State(s): State<Shared>, Json(b): Json<RelationBody>) -> A
                         "to": y,
                         "text": format!(
                             "The knowledge base has neither a construction of {} from {} nor a separation.",
-                            kb.display(&Term::sym(y)),
-                            kb.display(&Term::sym(x))
+                            maps::noun(kb, &Term::sym(y)).0,
+                            maps::noun(kb, &Term::sym(x)).0
                         ),
                     }));
                 }
@@ -838,10 +838,13 @@ pub fn open_questions(kb: &KnowledgeBase, concepts: &[String], limit: usize) -> 
             if score == 0 {
                 continue;
             }
-            let (nx, ny) = (kb.display(&Term::sym(x)), kb.display(&Term::sym(y)));
+            let ((nx, many_x), (ny, many_y)) = (maps::noun(kb, &Term::sym(x)), maps::noun(kb, &Term::sym(y)));
             let text = if back {
                 format!(
-                    "{ny} yields {nx}. Does {nx} yield {ny}? No construction and no black-box separation is recorded."
+                    "{} {} {nx}. {} {nx} yield {ny}? No construction and no black-box separation is recorded.",
+                    maps::sentence(&ny),
+                    if many_y { "yield" } else { "yields" },
+                    if many_x { "Do" } else { "Does" },
                 )
             } else {
                 format!("Is there a construction of {ny} from {nx}, or a separation? Neither is recorded.")

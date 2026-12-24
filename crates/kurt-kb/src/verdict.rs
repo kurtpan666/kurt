@@ -11,7 +11,7 @@ use kurt_kernel::{Certificate, Fact, Justification, Term, builtin};
 use kurt_logic::{EngineError, Model};
 use serde::Serialize;
 
-use crate::maps::{WorldStatus, complexity_map, noun, render_fact, worlds};
+use crate::maps::{WorldStatus, complexity_map, noun, render_fact, sentence, worlds};
 use crate::reason::{Proof, contradictions, prove_with_alternatives};
 use crate::{Kind, KnowledgeBase};
 
@@ -229,11 +229,7 @@ fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
     // "One-way functions are …", at the start of a line.
     let known = |t: &Term, what: &str| {
         let (name, many) = noun(kb, t);
-        let mut line = format!("{name} {} {what}", if many { "are" } else { "is" });
-        if let Some(c) = line.get(..1).map(str::to_uppercase) {
-            line.replace_range(..1, &c);
-        }
-        line
+        sentence(&format!("{name} {} {what}", if many { "are" } else { "is" }))
     };
     // The other end of the facts with `end` at position `at`: those the
     // knowledge base states, or else those that are derived.
@@ -330,6 +326,9 @@ fn barriers(kb: &KnowledgeBase, question: &str) -> Vec<Named> {
 pub struct Scenario {
     /// Classes that become one, each set in the order of the knowledge base.
     pub equal: Vec<Vec<Named>>,
+    /// Classes that are then known to differ, by the strongest of what
+    /// follows: "NP ⊄ BPP" says that P is not NP.
+    pub apart: Vec<Named>,
     /// Primitives that exist and assumptions that hold, other than those
     /// that were assumed.
     pub stand: Vec<Named>,
@@ -354,6 +353,7 @@ pub fn scenario(kb: &KnowledgeBase, model: &Model) -> Scenario {
     let merged = complexity_map(kb, model, None).collapses;
     let place = |id: &str| kb.concepts().iter().position(|c| c.id == id);
     Scenario {
+        apart: apart(kb, model),
         equal: merged
             .into_iter()
             .map(|mut set| {
@@ -366,6 +366,45 @@ pub fn scenario(kb: &KnowledgeBase, model: &Model) -> Scenario {
         worlds: worlds(kb, model),
         contradictions: contradictions(kb, model),
     }
+}
+
+/// The separations of classes that `model` adds, without those that follow
+/// from another of them.
+fn apart(kb: &KnowledgeBase, model: &Model) -> Vec<Named> {
+    let atom = |p: &str, a: &Term, b: &Term| Term::app(p, vec![a.clone(), b.clone()]);
+    let within = |a: &Term, b: &Term| a == b || model.holds(&atom("subset", a, b));
+    let place = |t: &Term| kb.concepts().iter().position(|c| *t == Term::sym(&c.id));
+    let mut new: Vec<(&Term, &Term)> = model
+        .facts_of("not_subset", 2)
+        .filter(|t| !kb.holds(t) && !model.hypotheses().contains(t))
+        .map(|t| (&t.args()[0], &t.args()[1]))
+        .collect();
+    new.sort_by_key(|(a, b)| (place(a), place(b)));
+    // NP ⊄ BPP says as much as PSPACE ⊄ P, and coNP ⊄ BPP says the same.
+    let co = |a: &Term, b: &Term| model.holds(&atom("complement", a, b));
+    let says = |(a, b): (&Term, &Term), (c, d): (&Term, &Term)| within(a, c) && within(d, b) || co(a, c) && co(b, d);
+    let assumed = |t: &&Term| t.functor() == Some(("not_subset", 2));
+    let given: Vec<(&Term, &Term)> =
+        model.hypotheses().iter().filter(assumed).map(|t| (&t.args()[0], &t.args()[1])).collect();
+    let mut out: Vec<(&Term, &Term)> = Vec::new();
+    for (i, &x) in new.iter().enumerate() {
+        // Of two that say the same, the first one stays.
+        if !given.iter().any(|&y| says(y, x))
+            && !new.iter().enumerate().any(|(j, &y)| i != j && says(y, x) && (j < i || !says(x, y)))
+        {
+            out.push(x);
+        }
+    }
+    let text = |a: &Term, b: &Term| {
+        if within(b, a) {
+            format!("{} ≠ {}", kb.display(b), kb.display(a))
+        } else {
+            render_fact(kb, &atom("not_subset", a, b))
+        }
+    };
+    out.into_iter()
+        .map(|(a, b)| Named { id: atom("not_subset", a, b).pretty(), name: text(a, b), cite: Vec::new() })
+        .collect()
 }
 
 /// The most published results that a derivation may take to be worth telling.
@@ -567,6 +606,12 @@ mod tests {
         // obfuscates every program.
         assert_eq!(s.equal.iter().map(|e| ids(e)).collect::<Vec<_>>(), [["pspace", "ip", "czk", "qip"]]);
         assert_eq!(ids(&s.fall), ["vbb_obfuscation"]);
+        // The strongest of what follows, and that P is not NP goes without saying.
+        assert_eq!(s.apart.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["NP ⊄ BPP"]);
+        let named = |h: &str| what_if(h).apart.iter().map(|n| n.name.clone()).collect::<Vec<_>>();
+        assert_eq!(named("holds(eth)"), ["P ≠ NP"]);
+        assert_eq!(named("subset(np, p)"), ["NP ≠ EXP"]);
+        assert!(named("not_subset(np, p)").is_empty(), "that is what was assumed");
         assert!(s.contradictions.is_empty());
         assert!(s.worlds.iter().any(|w| w.id == "minicrypt" && w.at_least.is_some()));
         assert!(!what_if("subset(exp, p)").contradictions.is_empty(), "the time hierarchy theorem");
@@ -584,8 +629,11 @@ mod tests {
             said
         };
         // One-way functions, and even NP problems that are hard on average,
-        // separate P from NP.
-        assert_eq!(ask("equal(p, np)", &[]), ["No if holds(distnp_hard) [Imp95]", "No if holds(owf) [Gol01]"]);
+        // separate P from NP, and so does a lower bound for 3-SAT.
+        assert_eq!(
+            ask("equal(p, np)", &[]),
+            ["No if holds(distnp_hard) [Imp95]", "No if holds(eth) [AB09]", "No if holds(owf) [Gol01]"]
+        );
         // The other direction, but no list of what gives one-way functions.
         assert_eq!(ask("holds(owf)", &[]), ["No if fails(distnp_hard) [Imp95]", "No if subset(np, bpp) [Gol01]"]);
         assert_eq!(ask("equal(bpp, p)", &[]), ["Yes if holds(e_circuit_lb) [IW97]", "Yes if subset(np, p) [Sto76]"]);

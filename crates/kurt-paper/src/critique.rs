@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use kurt_kb::maps::{noun, one_of, sentence};
 use kurt_kb::reason::{Proof, decide, prove};
 use kurt_kb::{AdviceTemplate, Kind, KnowledgeBase, Severity};
 use kurt_kernel::Term;
@@ -105,6 +106,7 @@ pub fn check_claim(kb: &KnowledgeBase, claim: &Claim) -> ClaimReport {
                 continue;
             }
             let base = kb.base();
+            let ((from, many), (to, _)) = (noun(kb, &Term::sym(z)), noun(kb, &Term::sym(p)));
             let sep = decide(kb, base, &atom("bb_separated", &[z, p]));
             let imp = decide(kb, base, &atom("implies", &[z, p]));
             let (status, severity, note, proof) = if sep.holds {
@@ -113,16 +115,10 @@ pub fn check_claim(kb: &KnowledgeBase, claim: &Claim) -> ClaimReport {
                     CheckStatus::Separated,
                     if bb { Severity::Critical } else { Severity::Warning },
                     if bb {
-                        format!(
-                            "The claim advertises a black-box construction of {} from {}, but no such construction exists.",
-                            kb.display(&Term::sym(p)),
-                            kb.display(&Term::sym(z))
-                        )
+                        format!("The claim advertises a black-box construction of {to} from {from}, but there is none.")
                     } else {
                         format!(
-                            "There is no black-box construction of {} from {}; the proof must be non-black-box or use more than it states.",
-                            kb.display(&Term::sym(p)),
-                            kb.display(&Term::sym(z))
+                            "There is no black-box construction of {to} from {from}; the proof must be non-black-box or use more than it states."
                         )
                     },
                     sep.proof,
@@ -132,9 +128,8 @@ pub fn check_claim(kb: &KnowledgeBase, claim: &Claim) -> ClaimReport {
                     CheckStatus::Known,
                     Severity::Info,
                     format!(
-                        "Consistent with known results: {} already yields {}.",
-                        kb.display(&Term::sym(z)),
-                        kb.display(&Term::sym(p))
+                        "Consistent with known results: {from} already {} {to}.",
+                        if many { "yield" } else { "yields" }
                     ),
                     imp.proof,
                 )
@@ -143,9 +138,7 @@ pub fn check_claim(kb: &KnowledgeBase, claim: &Claim) -> ClaimReport {
                     CheckStatus::Open,
                     Severity::Suggestion,
                     format!(
-                        "The knowledge base neither derives nor refutes {} from {}: a new implication, or one Kurt does not know yet.",
-                        kb.display(&Term::sym(p)),
-                        kb.display(&Term::sym(z))
+                        "The knowledge base neither derives nor refutes {to} from {from}: a new implication, or one Kurt does not know yet."
                     ),
                     None,
                 )
@@ -182,7 +175,8 @@ fn facts_about(kb: &KnowledgeBase, pred: &str, c: &str) -> Vec<String> {
 fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
     let mut out = Vec::new();
     let base = kb.base();
-    let name = |x: &str| kb.display(&Term::sym(x));
+    let name = |x: &str| noun(kb, &Term::sym(x)).0;
+    let one = |x: &str| one_of(kb, &Term::sym(x));
     for c in &claim.subjects {
         let bases = facts_about(kb, "based_on", c);
         if bases.is_empty() {
@@ -212,16 +206,16 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
                     continue;
                 }
                 if in_model {
-                    let model = if models.is_empty() { String::new() } else { format!(" in the {models_text}") };
+                    let model = if models.is_empty() { String::new() } else { format!(" in {models_text}") };
                     ClaimCheck {
                         source: c.clone(),
                         target: p.clone(),
                         status: CheckStatus::Known,
                         severity: Severity::Info,
                         note: format!(
-                            "Consistent with known results: {} is a {} whose proof reduces to {}{model}.",
+                            "Consistent with known results: {} is {} whose proof reduces to {}{model}.",
                             name(c),
-                            name(p),
+                            one(p),
                             bases.iter().map(|b| name(b)).collect::<Vec<_>>().join(" and ")
                         ),
                         proof: d.proof,
@@ -233,9 +227,9 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
                         status: CheckStatus::Open,
                         severity: Severity::Warning,
                         note: format!(
-                            "The known proof that {} is a {} lives in the {models_text}, which the statement does not name: a proof without it would be a new result, or the model is implicit.",
+                            "The known proof that {} is {} lives in {models_text}, which the statement does not name: a proof without it would be a new result, or the model is implicit.",
                             name(c),
-                            name(p)
+                            one(p)
                         ),
                         proof: d.proof,
                     }
@@ -249,9 +243,9 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
                     status: CheckStatus::Open,
                     severity: Severity::Suggestion,
                     note: format!(
-                        "{} is known to be a {} under {}, which the statement's assumptions do not imply: a weaker assumption than the known proof, or an assumption left implicit.",
+                        "{} is known to be {} under {}, which the statement's assumptions do not imply: a weaker assumption than the known proof, or an assumption left implicit.",
                         name(c),
-                        name(p),
+                        one(p),
                         missing.join(" and ")
                     ),
                     proof: None,
@@ -301,8 +295,9 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
     let base = kb.base();
     let mut out = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    let name = |id: &str| kb.display(&Term::sym(id));
-    let named = |id: &str| Named { id: id.to_string(), name: name(id) };
+    let title = |id: &str| kb.display(&Term::sym(id));
+    let name = |id: &str| noun(kb, &Term::sym(id)).0;
+    let named = |id: &str| Named { id: id.to_string(), name: title(id) };
 
     for r in claims {
         for a in &r.claim.assumptions {
@@ -330,10 +325,10 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
                     };
                     out.push(Direction {
                         kind: "weaker_assumption".into(),
-                        title: format!("{} from the weaker {}?", name(p), name(b)),
+                        title: format!("{} from the weaker {}?", sentence(&name(p)), name(b)),
                         text: format!(
                             "{} implies {}, so basing {} on {} would strengthen the result ({verdict}).",
-                            name(a),
+                            title(a),
                             name(b),
                             name(p),
                             name(b)
@@ -359,7 +354,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
                     title: format!("Strengthen {} to {}?", name(n), name(m)),
                     text: format!(
                         "{} implies {}; achieving the stronger notion would subsume the result.",
-                        name(m),
+                        title(m),
                         name(n)
                     ),
                     concepts: vec![named(m), named(n)],
@@ -374,9 +369,10 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
             if owf_sep || owf_known || !seen.insert(key) {
                 continue;
             }
+            let many = noun(kb, &Term::sym(p)).1;
             out.push(Direction {
                 kind: "minimal_assumption".into(),
-                title: format!("Is {} in Minicrypt?", name(p)),
+                title: format!("{} {} in Minicrypt?", if many { "Are" } else { "Is" }, name(p)),
                 text: format!(
                     "Kurt knows neither a construction of {} from one-way functions nor a black-box separation. Settling this places the primitive in Impagliazzo's map.",
                     name(p)
@@ -398,7 +394,7 @@ pub fn directions(kb: &KnowledgeBase, claims: &[ClaimReport], mentioned: &[Strin
                 out.push(Direction {
                     kind: "related_construction".into(),
                     title: format!("Compare with {}", name(c)),
-                    text: format!("{} is another known instance of {}.", name(c), name(p)),
+                    text: format!("{} is another known instance of {}.", title(c), name(p)),
                     concepts: vec![named(c), named(p)],
                     proof: base.lookup(t).map(|id| prove(kb, base, id)),
                 });

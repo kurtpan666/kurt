@@ -126,6 +126,21 @@ final class LibraryTests: XCTestCase {
             .text(" = 2"), .script(sup: true, body: [.text("-10")]),
         ])
         XCTAssertEqual(scriptParts("a note ¹² here"), [.text("a note ¹² here")])
+        // In what Kurt says, `_` belongs to a name.
+        XCTAssertEqual(scriptParts("implies_bb(P^#P, Σ₂ᵖ)", names: true), [
+            .text("implies_bb(P"), .script(sup: true, body: [.text("#P")]), .text(", Σ"),
+            .script(sup: false, body: [.text("2")]), .script(sup: true, body: [.text("p")]), .text(")"),
+        ])
+    }
+
+    func testBracketsAroundExponents() {
+        XCTAssertEqual(scriptParts("g^(ab), 2^O(n) and x^(i)", prose: true), [
+            .text("g"), .script(sup: true, body: [.text("ab")]), .text(", 2"), .script(sup: true, body: [.text("O(n)")]),
+            .text(" and x"), .script(sup: true, body: [.text("(i)")]),
+        ])
+        XCTAssertEqual(scriptParts("Adv^prg(A) ≤ 2^{-n}"), [
+            .text("Adv"), .script(sup: true, body: [.text("prg")]), .text("(A) ≤ 2"), .script(sup: true, body: [.text("-n")]),
+        ])
     }
 
     func testAddressesInProseAreLinks() throws {

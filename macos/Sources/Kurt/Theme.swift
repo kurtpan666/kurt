@@ -155,8 +155,9 @@ struct KurtMark: View {
 }
 
 /// Text with the sub- and superscripts of a statement set as such; with
-/// `prose`, those of a title, an abstract or a comment, and its links.
-func scripted(_ s: String, size: CGFloat = 15, prose: Bool = false, font: @escaping (CGFloat) -> Font = { Fonts.serif($0) }) -> Text {
+/// `prose`, those of a title, an abstract or a comment, and its links; with
+/// `names`, those of the names in what Kurt says.
+func scripted(_ s: String, size: CGFloat = 15, prose: Bool = false, names: Bool = false, font: @escaping (CGFloat) -> Font = { Fonts.serif($0) }) -> Text {
     func build(_ parts: [ScriptPart], level: Int) -> Text {
         parts.reduce(Text("")) { acc, p in
             switch p {
@@ -171,5 +172,5 @@ func scripted(_ s: String, size: CGFloat = 15, prose: Bool = false, font: @escap
             }
         }
     }
-    return build(scriptParts(s, prose: prose), level: 0)
+    return build(scriptParts(s, prose: prose, names: names), level: 0)
 }

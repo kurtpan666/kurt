@@ -12,8 +12,7 @@ struct AnswerSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(question)
-                    .font(Fonts.serif(30, weight: .medium))
+                scripted(question, size: 30, names: true) { Fonts.serif($0, weight: .medium) }
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 if let failure {
@@ -213,7 +212,7 @@ struct DecisionView: View {
                 NamedHeading("It is known with something more")
                 ForEach(Array(list.enumerated()), id: \.offset) { _, t in
                     FlowLayout(spacing: 8) {
-                        scripted(t["text"].str, size: 15).foregroundStyle(Color.ink)
+                        scripted(t["text"].str, size: 15, names: true).foregroundStyle(Color.ink)
                         ForEach(t["cite"].strings, id: \.self) { RefLink(key: $0) }
                     }
                 }
@@ -226,9 +225,8 @@ struct DecisionView: View {
         ForEach(Array(around["open"].array.enumerated()), id: \.offset) { _, q in
             VStack(alignment: .leading, spacing: 8) {
                 NamedHeading("An open question")
-                Text(q["name"].str).font(Fonts.serif(20, weight: .medium)).foregroundStyle(Color.ink)
-                Text(q["summary"].str)
-                    .font(Fonts.serif(15))
+                scripted(q["name"].str, size: 20, names: true) { Fonts.serif($0, weight: .medium) }.foregroundStyle(Color.ink)
+                scripted(q["summary"].str, size: 15, prose: true)
                     .foregroundStyle(Color.ink2)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -249,7 +247,7 @@ struct DecisionView: View {
                     let yes = s["decision"].string == "yes"
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Badge(text: yes ? "yes" : "no", cls: yes ? "ok" : "bad")
-                        scripted("if this is so: " + s["text"].str, size: 15)
+                        scripted("if this is so: " + s["text"].str, size: 15, names: true)
                             .foregroundStyle(Color.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .help(s["atom"].str)
@@ -309,7 +307,7 @@ struct AnswerList: View {
             .padding(.vertical, 8)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                scripted(name, size: 17) { Fonts.serif($0, weight: .medium) }
+                scripted(name, size: 17, names: true) { Fonts.serif($0, weight: .medium) }
                 Text("⊢").foregroundStyle(Color.ok).font(.system(size: 13, weight: .bold, design: .serif))
                 Spacer(minLength: 12)
                 ForEach(Array(cites.prefix(4)), id: \.self) { RefLink(key: $0) }
@@ -371,7 +369,7 @@ struct ScenarioView: View {
             VStack(alignment: .leading, spacing: 8) {
                 NamedHeading("One and the same class")
                 ForEach(Array(equal.enumerated()), id: \.offset) { _, set in
-                    scripted(set.array.map { $0["name"].str }.joined(separator: " = "), size: 19) { Fonts.serif($0, weight: .medium) }
+                    scripted(set.array.map { $0["name"].str }.joined(separator: " = "), size: 19, names: true) { Fonts.serif($0, weight: .medium) }
                         .foregroundStyle(Color.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)

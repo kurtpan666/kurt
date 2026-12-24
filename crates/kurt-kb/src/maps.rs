@@ -407,10 +407,12 @@ fn mentions(t: &Term, s: &Term) -> bool {
 /// A readable sentence for common predicates.
 pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
     let d = |i: usize| kb.display(&atom.args()[i]);
+    // Within a sentence, where the name is no title.
+    let n = |i: usize| noun(kb, &atom.args()[i]).0;
     match atom.functor() {
         Some(("implies_bb", 2)) => format!("{} → {} (black-box)", d(0), d(1)),
         Some(("implies", 2)) => format!("{} ⇒ {}", d(0), d(1)),
-        Some(("bb_separated", 2)) => format!("no black-box construction of {} from {}", d(1), d(0)),
+        Some(("bb_separated", 2)) => format!("No black-box construction of {} from {}", n(1), n(0)),
         Some(("joint_implies", 2)) => format!("{} ⇒ {}", d(0), d(1)),
         Some(("equivalent", 2)) => format!("{} ⇔ {}", d(0), d(1)),
         Some(("subset", 2)) => format!("{} ⊆ {}", d(0), d(1)),
@@ -420,25 +422,25 @@ pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
         Some(("member", 2)) => format!("{} ∈ {}", d(0), d(1)),
         Some(("complete", 2)) => format!("{} is {}-complete", d(0), d(1)),
         Some(("achieves", 2)) => instance(kb, &atom.args()[0], &atom.args()[1]),
-        Some(("based_on", 2)) => format!("{} relies on {}", d(0), d(1)),
-        Some(("relies_on", 2)) => format!("{} ultimately relies on {}", d(0), d(1)),
-        Some(("uses", 2)) => format!("{} uses {}", d(0), d(1)),
-        Some(("depends_on", 2)) => format!("{} depends on {}", d(0), d(1)),
-        Some(("proved_in", 2)) => format!("{} is proven secure in the {}", d(0), d(1)),
+        Some(("based_on", 2)) => format!("{} relies on {}", d(0), n(1)),
+        Some(("relies_on", 2)) => format!("{} ultimately relies on {}", d(0), n(1)),
+        Some(("uses", 2)) => format!("{} uses {}", d(0), n(1)),
+        Some(("depends_on", 2)) => format!("{} depends on {}", d(0), n(1)),
+        Some(("proved_in", 2)) => format!("{} is proven secure in {}", d(0), n(1)),
         Some(("setup", 2)) => format!("{} has a {} setup", d(0), d(1).replace('_', "-")),
-        Some(("pq_alternative", 2)) => format!("post-quantum alternative to {}: {}", d(0), d(1)),
+        Some(("pq_alternative", 2)) => format!("Post-quantum alternative to {}: {}", n(0), d(1)),
         Some(("formalized", 2)) => format!("{} is formalised in {}", d(0), d(1)),
-        Some(("notion_implies", 2)) => format!("{} implies {}", d(0), d(1)),
-        Some(("notion_separated", 2)) => format!("{} does not imply {}", d(0), d(1)),
+        Some(("notion_implies", 2)) => format!("{} implies {}", d(0), n(1)),
+        Some(("notion_separated", 2)) => format!("{} does not imply {}", d(0), n(1)),
         Some(("barrier", 2)) => format!("{} blocks {}", d(0), d(1)),
-        Some(("concerns", 2)) => format!("open question {} concerns {}", d(0), d(1)),
+        Some(("concerns", 2)) => format!("Open question about {}: {}", n(1), d(0)),
         Some(("broken_by_quantum", 1)) => format!("{} is broken by quantum algorithms", d(0)),
         Some(("quantum_vulnerable", 1)) => format!("{} is not post-quantum secure", d(0)),
         Some(("pq_plausible", 1)) => format!("{} is plausibly post-quantum", d(0)),
         Some(("holds", 1)) => stands(kb, &atom.args()[0], true),
         Some(("fails", 1)) => stands(kb, &atom.args()[0], false),
         Some(("broken_classically", 1)) => format!("{} is broken by classical algorithms", d(0)),
-        Some(("circumvented_by", 3)) => format!("{} gets around {}: {}", d(1), d(0), d(2)),
+        Some(("circumvented_by", 3)) => format!("{} gets around {}: {}", d(1), n(0), d(2)),
         Some(("closed_under_reductions", 1)) => format!("{} is closed under reductions", d(0)),
         Some(("complement", 2)) if atom.args()[0] == atom.args()[1] => format!("{} is closed under complement", d(0)),
         Some(("complement", 2)) => format!("{} is the complement of {}", d(1), d(0)),
@@ -448,7 +450,7 @@ pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
         Some(("tagged", 2)) => format!("{} is listed under {}", d(0), d(1).replace('_', "-")),
         Some(("quantum_adversary", 0)) => "Adversaries have quantum computers".into(),
         Some(("random_self_reducible", 1)) => format!("{} is random self-reducible", d(0)),
-        Some(("proximity_parameters", 1)) => format!("the parameters of {} rest on proximity gaps", d(0)),
+        Some(("proximity_parameters", 1)) => format!("The parameters of {} rest on proximity gaps", d(0)),
         Some(("instantiates_ro_in_circuit", 1)) => format!("{} evaluates its random oracle inside a circuit", d(0)),
         _ => atom.pretty(),
     }
@@ -480,16 +482,25 @@ pub(crate) fn plural(kb: &KnowledgeBase, what: &Term) -> String {
     format!("{noun}{ending}{rest}")
 }
 
-/// `achieves(nova, folding)` as "Nova is a Folding scheme".
+/// `achieves(nova, folding)` as "Nova is a folding scheme".
 fn instance(kb: &KnowledgeBase, what: &Term, of: &Term) -> String {
-    let (a, b) = (kb.display(what), kb.display(of));
-    let (noun, _) = split_noun(&b);
+    let (name, b) = (kb.display(of), one_of(kb, of));
+    let (noun, _) = split_noun(&name);
+    let verb = if is_mass(noun) || noun.ends_with('s') { "achieves" } else { "is" };
+    format!("{} {verb} {b}", kb.display(what))
+}
+
+/// One of what a concept names: "a folding scheme", "an interactive oracle
+/// proof", and "key agreement", of which there is only one.
+pub fn one_of(kb: &KnowledgeBase, what: &Term) -> String {
+    let name = kb.display(what);
+    let (noun, _) = split_noun(&name);
+    let within = within_sentence(kb, what, name.clone());
     if is_mass(noun) || noun.ends_with('s') {
-        format!("{a} achieves {b}")
-    } else {
-        let article = if b.starts_with(['A', 'E', 'I', 'O']) { "an" } else { "a" };
-        format!("{a} is {article} {b}")
+        return within;
     }
+    let vowel = within.starts_with(['a', 'e', 'i', 'o', 'A', 'E', 'I', 'O']);
+    format!("{} {within}", if vowel { "an" } else { "a" })
 }
 
 /// What is said of a concept that stands: primitives exist, problems are
@@ -542,9 +553,31 @@ pub(crate) fn asks_whether_it_stands(kb: &KnowledgeBase, what: &Term, yes: bool)
     }
 }
 
+/// A name as it is written within a sentence, where it is no title: "one-way
+/// function", and as before "PLONK".
+fn within_sentence(kb: &KnowledgeBase, what: &Term, name: String) -> String {
+    let kind = if let Term::Sym(s) = what { kb.concept(s).map(|c| c.kind) } else { None };
+    // Constructions, tools and worlds have names of their own.
+    let own =
+        [Kind::Construction, Kind::Protocol, Kind::Tool, Kind::World, Kind::Class, Kind::Question, Kind::Technique];
+    let common = kind.is_some_and(|k| !own.contains(&k));
+    let first = name.split([' ', '-']).next().unwrap_or("");
+    let ordinary = first.chars().count() > 1 && first.chars().skip(1).all(char::is_lowercase) && first != "Boolean";
+    match name.chars().next() {
+        Some(c) if common && ordinary => c.to_lowercase().chain(name.chars().skip(1)).collect(),
+        _ => name,
+    }
+}
+
+/// A sentence that begins with a capital letter.
+pub fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
 /// A concept as it is spoken of within a sentence, and whether it takes a
 /// verb in the plural: "one-way functions", "learning with errors", "PLONK".
-pub(crate) fn noun(kb: &KnowledgeBase, what: &Term) -> (String, bool) {
+pub fn noun(kb: &KnowledgeBase, what: &Term) -> (String, bool) {
     let kind = if let Term::Sym(s) = what { kb.concept(s).map(|c| c.kind) } else { None };
     let name = if kind == Some(Kind::Primitive) { plural(kb, what) } else { kb.display(what) };
     let (head, _) = split_noun(&name);
@@ -555,14 +588,7 @@ pub(crate) fn noun(kb: &KnowledgeBase, what: &Term) -> (String, bool) {
         _ => ["problems", "signatures", "arguments", "proofs", "STARKs", "models", "gaps", "bounds"].contains(&last),
     };
     let the = ["assumption", "hypothesis"].contains(&last) || kind == Some(Kind::Model) && last == "model";
-    // Constructions, tools and worlds have names of their own.
-    let common = matches!(kind, Some(Kind::Primitive | Kind::Assumption | Kind::Model | Kind::Barrier));
-    let first = name.split([' ', '-']).next().unwrap_or("");
-    let ordinary = first.chars().count() > 1 && first.chars().skip(1).all(char::is_lowercase);
-    let name = match name.chars().next() {
-        Some(c) if common && ordinary => c.to_lowercase().chain(name.chars().skip(1)).collect(),
-        _ => name,
-    };
+    let name = within_sentence(kb, what, name);
     (if the { format!("the {name}") } else { name }, many)
 }
 
@@ -583,9 +609,14 @@ mod tests {
         assert_eq!(say("fails(nizk_np)"), "NIZKs for NP do not exist");
         assert_eq!(say("holds(lwe)"), "Learning with errors is hard");
         assert_eq!(say("holds(eth)"), "Exponential time hypothesis holds");
-        assert_eq!(say("achieves(kzg, pcs)"), "KZG polynomial commitment is a Polynomial commitment scheme");
-        assert_eq!(say("achieves(nova, ivc)"), "Nova achieves Incrementally verifiable computation");
-        assert_eq!(say("proved_in(nova, rom)"), "Nova is proven secure in the Random oracle model");
+        assert_eq!(say("achieves(kzg, pcs)"), "KZG polynomial commitment is a polynomial commitment scheme");
+        assert_eq!(say("achieves(nova, ivc)"), "Nova achieves incrementally verifiable computation");
+        assert_eq!(say("proved_in(nova, rom)"), "Nova is proven secure in the random oracle model");
+        assert_eq!(say("achieves(fri, iop)"), "FRI is an interactive oracle proof");
+        assert_eq!(
+            say("bb_separated(owf, pke)"),
+            "No black-box construction of public-key encryption (IND-CPA) from one-way functions"
+        );
     }
 
     #[test]

@@ -123,7 +123,7 @@ struct ConceptPage: View {
             let c = r["card"]["concept"]
             VStack(alignment: .leading, spacing: 12) {
                 PageTitle(text: c["name"].str, subtitle: (kindWords[c["kind"].str] ?? c["kind"].str) + (c["world"].string.map { " · \($0)" } ?? ""))
-                scripted(c["summary"].str, size: 15.5).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                scripted(c["summary"].str, size: 15.5, prose: true).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 let aliases = c["acronyms"].strings + c["aliases"].strings.prefix(3)
                 if !aliases.isEmpty { Text(aliases.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
                 HStack(spacing: 10) {
@@ -643,7 +643,7 @@ struct RelationPage: View {
             PageTitle(text: title)
             ForEach(Array(result["known"].array.enumerated()), id: \.offset) { _, k in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(k["text"].str).font(Fonts.serif(15, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                    scripted(k["text"].str, size: 15, names: true) { Fonts.serif($0, weight: .medium) }.fixedSize(horizontal: false, vertical: true)
                     ProofView(proof: k["proof"])
                 }
                 .padding(12)

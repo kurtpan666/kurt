@@ -11,7 +11,7 @@
 use kurt_kernel::Term;
 use serde::Serialize;
 
-use crate::maps::{asks_whether_it_stands, noun, render_fact};
+use crate::maps::{asks_whether_it_stands, noun, render_fact, sentence};
 use crate::{Kind, KnowledgeBase, normalize};
 
 /// What sort of answer a question wants.
@@ -75,8 +75,12 @@ pub fn interpret(kb: &KnowledgeBase, question: &str) -> Interpretation {
     suppose(asked.take_world());
     let supposed = !clauses.is_empty() || asked.in_world;
 
-    let read = asked.read(supposed);
-    suppose(read.given);
+    let mut read = asked.read(supposed);
+    suppose(std::mem::take(&mut read.given));
+    if read.intent == Intent::WhatIf && hypotheses.is_empty() {
+        // "What if the sky falls?"
+        read = Read::unknown();
+    }
     let concepts = asked.spots.iter().fold(Vec::new(), |mut out: Vec<String>, s| {
         if !out.contains(&s.id) {
             out.push(s.id.clone());
@@ -84,7 +88,14 @@ pub fn interpret(kb: &KnowledgeBase, question: &str) -> Interpretation {
         out
     });
     let query = (!read.goals.is_empty()).then(|| read.goals.join(", "));
-    let reading = describe(kb, &read.intent, query.as_deref(), &hypotheses);
+    let mut reading = describe(kb, &read.intent, query.as_deref(), &hypotheses);
+    if matches!(read.intent, Intent::Whether | Intent::Which) {
+        let left: Vec<String> =
+            asked.left_out(&read.goals, &hypotheses).iter().map(|s| noun(kb, &Term::sym(&s.id)).0).collect();
+        if !left.is_empty() {
+            reading.push_str(&format!(" Not taken into account: {}.", left.join(", ")));
+        }
+    }
     Interpretation { intent: read.intent, query, hypotheses, concepts, reading }
 }
 
@@ -142,6 +153,10 @@ impl Read {
         Read { intent: Intent::Which, goals, given: Vec::new() }
     }
 
+    fn explain(id: &str) -> Read {
+        Read { intent: Intent::Explain { of: id.into() }, goals: vec![format!("kind({id}, K)")], given: Vec::new() }
+    }
+
     fn unknown() -> Read {
         Read { intent: Intent::Unknown, goals: Vec::new(), given: Vec::new() }
     }
@@ -158,6 +173,8 @@ struct Asked<'a> {
     /// The text in lower case, at the same offsets.
     lower: String,
     spots: Vec<Spot>,
+    /// Said of the rest, and no subject of its own: "tight", "post-quantum".
+    how: Vec<Spot>,
     in_world: bool,
 }
 
@@ -179,15 +196,66 @@ const IMPLIES: [&str; 14] = [
     "→",
 ];
 
+const QUANTUM: [&str; 6] = ["quantum", "quantumly", "post-quantum", "postquantum", "shor", "shor's"];
+
+/// Of these, the words that ask for safety and not for attacks.
+const QUANTUM_SAFE: [&str; 14] = [
+    "post-quantum",
+    "postquantum",
+    "post quantum",
+    "quantum-safe",
+    "quantum safe",
+    "quantum-secure",
+    "quantum-resistant",
+    "quantum resistant",
+    "resist",
+    "resists",
+    "survive*",
+    "secure",
+    "safe",
+    "withstand",
+];
+
+const SETUP: [&str; 4] = ["setup", "transparent", "trusted", "ceremony"];
+
 impl<'a> Asked<'a> {
     fn new(kb: &'a KnowledgeBase, text: &str) -> Asked<'a> {
         let lower = text.to_ascii_lowercase();
-        let spots = spots(kb, text, &lower);
-        Asked { kb, text: text.to_string(), lower, spots, in_world: false }
+        let (spots, how) = named(kb, text, &lower);
+        Asked { kb, text: text.to_string(), lower, spots, how, in_world: false }
     }
 
     fn says(&self, phrases: &[&str]) -> bool {
         says(&self.lower, phrases)
+    }
+
+    /// What was named and is not in the query. The answer says nothing about
+    /// it, and the reader should know.
+    fn left_out(&self, goals: &[String], given: &[String]) -> Vec<&Spot> {
+        let asked: Vec<Term> = goals.iter().chain(given).filter_map(|g| Term::parse(g).ok()).collect();
+        let is = |names: &[&str]| asked.iter().any(|t| t.functor().is_some_and(|(n, _)| names.contains(&n)));
+        // Families of constructions, and barriers, stand for what they concern.
+        if is(&["tagged", "barrier"]) {
+            return Vec::new();
+        }
+        let there = |id: &str| asked.iter().any(|t| t.args().iter().any(|a| *a == Term::sym(id)));
+        let taken = |s: &Spot| match s.id.as_str() {
+            "black_box_separation" => is(&["implies_bb", "bb_separated"]),
+            "post_quantum_security" => {
+                is(&["pq_plausible", "pq_alternative", "quantum_vulnerable", "broken_by_quantum"])
+            }
+            "falsifiability" => is(&["falsifiable"]),
+            "crs_model" => is(&["setup"]) || there("crs_model"),
+            "rom" | "random_oracle" => there("rom") || there("random_oracle"),
+            id => there(id) || there(&self.primitive(s)),
+        };
+        let mut out: Vec<&Spot> = Vec::new();
+        for s in self.spots.iter().chain(&self.how).filter(|s| s.kind != Kind::Question && !taken(s)) {
+            if out.iter().all(|o| o.id != s.id) {
+                out.push(s);
+            }
+        }
+        out
     }
 
     /// "Does key agreement exist in Minicrypt?": what holds in that world.
@@ -217,21 +285,82 @@ impl<'a> Asked<'a> {
         if let Some(read) = self.statements() {
             return read;
         }
+        if let Some(read) = self.about_kind() {
+            return read;
+        }
         // The question about classes, and not of the same name.
         let named = |s: &&Spot| s.kind != Kind::Question;
         let spots: Vec<&Spot> = self.spots.iter().filter(named).collect();
         match spots.as_slice() {
             [] => match self.spots.first() {
-                Some(q) => Read {
-                    intent: Intent::Explain { of: q.id.clone() },
-                    goals: vec![format!("kind({}, K)", q.id)],
-                    given: Vec::new(),
-                },
+                Some(q) => Read::explain(&q.id),
                 None if supposed => Read { intent: Intent::WhatIf, goals: Vec::new(), given: Vec::new() },
                 None => Read::unknown(),
             },
             [x] => self.about_one(x, supposed),
-            many => self.about_many(many),
+            many => match (self.about_many(many), self.open_question()) {
+                // "Can SNARGs be based on falsifiable assumptions?"
+                (read, Some(q)) if read.intent == Intent::Unknown => Read::explain(&q),
+                (read, _) => read,
+            },
+        }
+    }
+
+    /// "Which assumptions are broken by quantum computers?": those of a kind
+    /// of which something is said.
+    fn about_kind(&self) -> Option<Read> {
+        let said = ["post_quantum_security", "falsifiability", "crs_model"];
+        if !self.says(&["which", "what", "list"]) || !self.spots.iter().all(|s| said.contains(&s.id.as_str())) {
+            return None;
+        }
+        if self.says(&["classes"]) {
+            let closed = self.says(&["closed under complement", "closed under complementation"]);
+            return closed.then(|| Read::which(vec!["complement(X, X)".into()]));
+        }
+        let kinds = [
+            ("assumptions", "assumption"),
+            ("problems", "assumption"),
+            ("constructions", "construction"),
+            ("schemes", "construction"),
+            ("protocols", "protocol"),
+        ];
+        let (_, kind) = kinds.iter().find(|(word, _)| self.says(&[word]))?;
+        let goal = if self.says(&QUANTUM) {
+            match *kind {
+                _ if self.says(&QUANTUM_SAFE) => "pq_plausible(X)",
+                "assumption" => "broken_by_quantum(X)",
+                _ => "quantum_vulnerable(X)",
+            }
+        } else if self.says(&["falsifiable", "non-falsifiable"]) && *kind == "assumption" {
+            if self.says(&["not", "non-falsifiable"]) { "non_falsifiable(X)" } else { "falsifiable(X)" }
+        } else if self.says(&SETUP) && *kind == "construction" {
+            return Some(Read::which(vec![format!("setup(X, {})", self.setup()), "kind(X, construction)".into()]));
+        } else {
+            return None;
+        };
+        Some(Read::which(vec![goal.into(), format!("kind(X, {kind})")]))
+    }
+
+    /// The sort of setup a question speaks of.
+    fn setup(&self) -> &'static str {
+        const NONE: [&str; 8] = [
+            "transparent",
+            "no trusted setup",
+            "no setup",
+            "without setup",
+            "without a setup",
+            "without trusted setup",
+            "without a trusted setup",
+            "without any trusted setup",
+        ];
+        if self.says(&NONE) {
+            "transparent"
+        } else if self.says(&["universal"]) {
+            "universal"
+        } else if self.says(&["circuit-specific"]) {
+            "circuit_specific"
+        } else {
+            "S"
         }
     }
 
@@ -320,18 +449,13 @@ impl<'a> Asked<'a> {
             let others =
                 self.lower[..x.start].split_whitespace().count() + self.lower[x.end..].split_whitespace().count();
             let asked = ["what", "who", "how", "why", "which", "define", "explain", "describe", "tell me", "about"];
-            if self.says(&asked) || others <= 1 {
-                Read {
-                    intent: Intent::Explain { of: id.clone() },
-                    goals: vec![format!("kind({id}, K)")],
-                    given: vec![],
-                }
-            } else {
-                Read::unknown()
-            }
+            if self.says(&asked) || others <= 1 { Read::explain(id) } else { Read::unknown() }
         };
 
-        if self.says(&["quantum", "quantumly", "post-quantum", "postquantum", "shor", "shor's"]) {
+        if self.says(&["open question", "open questions", "open problem", "open problems"]) {
+            return Read::which(vec![format!("concerns(Q, {id})")]);
+        }
+        if self.says(&QUANTUM) {
             if self.says(&[
                 "alternative",
                 "alternatives",
@@ -343,27 +467,13 @@ impl<'a> Asked<'a> {
             ]) {
                 return Read::which(vec![format!("pq_alternative({id}, Y)")]);
             }
-            let safe = [
-                "post-quantum",
-                "postquantum",
-                "post quantum",
-                "quantum-safe",
-                "quantum safe",
-                "quantum-secure",
-                "quantum-resistant",
-                "quantum resistant",
-                "resist",
-                "resists",
-                "survive",
-                "survives",
-                "secure",
-                "safe",
-                "withstand",
-            ];
-            if which {
-                return Read::which(vec![format!("achieves(C, {id})"), "pq_plausible(C)".into()]);
+            // Whether a primitive is safe depends on the construction.
+            if which || x.kind == Kind::Primitive {
+                let broken = !self.says(&QUANTUM_SAFE);
+                let what = if broken { "quantum_vulnerable(C)" } else { "pq_plausible(C)" };
+                return Read::which(vec![format!("achieves(C, {id})"), what.into()]);
             }
-            return Read::whether(if self.says(&safe) {
+            return Read::whether(if self.says(&QUANTUM_SAFE) {
                 format!("pq_plausible({id})")
             } else if x.is_scheme() {
                 format!("quantum_vulnerable({id})")
@@ -376,32 +486,54 @@ impl<'a> Asked<'a> {
         if which && let Some((_, tag)) = families.iter().find(|(word, _)| self.says(&[word])) {
             return Read::which(vec![format!("achieves(C, {id})"), format!("tagged(C, {tag})")]);
         }
-        if self.says(&["setup", "transparent", "trusted", "ceremony"]) {
-            let transparent = self.says(&["transparent"]);
-            if which {
-                let kind = if transparent {
-                    "transparent"
-                } else if self.says(&["universal"]) {
-                    "universal"
-                } else if self.says(&["circuit-specific"]) {
-                    "circuit_specific"
-                } else {
-                    "S"
-                };
+        if self.says(&SETUP) {
+            let kind = self.setup();
+            if x.kind == Kind::Primitive {
                 return Read::which(vec![format!("achieves(C, {id})"), format!("setup(C, {kind})")]);
             }
             if x.is_scheme() {
-                return if transparent {
+                return if self.says(&["transparent"]) {
                     Read::whether(format!("setup({id}, transparent)"))
                 } else {
                     Read::which(vec![format!("setup({id}, S)")])
                 };
             }
         }
-        if self.says(&["falsifiable"]) {
+        if self.says(&["falsifiable"]) && x.kind == Kind::Assumption {
             return Read::whether(format!("falsifiable({id})"));
         }
-        if self.says(&["formalis*", "formaliz*", "mechanis*", "mechaniz*", "machine-checked", "proof assistant"]) {
+        if x.kind == Kind::Class && self.says(&["closed under"]) {
+            if self.says(&["complement", "complements", "complementation"]) {
+                // NP is, if and only if it is equal to coNP.
+                let sym = |s: &str| Term::sym(s);
+                let other = self.kb.theory().facts().iter().find_map(|f| match f.atom.args() {
+                    [a, b] if f.atom.functor() == Some(("complement", 2)) && a != b => {
+                        (*a == sym(id)).then_some(b).or((*b == sym(id)).then_some(a))
+                    }
+                    _ => None,
+                });
+                return Read::whether(match other {
+                    Some(co) => format!("equal({id}, {})", co.pretty()),
+                    None => format!("complement({id}, {id})"),
+                });
+            }
+            if self.says(&["reductions", "reduction"]) {
+                return Read::whether(format!("closed_under_reductions({id})"));
+            }
+        }
+        let checked = [
+            "formalis*",
+            "formaliz*",
+            "mechanis*",
+            "mechaniz*",
+            "machine-checked",
+            "proof assistant",
+            "verified",
+            "formal verification",
+            "formal proof",
+            "formal proofs",
+        ];
+        if self.says(&checked) {
             return Read::which(vec![if x.kind == Kind::Tool {
                 format!("formalized(X, {id})")
             } else {
@@ -425,7 +557,14 @@ impl<'a> Asked<'a> {
                 return Read::which(vec![format!("depends_on(C, {id})")]);
             }
             if names_model || self.says(&["secure", "sound", "security"]) {
-                return Read::which(vec![format!("proved_in({id}, M)")]);
+                // The model of its proof, or else the assumptions, whichever
+                // is on record.
+                let in_model = |t: &Term| t.args().first() == Some(&Term::sym(id));
+                return Read::which(vec![if names_model || self.kb.base().facts_of("proved_in", 2).any(in_model) {
+                    format!("proved_in({id}, M)")
+                } else {
+                    format!("relies_on({id}, A)")
+                }]);
             }
             if self.says(&[
                 "use",
@@ -447,7 +586,11 @@ impl<'a> Asked<'a> {
             }
             return explain();
         }
+        let same = open && self.says(&["equivalent", "equal", "the same as"]);
         if x.kind == Kind::Notion {
+            if same {
+                return Read::which(vec![format!("notion_equivalent({id}, N)")]);
+            }
             if says(after, &["imply", "give", "yield", "implies"]) && open {
                 return Read::which(vec![format!("notion_implies({id}, N)")]);
             }
@@ -457,6 +600,9 @@ impl<'a> Asked<'a> {
             return explain();
         }
         if x.kind == Kind::Class {
+            if same {
+                return Read::which(vec![format!("equal({id}, X)")]);
+            }
             if says(before, &["contain", "contains", "include", "includes", "above"]) && open {
                 return Read::which(vec![format!("subset({id}, X)")]);
             }
@@ -501,9 +647,22 @@ impl<'a> Asked<'a> {
             }]);
         }
         let kind = |v: &str| {
-            let noun = [("assumptions", "assumption"), ("primitives", "primitive"), ("problems", "assumption")];
-            noun.iter().find(|(n, _)| says(before, &[n])).map(|(_, k)| format!("kind({v}, {k})"))
+            let nouns = [
+                ("assumption", "assumption"),
+                ("assumptions", "assumption"),
+                ("problem", "assumption"),
+                ("problems", "assumption"),
+                ("primitive", "primitive"),
+                ("primitives", "primitive"),
+            ];
+            nouns.iter().find(|(n, _)| says(before, &[n])).map(|(_, k)| format!("kind({v}, {k})"))
         };
+        if same {
+            return Read::which([format!("equivalent({id}, Y)")].into_iter().chain(kind("Y")).collect());
+        }
+        if open && says_last(before, &["for", "behind"]) && !says(after, &gives) {
+            return Read::which([format!("{implies}(Y, {id})")].into_iter().chain(kind("Y")).collect());
+        }
         let consequence = says(after, &gives)
             || says(before, &["from", "follows from", "follow from", "consequence", "consequences", "with", "given"])
             || says(before, &takes);
@@ -576,10 +735,21 @@ impl<'a> Asked<'a> {
             return self.apart(first, spots[1]);
         }
         let needed = says(&self.lower[..first.start], &["need", "require", "necessary"]);
-        let (pivot, at) = (1..spots.len())
+        let said = (1..spots.len())
             .find_map(|i| pivot(gap(i)).map(|p| (p, i)))
-            .or_else(|| (needed && says(gap(1), &["for", "to build", "to get"])).then_some((Pivot::From, 1)))
-            .unwrap_or((Pivot::Gives, spots.len() - 1));
+            .or_else(|| (needed && says(gap(1), &["for", "to build", "to get"])).then_some((Pivot::From, 1)));
+        let (pivot, at) = said.unwrap_or((Pivot::Gives, spots.len() - 1));
+        if said.is_none() {
+            // "Is PLONK better than Groth16?" and "both hiding and binding"
+            // say nothing that Kurt knows about.
+            let (a, b) = (spots[at - 1], spots[at]);
+            let listed = says_first(gap(at), &["and", "or", ","]);
+            let alike = |k: fn(&Spot) -> bool| k(a) && k(b);
+            let compares = self.says(&["between", "vs", "versus", "compare", "compared", "relate", "related"]);
+            if alike(Spot::is_scheme) || !compares && (listed || alike(|s| s.kind == Kind::Notion)) {
+                return Read::unknown();
+            }
+        }
         let (left, right) = spots.split_at(at);
         if self.asks_which(first) {
             // "Which SNARKs rely on the discrete logarithm?"
@@ -621,6 +791,7 @@ impl<'a> Asked<'a> {
         Read::whether(match (a.kind, b.kind) {
             (Kind::Notion, Kind::Notion) => format!("notion_implies({x}, {y})"),
             (Kind::Class, Kind::Class) => format!("subset({x}, {y})"),
+            (Kind::Problem, Kind::Class) if self.says(&["complete", "hard"]) => format!("complete({x}, {y})"),
             (Kind::Problem, Kind::Class) => format!("member({x}, {y})"),
             (Kind::Construction | Kind::Protocol, Kind::Primitive | Kind::Notion) if pivot == Pivot::Gives => {
                 format!("achieves({x}, {})", self.primitive(b))
@@ -628,8 +799,22 @@ impl<'a> Asked<'a> {
             (Kind::Construction | Kind::Protocol, _) if pivot == Pivot::Gives => return self.needs(a, b),
             (_, Kind::Construction | Kind::Protocol) => return self.needs(b, a),
             (Kind::Construction | Kind::Protocol, _) => return self.needs(b, a),
-            // A model gives what a random oracle gives.
-            _ => format!("{implies}({}, {})", self.primitive(a), self.primitive(b)),
+            // "Do SNARKs exist in the random oracle model?" asks what an
+            // oracle gives; for the other models there are constructions.
+            (Kind::Primitive, Kind::Model) => match self.primitive(b).as_str() {
+                "random_oracle" => format!("{implies}(random_oracle, {x})"),
+                model => return Read::which(vec![format!("achieves(C, {x})"), format!("proved_in(C, {model})")]),
+            },
+            _ => {
+                let (from, to) = (self.primitive(a), self.primitive(b));
+                let kind = |id: &str| self.kb.concept(id).map(|c| c.kind);
+                let source = matches!(kind(&from), Some(Kind::Primitive | Kind::Assumption | Kind::Model));
+                // Nothing yields a technique, a tool or a model.
+                if !source || !matches!(kind(&to), Some(Kind::Primitive | Kind::Assumption)) {
+                    return Read::unknown();
+                }
+                format!("{implies}({from}, {to})")
+            }
         })
     }
 
@@ -638,10 +823,13 @@ impl<'a> Asked<'a> {
         let (x, y) = (a.id.as_str(), b.id.as_str());
         Read::whether(match (a.kind, b.kind) {
             (Kind::Construction | Kind::Protocol, Kind::Assumption) => format!("relies_on({x}, {y})"),
-            (Kind::Construction | Kind::Protocol, Kind::Model) => format!("proved_in({x}, {y})"),
+            (Kind::Construction | Kind::Protocol, Kind::Model) => {
+                format!("proved_in({x}, {})", if y == "random_oracle" { "rom" } else { y })
+            }
             (Kind::Construction | Kind::Protocol, Kind::Tool) => format!("formalized({x}, {y})"),
             (Kind::Construction | Kind::Protocol, Kind::Notion) => format!("achieves({x}, {})", self.primitive(b)),
             (Kind::Construction | Kind::Protocol, _) => format!("depends_on({x}, {y})"),
+            (_, Kind::Model) => return Read::unknown(),
             // What cannot do without something yields it.
             _ => return self.gives(a, b, Pivot::Gives),
         })
@@ -714,13 +902,17 @@ fn pivot(gap: &str) -> Option<Pivot> {
         "assume",
         "assumes",
     ];
-    const FROM: [&str; 16] = [
+    const FROM: [&str; 19] = [
         "from",
         "based on",
         "using",
         "out of",
         "implied by",
         "weaker than",
+        // Whoever solves the harder problem solves the other.
+        "harder than",
+        "as hard as",
+        "no easier than",
         "with",
         "under",
         "necessary for",
@@ -732,7 +924,7 @@ fn pivot(gap: &str) -> Option<Pivot> {
         "by means of",
         "thanks to",
     ];
-    const GIVES: [&str; 34] = [
+    const GIVES: [&str; 38] = [
         "imply",
         "implies",
         "yield",
@@ -760,6 +952,10 @@ fn pivot(gap: &str) -> Option<Pivot> {
         "entail",
         "entails",
         "stronger than",
+        "easier than",
+        "reduces to",
+        "reduce to",
+        "reducible to",
         "achieve",
         "achieves",
         "provide",
@@ -792,6 +988,11 @@ fn atom(predicate: &str, args: &[&str]) -> Term {
 /// that ends in `*` may go on.
 fn says(text: &str, phrases: &[&str]) -> bool {
     find(text, phrases).is_some()
+}
+
+/// Whether the text begins with one of the words.
+fn says_first(text: &str, words: &[&str]) -> bool {
+    text.split_whitespace().next().is_some_and(|w| words.contains(&w))
 }
 
 /// Whether the text ends in one of the words.
@@ -884,9 +1085,12 @@ fn split_hypotheses(kb: &KnowledgeBase, q: &str) -> (Vec<String>, String) {
             if let Some(i) = lower.find(o)
                 && (i == 0 || lower[..i].ends_with(' '))
             {
-                // "Is Groth16 secure under q-DLOG?" asks about Groth16.
+                // "Is Groth16 secure under q-DLOG?" asks about Groth16, and
+                // "closed under complement" assumes nothing.
                 let scheme = |s: &Spot| s.is_scheme();
-                if o == "under " && spots(kb, &p[..i], &lower[..i]).iter().any(scheme) {
+                if o == "under "
+                    && (says_last(&lower[..i], &["closed"]) || spots(kb, &p[..i], &lower[..i]).iter().any(scheme))
+                {
                     continue;
                 }
                 // Everything after the opener is a hypothesis; "then" ends it.
@@ -1009,7 +1213,7 @@ fn split_conjunction(s: &str) -> Vec<String> {
 
 /// Short names that mean one thing in a question, where in a paper they could
 /// mean many.
-const SHORT: [(&str, &str); 25] = [
+const SHORT: [(&str, &str); 28] = [
     ("signature", "signature"),
     ("signatures", "signature"),
     ("commitment", "commitment"),
@@ -1030,6 +1234,9 @@ const SHORT: [(&str, &str); 25] = [
     ("zkstarks", "stark"),
     ("folding", "folding_scheme"),
     ("public-key cryptography", "pke"),
+    ("private-key cryptography", "ske"),
+    ("secret-key cryptography", "ske"),
+    ("symmetric cryptography", "ske"),
     ("average-case hardness", "distnp_hard"),
     ("two-party computation", "mpc"),
     ("stream cipher", "prg"),
@@ -1037,8 +1244,14 @@ const SHORT: [(&str, &str); 25] = [
     ("chosen-ciphertext security", "ind_cca2"),
 ];
 
-/// The concepts named in a question, in order.
+/// The concepts a question is about, in order.
 fn spots(kb: &KnowledgeBase, text: &str, lower: &str) -> Vec<Spot> {
+    named(kb, text, lower).0
+}
+
+/// The concepts named in a question, in order: what it is about, and what
+/// only says how.
+fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) {
     let mut out: Vec<Spot> = Vec::new();
     let add = |out: &mut Vec<Spot>, id: &str, start: usize, end: usize| {
         let free = out.iter().all(|s| end <= s.start || s.end <= start);
@@ -1060,26 +1273,30 @@ fn spots(kb: &KnowledgeBase, text: &str, lower: &str) -> Vec<Spot> {
             add(&mut out, id, start, end);
         }
     }
-    // "in a black-box way", "post-quantum SNARKs", "a trusted setup" say how.
+    // "Schnorr" is enough for "Schnorr identification and signatures".
+    for (start, tok) in tokens(text) {
+        // Not "Naor" for "Naor-Yung".
+        if tok.len() < 4 || !tok.starts_with(char::is_uppercase) || text[start + tok.len()..].starts_with('-') {
+            continue;
+        }
+        let own_name = |c: &&crate::Concept| matches!(c.kind, Kind::Construction | Kind::Protocol | Kind::Tool);
+        let first = |c: &&crate::Concept| c.name.split(' ').next().is_some_and(|w| w.eq_ignore_ascii_case(&tok));
+        let mut like = kb.concepts().iter().filter(first);
+        if let (Some(c), None) = (like.next(), like.next())
+            && (out.is_empty() || own_name(&c))
+        {
+            add(&mut out, &c.id, start, start + tok.len());
+        }
+    }
+    // "in a black-box way", "post-quantum SNARKs", "a tight reduction", "a
+    // trusted setup" say how.
     let says_how = |s: &Spot| {
-        ["black_box_separation", "post_quantum_security"].contains(&s.id.as_str())
+        ["black_box_separation", "post_quantum_security", "tightness", "adaptive_security"].contains(&s.id.as_str())
             || s.id == "crs_model" && lower[s.start..s.end].contains("setup")
     };
+    let mut how = Vec::new();
     if !out.iter().all(says_how) {
-        out.retain(|s| !says_how(s));
-    }
-    // "Schnorr" is enough for "Schnorr identification and signatures".
-    if out.is_empty() {
-        for (start, tok) in tokens(text) {
-            let named = tok.len() >= 4 && tok.starts_with(|c: char| c.is_uppercase());
-            let mut like = kb
-                .concepts()
-                .iter()
-                .filter(|c| named && c.name.split([' ', '-']).next().is_some_and(|w| w.eq_ignore_ascii_case(&tok)));
-            if let (Some(c), None) = (like.next(), like.next()) {
-                add(&mut out, &c.id, start, start + tok.len());
-            }
-        }
+        (how, out) = out.into_iter().partition(says_how);
     }
     out.sort_by_key(|s| s.start);
 
@@ -1087,7 +1304,7 @@ fn spots(kb: &KnowledgeBase, text: &str, lower: &str) -> Vec<Spot> {
     if notions >= 2 {
         // "Does IND-CPA security of encryption give IND-CCA2?" compares notions.
         out.retain(|s| s.kind != Kind::Primitive);
-        return out;
+        return (out, how);
     }
     // "IND-CCA2 secure public-key encryption" names one thing.
     let mut i = 0;
@@ -1111,7 +1328,7 @@ fn spots(kb: &KnowledgeBase, text: &str, lower: &str) -> Vec<Spot> {
         out[i] = Spot { id, kind: Kind::Primitive, start: out[i].start, end: out[i + 1].end };
         out.remove(i + 1);
     }
-    out
+    (out, how)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1230,6 +1447,9 @@ fn class_relations(kb: &KnowledgeBase, text: &str) -> Vec<Relation> {
 
 fn describe(kb: &KnowledgeBase, intent: &Intent, query: Option<&str>, hyps: &[String]) -> String {
     let mut s = match intent {
+        Intent::Explain { of } if kb.concept(of).is_some_and(|c| c.kind == Kind::Question) => {
+            format!("An open question: {}.", kb.display(&Term::sym(of)))
+        }
         Intent::Explain { of } => {
             let (name, many) = noun(kb, &Term::sym(of));
             format!("What {} {name}?", if many { "are" } else { "is" })
@@ -1237,7 +1457,7 @@ fn describe(kb: &KnowledgeBase, intent: &Intent, query: Option<&str>, hyps: &[St
         Intent::Worlds => "Which of Impagliazzo's worlds remain possible?".into(),
         Intent::WhatIf => "What do the assumptions change?".into(),
         Intent::Query => "Kurt Logic query".into(),
-        Intent::Unknown => "Not understood; try a Kurt Logic query such as implies(owf, X).".into(),
+        Intent::Unknown => "Not understood.".into(),
         Intent::Whether | Intent::Which => {
             let goals = query.and_then(|q| kurt_logic::parse_query(q).ok()).unwrap_or_default();
             question_of(kb, &goals)
@@ -1267,13 +1487,15 @@ fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
         && let Some(more) = goals.get(1)
     {
         // "Which SNARKs rely on discrete logarithm?"
-        let what = noun(kb, of).0;
+        let (what, many) = noun(kb, of);
+        let what = if many { what } else { format!("constructions of {what}") };
         let m = |i: usize| more.args().get(i).map(|a| noun(kb, a).0).unwrap_or_default();
         return match more.functor().map_or("", |(n, _)| n) {
             "relies_on" => format!("Which {what} rely on {}?", m(1)),
             "proved_in" => format!("Which {what} are proven secure in {}?", m(1)),
             "depends_on" => format!("Which {what} are built from {}?", m(1)),
             "pq_plausible" => format!("Which {what} are plausibly post-quantum?"),
+            "quantum_vulnerable" => format!("Which {what} are broken by quantum algorithms?"),
             "tagged" => format!("Which {what} are {}-based?", m(1).replace('_', "-")),
             "setup" if matches!(more.args().get(1), Some(Term::Var(_))) => format!("What setup do {what} need?"),
             "setup" => format!("Which {what} have a {} setup?", m(1).replace('_', "-")),
@@ -1284,7 +1506,25 @@ fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
         [Term::Var(_), k] if g.functor().is_some_and(|(n, _)| n == "kind") => Some(format!("Which {}s", kb.display(k))),
         _ => None,
     });
-    let mut asked = match (name, open(0), open(1)) {
+    if let (Some(which), [Term::Var(_), ..]) = (&among, args) {
+        let said = match name {
+            "pq_plausible" => "are plausibly post-quantum",
+            "broken_by_quantum" | "quantum_vulnerable" => "are broken by quantum algorithms",
+            "falsifiable" => "are falsifiable",
+            "non_falsifiable" => "are not falsifiable",
+            _ => "",
+        };
+        if !said.is_empty() {
+            return format!("{which} {said}?");
+        }
+        if name == "setup" {
+            return match &args[1] {
+                Term::Var(_) => format!("{which} have which setup?"),
+                kind => format!("{which} have a {} setup?", kb.display(kind).replace('_', "-")),
+            };
+        }
+    }
+    let asked = match (name, open(0), open(1)) {
         ("implies" | "implies_bb", true, false) => {
             let how = if name == "implies_bb" { " by a black-box construction" } else { "" };
             match among {
@@ -1300,17 +1540,27 @@ fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
         ("implies", ..) => format!("{} {} yield {}?", does(0), n(0), n(1)),
         ("implies_bb", ..) => format!("Is there a black-box construction of {} from {}?", n(1), n(0)),
         ("bb_separated", ..) => format!("Is there provably no black-box construction of {} from {}?", n(1), n(0)),
+        ("equivalent" | "notion_equivalent", false, true) => match among {
+            Some(which) => format!("{which} are equivalent to {}?", n(0)),
+            None => format!("What is equivalent to {}?", n(0)),
+        },
         ("equivalent" | "notion_equivalent", ..) => format!("Are {} and {} equivalent?", n(0), n(1)),
+        ("equal", false, true) => format!("Which classes are equal to {}?", n(0)),
         ("equal", ..) => format!("Is {} equal to {}?", n(0), n(1)),
         ("subset", true, false) => format!("Which classes lie in {}?", n(1)),
         ("subset", false, true) => format!("Which classes contain {}?", n(0)),
         ("subset", ..) => format!("Is {} contained in {}?", n(0), n(1)),
         ("not_subset", ..) => format!("Is {} not contained in {}?", n(0), n(1)),
         ("member", ..) => format!("Is {} in {}?", n(0), n(1)),
+        ("complete", ..) => format!("Is {} {}-complete?", n(0), n(1)),
         ("notion_implies", true, false) => format!("What implies {}?", n(1)),
         ("notion_implies", false, true) => format!("What does {} imply?", n(0)),
         ("notion_implies", ..) => format!("Does {} imply {}?", n(0), n(1)),
         ("notion_separated", ..) => format!("Does {} provably not imply {}?", n(0), n(1)),
+        ("complement", true, _) => "Which classes are closed under complement?".into(),
+        ("complement", ..) => format!("Is {} closed under complement?", n(0)),
+        ("concerns", true, false) => format!("Which open questions concern {}?", n(1)),
+        ("closed_under_reductions", ..) => format!("Is {} closed under reductions?", n(0)),
         ("achieves", true, false) => format!("Which constructions of {} are there?", n(1)),
         ("achieves", false, true) => format!("What {} {} achieve?", does(0), n(0)),
         ("achieves", ..) => format!("{} {} achieve {}?", does(0), n(0), n(1)),
@@ -1338,10 +1588,7 @@ fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
         ("fails", false, _) => asks_whether_it_stands(kb, &args[0], false),
         _ => format!("Is it so that {}?", render_fact(kb, goal)),
     };
-    if let Some(c) = asked.get(..1).map(str::to_uppercase) {
-        asked.replace_range(..1, &c);
-    }
-    asked
+    sentence(&asked)
 }
 
 #[cfg(test)]
@@ -1494,6 +1741,79 @@ mod tests {
                 ("Is ML-KEM machine-checked?", "formalized(ml_kem, T)", ""),
             ],
         );
+    }
+
+    /// What a cryptographer asks in passing.
+    #[test]
+    fn asked_in_passing() {
+        check(
+            &kb(),
+            &[
+                // Said of the rest, or of a scheme by the first word of its name.
+                ("Is there a tight reduction from CDH to DDH?", "implies(cdh, ddh)", ""),
+                ("Is Schnorr secure in the standard model?", "proved_in(schnorr, standard_model)", ""),
+                ("Is Schnorr post-quantum secure?", "pq_plausible(schnorr)", ""),
+                ("Is Signal formally verified?", "formalized(signal_protocol, T)", ""),
+                ("Does Naor's commitment need pseudorandom generators?", "implies(commitment, prg)", ""),
+                // Whether a primitive is safe, or needs a setup, depends on the construction.
+                ("Is there a post-quantum SNARK?", "achieves(C, snark), pq_plausible(C)", ""),
+                ("Do quantum computers break public-key encryption?", "achieves(C, pke), quantum_vulnerable(C)", ""),
+                ("Does a SNARK need a trusted setup?", "achieves(C, snark), setup(C, S)", ""),
+                ("Which SNARKs need no trusted setup?", "achieves(C, snark), setup(C, transparent)", ""),
+                ("Are there SNARKs without random oracles?", "achieves(C, snark), proved_in(C, standard_model)", ""),
+                ("Do SNARKs exist in the random oracle model?", "implies(random_oracle, snark)", ""),
+                ("Does Groth16 rely on random oracles?", "proved_in(groth16, rom)", ""),
+                // A scheme with no model on record: what it relies on.
+                ("Is Kyber secure?", "relies_on(ml_kem, A)", ""),
+                ("Which primitives are equivalent to one-way functions?", "equivalent(owf, Y), kind(Y, primitive)", ""),
+                ("What is the weakest assumption for signatures?", "implies(Y, signature), kind(Y, assumption)", ""),
+                ("What do we need for public-key encryption?", "implies(Y, pke)", ""),
+                // Whoever solves the harder problem solves the other.
+                ("Is LWE harder than SIS?", "implies(sis, lwe)", ""),
+                ("Is CDH easier than DDH?", "implies(cdh, ddh)", ""),
+                ("Does DDH reduce to CDH?", "implies(ddh, cdh)", ""),
+                ("Is NL closed under complement?", "complement(nl, nl)", ""),
+                ("Is NP closed under complement?", "equal(np, conp)", ""),
+                ("Is graph isomorphism NP-complete?", "complete(graph_isomorphism, np)", ""),
+                ("Is SAT in P?", "member(sat, p)", ""),
+                ("Which classes are closed under complement?", "complement(X, X)", ""),
+                ("Which assumptions are broken by quantum computers?", "broken_by_quantum(X), kind(X, assumption)", ""),
+                ("Which assumptions are not falsifiable?", "non_falsifiable(X), kind(X, assumption)", ""),
+                ("What are the open questions about FRI?", "concerns(Q, fri)", ""),
+                ("Can SNARGs be based on falsifiable assumptions?", "kind(snark_from_falsifiable, K)", ""),
+            ],
+        );
+        let kb = kb();
+        // What cannot be read is not turned into something else.
+        for q in [
+            "Is Plonk better than Groth16?",
+            "Is DDH hard in the generic group model?",
+            "Can a commitment scheme be both statistically hiding and statistically binding?",
+            "What is known about time-lock puzzles?",
+            "What if the sky falls?",
+        ] {
+            let i = interpret(&kb, q);
+            assert_eq!((i.intent, i.query), (Intent::Unknown, None), "{q}");
+        }
+        let read = |q: &str| interpret(&kb, q).reading;
+        for (question, said) in [
+            (
+                "Is there a tight reduction from CDH to DDH?",
+                "Does computational Diffie-Hellman yield decisional Diffie-Hellman? \
+                 Not taken into account: tight security reduction.",
+            ),
+            (
+                "Which primitives are equivalent to one-way functions?",
+                "Which primitives are equivalent to one-way functions?",
+            ),
+            ("Which assumptions are post-quantum?", "Which assumptions are plausibly post-quantum?"),
+            ("Is there a post-quantum SNARK?", "Which SNARKs are plausibly post-quantum?"),
+            ("Is graph isomorphism NP-complete?", "Is graph isomorphism NP-complete?"),
+            ("Does Groth16 rely on random oracles?", "Is Groth16 proven secure in the random oracle model?"),
+            ("Is Groth16 post-quantum?", "Is Groth16 plausibly post-quantum?"),
+        ] {
+            assert_eq!(read(question), said);
+        }
     }
 
     #[test]
