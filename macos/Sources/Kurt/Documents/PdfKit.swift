@@ -71,10 +71,35 @@ final class RegionAnnotation: PDFAnnotation {
     func contains(_ p: CGPoint) -> Bool { rects.contains { $0.insetBy(dx: -1, dy: -2).contains(p) } }
 }
 
+/// Takes the links of a PDF that lead out of it. An object of its own: a
+/// view that is its own delegate asks itself without end.
+@MainActor
+private final class LinkFollower: NSObject, PDFViewDelegate {
+    weak var view: KurtPDFView?
+
+    /// A link to an address. Without a scheme it names a file: LaTeX writes
+    /// links to files that are no PDFs this way.
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        if url.isFileURL || url.scheme == nil {
+            let page = url.fragment.flatMap { $0.hasPrefix("page=") ? Int($0.dropFirst(5)) : nil }
+            view?.onFile?(url, PaperPlace(name: view?.clicked ?? "", page: page))
+        } else if let url = Address.web(url) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// A link to a page of another PDF.
+    func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {
+        // A link may name a place instead of a page.
+        let index = action.pageIndex
+        view?.onFile?(action.url, PaperPlace(name: view?.clicked ?? "", page: (0..<100_000).contains(index) ? index + 1 : nil))
+    }
+}
+
 /// PDFKit's view with what Kurt adds: clicks on its marks, ⌘-click to go
 /// to the source, a menu for selected passages, and concepts under the
 /// pointer.
-final class KurtPDFView: PDFView, PDFViewDelegate {
+final class KurtPDFView: PDFView {
     var onBadge: ((String) -> Void)?
     var onRegion: ((String) -> Void)?
     /// ⌘-click: 1-based page, and the point from the page's top left, in points.
@@ -86,7 +111,8 @@ final class KurtPDFView: PDFView, PDFViewDelegate {
     /// A link to another file, and the place in it.
     var onFile: ((URL, PaperPlace) -> Void)?
     /// What the link says that was clicked last.
-    private var clicked = ""
+    fileprivate var clicked = ""
+    private let links = LinkFollower()
     private var hoverTimer: Timer?
     private var hidesRegions = false
     /// What keeps its place while the view changes its size.
@@ -95,7 +121,8 @@ final class KurtPDFView: PDFView, PDFViewDelegate {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        delegate = self
+        links.view = self
+        delegate = links
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
     }
 
@@ -109,26 +136,6 @@ final class KurtPDFView: PDFView, PDFViewDelegate {
 
     private func plain(_ s: PDFSelection?) -> String {
         (s?.string ?? "").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-    }
-
-    // MARK: - Links
-
-    /// A link to an address. Without a scheme it names a file: LaTeX writes
-    /// links to files that are no PDFs this way.
-    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
-        if url.isFileURL || url.scheme == nil {
-            let page = url.fragment.flatMap { $0.hasPrefix("page=") ? Int($0.dropFirst(5)) : nil }
-            onFile?(url, PaperPlace(name: clicked, page: page))
-        } else if let url = Address.web(url) {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    /// A link to a page of another PDF.
-    func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {
-        // A link may name a place instead of a page.
-        let index = action.pageIndex
-        onFile?(action.url, PaperPlace(name: clicked, page: (0..<100_000).contains(index) ? index + 1 : nil))
     }
 
     override func mouseDown(with event: NSEvent) {
