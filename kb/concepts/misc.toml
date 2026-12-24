@@ -167,9 +167,9 @@ tags = ["complexity", "barrier"]
 
 [[concept]]
 id = "bb_falsifiable_barrier"
-name = "Black-box reductions to falsifiable assumptions"
+name = "Gentry-Wichs barrier"
 kind = "barrier"
-aliases = ["black-box reduction to a falsifiable assumption", "black-box reductions to falsifiable assumptions"]
+aliases = ["Gentry-Wichs", "black-box reduction to a falsifiable assumption", "black-box reductions to falsifiable assumptions"]
 summary = "Gentry-Wichs: adaptive soundness of SNARGs for NP (with sub-exponentially hard subset membership) cannot be proven by a black-box reduction to any falsifiable assumption."
 refs = ["GW11"]
 tags = ["snark", "barrier"]
@@ -185,16 +185,16 @@ tags = ["zk", "barrier"]
 
 [[concept]]
 id = "nonadaptive_reduction_barrier"
-name = "Non-adaptive worst-to-average reductions"
+name = "Bogdanov-Trevisan barrier"
 kind = "barrier"
-aliases = ["non-adaptive reduction", "non-adaptive reductions", "nonadaptive reductions"]
+aliases = ["Bogdanov-Trevisan", "non-adaptive worst-to-average reductions", "non-adaptive reduction", "non-adaptive reductions", "nonadaptive reductions"]
 summary = "Bogdanov-Trevisan: a non-adaptive worst-case to average-case reduction for an NP-complete problem implies coNP ⊆ NP/poly, collapsing PH."
 refs = ["BT06"]
 tags = ["complexity", "barrier", "average-case"]
 
 [[concept]]
 id = "relativized_rom_barrier"
-name = "Relativized succinct arguments in the ROM"
+name = "Relativized-argument barrier"
 kind = "barrier"
 aliases = ["relativized succinct arguments"]
 summary = "Succinct arguments whose security holds relative to the random oracle while the verifier is itself proven relative to it (as needed for recursion) do not exist in the ROM (Barbara-Chiesa-Guan)."

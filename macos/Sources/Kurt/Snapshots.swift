@@ -241,6 +241,8 @@ enum Snapshots {
             ("09e-what-if", "What if P = NP?"),
             ("09f-worlds", "If one-way functions exist but key agreement does not, which world are we in?"),
             ("09g-list", "Which SNARKs are post-quantum?"),
+            ("09h-what-if-apart", "What if one-way functions exist?"),
+            ("09i-for-the-library", "How much faster are provers with GPUs?"),
         ] {
             w.ask(question)
             await pause(3)

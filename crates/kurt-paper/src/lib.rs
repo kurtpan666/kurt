@@ -9,7 +9,7 @@
 
 /// Changes whenever the reading of a PDF changes, so that cached analyses
 /// made by an older reader are not reused.
-pub const READER_VERSION: u32 = 5;
+pub const READER_VERSION: u32 = 6;
 
 pub mod arrange;
 pub mod claims;

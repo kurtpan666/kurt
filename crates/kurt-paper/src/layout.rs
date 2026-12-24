@@ -277,7 +277,8 @@ pub(crate) fn render_line(words: &mut [Word], drawn: bool) -> String {
                 let glued = gap < 0.12
                     || (gap < 0.28 && ")]},.;:/".contains(first))
                     || (gap < 0.22 && script && "([".contains(first));
-                if gap > 2.5 {
+                // TeX sets authors at least two ems apart.
+                if gap > 1.9 {
                     out.push(APART);
                 } else if !glued {
                     out.push(' ');

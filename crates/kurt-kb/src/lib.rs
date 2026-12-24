@@ -29,7 +29,7 @@ use kurt_logic::{Annotations, Clause, ClauseKind, Diagnostic, EngineError, Limit
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
-pub use advice::{AdviceTemplate, Severity};
+pub use advice::{AdviceTemplate, Severity, Words};
 pub use concepts::{Concept, Kind, Refines};
 pub use lexicon::{AliasClash, Lexicon, Mention, normalize};
 pub use refs::{Link, Reference};

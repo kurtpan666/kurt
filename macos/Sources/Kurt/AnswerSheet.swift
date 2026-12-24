@@ -69,7 +69,7 @@ struct AnswerSheet: View {
                         .background(RoundedRectangle(cornerRadius: 5).fill(Color.paper2))
                 }
                 ForEach(Array(more.enumerated()), id: \.offset) { _, h in
-                    Text("assuming " + h["text"].str)
+                    Text("assuming " + h["clause"].str)
                         .font(.caption)
                         .foregroundStyle(Color.hyp)
                         .padding(.horizontal, 7)
@@ -101,18 +101,40 @@ struct AnswerSheet: View {
         if !r["scenario"].isNull {
             ScenarioView(scenario: r["scenario"], hypotheses: r["hypotheses"].strings, worldsOnly: intent["intent"].string == "worlds")
         } else if response.isNull {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Kurt could not turn this into a query.").font(.headline)
-                Text("Try naming the objects: “Does OWF imply PKE?”, “What follows from LWE?”, “What if P = NP?”, or a query such as `implies_bb(owf, X)`.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            unread(named: r["named"].array, papers: r["papers"].array.map { PaperHit($0) })
         } else if intent["intent"].string == "explain" {
             ConceptPage(id: intent["of"].str)
         } else if !response["decision"].isNull {
             DecisionView(response: response, hypotheses: r["hypotheses"])
         } else {
             AnswerList(response: response, hypotheses: r["hypotheses"])
+        }
+    }
+
+    /// What the knowledge base cannot answer may still be a question on
+    /// which papers of the library help.
+    private func unread(named: [JSON], papers: [PaperHit]) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(papers.isEmpty ? "Not understood" : "For the library")
+                    .font(Fonts.serif(36, weight: .semibold))
+                    .foregroundStyle(Color.muted)
+                Text("The knowledge base reads questions such as “Does OWF imply PKE?”, “What follows from LWE?” or “What if P = NP?”, and queries such as implies_bb(owf, X).")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !papers.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    NamedHeading("Papers that may help")
+                    ForEach(papers) { PaperRow(hit: $0) }
+                }
+            }
+            if !named.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    NamedHeading("What Kurt knows of")
+                    NamedChips(items: named)
+                }
+            }
         }
     }
 
@@ -247,7 +269,7 @@ struct DecisionView: View {
                     let yes = s["decision"].string == "yes"
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Badge(text: yes ? "yes" : "no", cls: yes ? "ok" : "bad")
-                        scripted("if this is so: " + s["text"].str, size: 15, names: true)
+                        scripted("if " + s["text"].str, size: 15, names: true)
                             .foregroundStyle(Color.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .help(s["atom"].str)
@@ -360,9 +382,10 @@ struct ScenarioView: View {
     @ViewBuilder
     private var changes: some View {
         let equal = scenario["equal"].array
+        let apart = scenario["apart"].array
         let stand = scenario["stand"].array
         let fall = scenario["fall"].array
-        if equal.isEmpty && stand.isEmpty && fall.isEmpty {
+        if equal.isEmpty && apart.isEmpty && stand.isEmpty && fall.isEmpty {
             Text("Nothing that Kurt can derive.").foregroundStyle(.secondary)
         }
         if !equal.isEmpty {
@@ -376,6 +399,15 @@ struct ScenarioView: View {
                 }
             }
         }
+        if !apart.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("Different classes")
+                scripted(apart.map { $0["name"].str }.joined(separator: ",  "), size: 19, names: true) { Fonts.serif($0, weight: .medium) }
+                    .foregroundStyle(Color.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
         if !stand.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 NamedHeading("Then these exist or hold")
@@ -384,7 +416,7 @@ struct ScenarioView: View {
         }
         if !fall.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                NamedHeading("Then these do not")
+                NamedHeading("Then these do not exist or hold")
                 NamedChips(items: Array(fall.prefix(Self.shown)), more: max(0, fall.count - Self.shown))
             }
         }

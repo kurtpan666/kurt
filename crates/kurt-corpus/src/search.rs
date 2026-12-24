@@ -22,7 +22,7 @@ const STOPWORDS: [&str; 48] = [
 ];
 
 /// Words of a question that say nothing of its subject.
-const ASKING: [&str; 44] = [
+const ASKING: [&str; 54] = [
     "about",
     "any",
     "anything",
@@ -45,28 +45,38 @@ const ASKING: [&str; 44] = [
     "know",
     "known",
     "latest",
+    "learn",
     "literature",
+    "many",
+    "me",
     "mean",
     "means",
     "more",
     "most",
+    "much",
+    "need",
     "paper",
     "papers",
+    "please",
     "possible",
+    "read",
+    "really",
     "recent",
     "result",
     "results",
+    "should",
     "show",
     "some",
     "tell",
     "than",
+    "understand",
     "vs",
+    "want",
     "why",
     "will",
     "work",
     "works",
     "would",
-    "me",
 ];
 
 /// What a question is about: "What is known about time-lock puzzles?" is

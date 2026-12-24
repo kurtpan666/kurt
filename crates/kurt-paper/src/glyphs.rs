@@ -314,9 +314,12 @@ fn accents(marks: Vec<Mark>) -> Vec<Mark> {
             None => b.text.extend([letter, m]),
         }
     };
+    // Of two letters side by side, the one whose middle is nearer has it.
+    let off = |a: &Glyph, b: &Glyph| ((a.x0 + a.x1) - (b.x0 + b.x1)).abs();
     let mut out: Vec<Mark> = Vec::with_capacity(marks.len());
     let mut pending: Option<(Glyph, char)> = None;
-    for k in marks {
+    let mut marks = marks.into_iter().peekable();
+    while let Some(k) = marks.next() {
         let Mark::Glyph(mut g) = k else {
             out.extend(pending.take().map(|(a, _)| Mark::Glyph(a)));
             out.push(k);
@@ -338,10 +341,16 @@ fn accents(marks: Vec<Mark>) -> Vec<Mark> {
             continue;
         }
         match mark(&g.text) {
-            Some(m) => match out.last_mut() {
-                Some(Mark::Glyph(b)) if over(&g, b) => put(b, m),
-                _ => pending = Some((g, m)),
-            },
+            Some(m) => {
+                let next = match marks.peek() {
+                    Some(Mark::Glyph(n)) if over(&g, n) => off(&g, n),
+                    _ => f64::INFINITY,
+                };
+                match out.last_mut() {
+                    Some(Mark::Glyph(b)) if over(&g, b) && off(&g, b) <= next => put(b, m),
+                    _ => pending = Some((g, m)),
+                }
+            }
             None => out.push(Mark::Glyph(g)),
         }
     }
@@ -461,4 +470,40 @@ pub fn pages(doc: &Document) -> Result<Vec<(Vec<Word>, f64)>, String> {
         return Err(format!("the file does not say what {lost} of its {} glyphs mean", lost + drawn));
     }
     Ok(pages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Glyphs of 10 points, each given by its text and its edges.
+    fn line(glyphs: &[(&str, f64, f64)]) -> Vec<Mark> {
+        let face: Arc<str> = "Times".into();
+        glyphs
+            .iter()
+            .map(|&(text, x0, x1)| {
+                let (text, face) = (text.to_string(), face.clone());
+                Mark::Glyph(Glyph { x0, x1, y: 100.0, size: 10.0, text, face, hidden: false })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_accent_goes_to_the_letter_it_is_centred_over() {
+        let read = |glyphs: &[(&str, f64, f64)]| {
+            let of = |m: Mark| if let Mark::Glyph(g) = m { g.text } else { String::new() };
+            accents(line(glyphs)).into_iter().map(of).collect::<String>()
+        };
+        // "García": the acute accent is drawn between the c and its i, and
+        // reaches over both.
+        assert_eq!(read(&[("c", 0.0, 4.4), ("´", 4.1, 7.4), ("ı", 4.4, 7.2), ("a", 7.2, 11.6)]), "cía");
+        // "Dvořák", and an accent that is drawn after its letter.
+        assert_eq!(
+            read(&[("o", 0.0, 5.0), ("ˇ", 5.0, 8.3), ("r", 5.0, 8.3), ("´", 8.9, 12.2), ("a", 8.3, 12.7)]),
+            "ořá"
+        );
+        assert_eq!(read(&[("a", 0.0, 4.4), ("¨", 0.5, 3.9), ("b", 4.4, 9.4)]), "äb");
+        // One that stands over no letter stays by itself.
+        assert_eq!(read(&[("a", 0.0, 4.4), ("´", 14.0, 17.0), ("b", 20.0, 25.0)]), "a´b");
+    }
 }

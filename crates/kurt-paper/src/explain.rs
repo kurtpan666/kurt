@@ -507,11 +507,15 @@ impl Reader<'_> {
                 note(
                     "hops",
                     Weight::Look,
-                    format!(
-                        "Of the {} hops of the proof, {} state no bound that Kurt can read.",
-                        sk.hops,
-                        sk.hops - sk.hops_read
-                    ),
+                    match (sk.hops - sk.hops_read, sk.hops) {
+                        (_, 1) => "The hop of the proof states no bound that Kurt can read.".into(),
+                        (2, 2) => "Neither of the 2 hops of the proof states a bound that Kurt can read.".into(),
+                        (k, n) if k == n => {
+                            format!("None of the {n} hops of the proof states a bound that Kurt can read.")
+                        }
+                        (1, n) => format!("One of the {n} hops of the proof states no bound that Kurt can read."),
+                        (k, n) => format!("{k} of the {n} hops of the proof state no bound that Kurt can read."),
+                    },
                     None,
                     None,
                 );

@@ -211,7 +211,21 @@ fn load_kb(cli: &Cli) -> anyhow::Result<KnowledgeBase> {
     })
 }
 
+/// `kurt … | head` closes the pipe when it has read enough, which is no
+/// error.
+fn stop_with_the_reader() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let text = panic.payload().downcast_ref::<String>().map_or("", String::as_str);
+        if text.starts_with("failed printing to stdout") && text.contains("Broken pipe") {
+            std::process::exit(0);
+        }
+        usual(panic);
+    }));
+}
+
 fn main() -> anyhow::Result<()> {
+    stop_with_the_reader();
     let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -429,6 +443,9 @@ fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
         }
     };
     if !about_worlds {
+        if s.equal.is_empty() && s.apart.is_empty() && s.stand.is_empty() && s.fall.is_empty() {
+            println!("\nNothing that Kurt can derive.");
+        }
         for set in &s.equal {
             println!(
                 "\nOne and the same class: {}",
@@ -437,7 +454,7 @@ fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
         }
         list("Different classes", &s.apart);
         list("These exist or hold", &s.stand);
-        list("These do not", &s.fall);
+        list("These do not exist or hold", &s.fall);
     }
     if about_worlds || s.worlds.iter().any(|w| w.excluded.is_some() || w.at_least.is_some()) {
         println!();
@@ -550,7 +567,8 @@ fn analyze(cli: &Cli, paper: &Path, read: Option<&str>, json: bool) -> anyhow::R
             Some(at) => format!("line {}", at.line),
             None => format!("p. {}", e.element.page),
         };
-        println!("  {} ({place}){}", e.heading, if e.element.proof.is_some() { "" } else { "  [no proof found]" });
+        let bare = e.element.kind.is_provable() && e.element.proof.is_none();
+        println!("  {} ({place}){}", e.heading, if bare { "  [no proof found]" } else { "" });
     }
     println!("\nConcepts:");
     for c in a.concepts.iter().take(25) {

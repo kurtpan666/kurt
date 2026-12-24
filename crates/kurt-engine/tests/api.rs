@@ -89,8 +89,14 @@ async fn answers_are_checked() {
     assert_eq!(what_if["assumed"][0]["text"], "NP ⊆ P");
     assert_eq!(what_if["scenario"]["equal"][0][0]["name"], "P");
     assert!(!what_if["scenario"]["fall"].as_array().unwrap().is_empty());
-    let (_, unread) = call(&app, "POST", "/api/ask", Some(ask("What is the weather like?"))).await;
+    assert_eq!(what_if["scenario"]["apart"][0]["name"], "NP ≠ EXP");
+    // What it cannot read leads to the papers and concepts it does know of.
+    let (_, unread) = call(&app, "POST", "/api/ask", Some(ask("Is DDH hard in the generic group model?"))).await;
     assert!(unread["response"].is_null() && unread["scenario"].is_null(), "{unread}");
+    assert_eq!(unread["named"].as_array().unwrap().len(), 2, "{unread}");
+    assert_eq!(unread["papers"][0]["paper"]["id"], "kb:Mau05", "{unread}");
+    let (_, unread) = call(&app, "POST", "/api/ask", Some(ask("What is the weather like?"))).await;
+    assert!(unread["papers"].as_array().unwrap().is_empty(), "{unread}");
 
     // The certificate exports and re-checks.
     let cert = proof["certificate"].clone();
@@ -336,7 +342,12 @@ async fn the_atlas_and_the_tools() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["status"]["pke"], "holds");
     assert_eq!(v["status"]["owf"], "holds");
-    assert_eq!(v["assumed"], json!([{ "atom": "holds(lwe)", "text": "Learning with errors is hard" }]));
+    let lwe = json!({
+        "atom": "holds(lwe)",
+        "text": "Learning with errors is hard",
+        "clause": "learning with errors is hard",
+    });
+    assert_eq!(v["assumed"], json!([lwe]));
 
     // An assumption can be added in words.
     let body = json!({ "hypotheses": ["holds(lwe)"], "assume": "P ≠ NP, LWE is hard" });

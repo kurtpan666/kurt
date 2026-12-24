@@ -11,7 +11,7 @@
 use kurt_kernel::Term;
 use serde::Serialize;
 
-use crate::maps::{asks_whether_it_stands, noun, render_fact, sentence};
+use crate::maps::{asks_whether_it_stands, clause, noun, sentence};
 use crate::{Kind, KnowledgeBase, normalize};
 
 /// What sort of answer a question wants.
@@ -1465,7 +1465,7 @@ fn describe(kb: &KnowledgeBase, intent: &Intent, query: Option<&str>, hyps: &[St
     };
     if !hyps.is_empty() {
         let said: Vec<String> =
-            hyps.iter().map(|h| Term::parse(h).map_or_else(|_| h.clone(), |t| render_fact(kb, &t))).collect();
+            hyps.iter().map(|h| Term::parse(h).map_or_else(|_| h.clone(), |t| clause(kb, &t))).collect();
         s.push_str(&format!(" Assuming: {}.", said.join("; ")));
     }
     s
@@ -1583,10 +1583,10 @@ fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
             format!("{} {} broken by quantum algorithms?", is(0), n(0))
         }
         ("falsifiable", ..) => format!("{} {} falsifiable?", is(0), n(0)),
-        ("barrier", ..) => format!("Which barriers stand in the way of settling {}?", n(1)),
+        ("barrier", ..) => format!("Which barriers stand in the way of settling “{}”?", n(1)),
         ("holds", false, _) => asks_whether_it_stands(kb, &args[0], true),
         ("fails", false, _) => asks_whether_it_stands(kb, &args[0], false),
-        _ => format!("Is it so that {}?", render_fact(kb, goal)),
+        _ => format!("Is it so that {}?", clause(kb, goal)),
     };
     sentence(&asked)
 }

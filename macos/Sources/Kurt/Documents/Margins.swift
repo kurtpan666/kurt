@@ -17,7 +17,9 @@ struct MarginsView: View {
                 ForEach(Array(remarks(target).enumerated()), id: \.offset) { _, line in
                     Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
-                Text(margins["premise"].str).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                scripted(margins["premise"].str, size: 10, prose: true) { .system(size: $0) }
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

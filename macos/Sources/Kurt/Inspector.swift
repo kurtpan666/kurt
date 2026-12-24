@@ -286,7 +286,9 @@ struct AdviceView: View {
                         if !a["refs"].array.isEmpty {
                             HStack { ForEach(a["refs"].array.compactMap { $0["key"].string }, id: \.self) { RefLink(key: $0) } }
                         }
-                        if !a["proof"].isNull { ProofView(proof: a["proof"], compact: true) }
+                        // Advice that names several things has a derivation for each.
+                        let proofs = (a["proof"].isNull ? [] : [a["proof"]]) + a["more"].array
+                        ForEach(Array(proofs.enumerated()), id: \.offset) { _, p in ProofView(proof: p, compact: true) }
                     }
                     .padding(.vertical, 6)
                 } label: {
@@ -463,7 +465,10 @@ struct OverviewPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            PageTitle(text: analysis["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "Paper", subtitle: analysis["authors"].strings.joined(separator: ", "))
+            // The library knows its papers better than a reader of their type.
+            let known = analysis["record"]["authors"].strings
+            let authors = known.isEmpty ? analysis["authors"].strings : known
+            PageTitle(text: analysis["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "Paper", subtitle: authors.joined(separator: ", "))
             record
             results
             notes

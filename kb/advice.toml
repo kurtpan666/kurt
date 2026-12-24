@@ -1,6 +1,8 @@
 # Templates for advice derived by kb/rules/advice.kl. The key is the functor
-# of the advise(...) term; {0}, {1}, ... are replaced by the display names of
-# its arguments. Severity: info < suggestion < caution < warning < critical.
+# of the advise(...) term. {0}, {1}, ... are its arguments as they are written
+# within a sentence, {0!} is the name as a title, {0:is|are} a verb that agrees.
+# With `list = "and"` advice that differs only in the last argument is one piece
+# of advice. Severity: info < suggestion < caution < warning < critical.
 
 [rom_uninstantiable]
 title = "Random-oracle proofs do not transfer to real hash functions in general"
@@ -80,24 +82,25 @@ text = "Security relies on {0}, which Shor's algorithm breaks in quantum polynom
 refs = ["Sho97"]
 
 [shor_construction]
-title = "{0} is not post-quantum secure"
+title = "{0} {0:is|are} not post-quantum secure"
 severity = "warning"
 category = "quantum"
 text = "The paper builds on {0}, whose security ultimately relies on an assumption broken by Shor's algorithm."
 refs = ["Sho97"]
 
 [pq_alternative]
-title = "Post-quantum alternative: {0} → {1}"
+title = "Post-quantum alternative: {0!} → {1!}"
+list = "or"
 severity = "suggestion"
 category = "direction"
 text = "Replacing {0} by {1} is a natural way to extend the result to the post-quantum setting. Expect different efficiency trade-offs and check which proof techniques must change (rewinding, random-oracle programming, algebraic structure)."
 refs = []
 
 [broken_assumption]
-title = "{0} has been broken"
+title = "{0} {0:has|have} been broken"
 severity = "critical"
 category = "soundness"
-text = "The assumption {0} admits an efficient classical attack. Any security claim resting solely on it is void."
+text = "There is an efficient classical attack on {0}. Any security claim resting solely on it is void."
 refs = ["CD23"]
 
 [bb_conflict]
@@ -178,24 +181,26 @@ text = "{0} requires a per-circuit structured reference string. Universal and up
 refs = ["MBKM19", "GWC19", "BBHR18b"]
 
 [barrier]
-title = "Barrier: {0}"
+title = "{0} stands in the way"
 severity = "warning"
 category = "barrier"
-text = "Progress on {1} is constrained by the {0}. Any argument must step outside the class of techniques it rules out; check the certificate for the precise statement."
+text = "Progress on “{1}” runs into {0}. Any argument must step outside the class of techniques that this rules out; the certificate has the precise statement."
 refs = []
 
 [circumvention]
-title = "Known way around the {0}"
+title = "Known way around {0}"
+list = "and"
 severity = "info"
 category = "direction"
-text = "For {1}, the {0} has been circumvented by {2}."
+text = "What gets around {0} for “{1}”: {2}."
 refs = []
 
 [reuse_formalization]
-title = "{0} has been formalised in {1}"
+title = "{0} {0:has|have} been formalised in {1}"
+list = "and"
 severity = "info"
 category = "formalization"
-text = "There is an existing machine-checked development of {0} in {1}. Reusing its definitions saves effort and makes your formalisation comparable."
+text = "Machine-checked developments of {0} exist in {1}. Reusing their definitions saves effort and makes your formalisation comparable."
 refs = []
 
 [uc_needs_setup]

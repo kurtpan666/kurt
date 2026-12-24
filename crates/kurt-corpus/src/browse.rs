@@ -765,6 +765,42 @@ mod tests {
     }
 
     #[test]
+    fn a_venue_without_what_introduces_it() {
+        for (said, venue) in [
+            ("Published by the IACR in CRYPTO 2026", Some("CRYPTO 2026")),
+            ("Published elsewhere. Minor revision. ACM CCS 2026", Some("ACM CCS 2026")),
+            ("A minor revision of an IACR publication in EUROCRYPT 2025", Some("EUROCRYPT 2025")),
+            ("TCC 2024", Some("TCC 2024")),
+            ("Preprint.", None),
+            ("Unknown where it was published", None),
+            (" ", None),
+        ] {
+            assert_eq!(venue_named(said).as_deref(), venue, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_question_finds_papers_on_its_subject() {
+        let paper = |title: &str| Paper { id: title.to_lowercase(), title: title.into(), ..Paper::default() };
+        let mut c = Corpus::default();
+        c.merge(vec![
+            paper("Time-Lock Puzzles from Randomized Encodings"),
+            paper("Merkle Puzzles Are Optimal"),
+            paper("What Is Known about Known Results"),
+        ]);
+        let ask = |q: &str| {
+            let found = c.search(None, &SearchQuery { q: q.into(), question: true, ..SearchQuery::default() });
+            found.hits.into_iter().map(|h| h.paper.title).collect::<Vec<_>>()
+        };
+        assert_eq!(ask("What is known about time-lock puzzles?"), ["Time-Lock Puzzles from Randomized Encodings"]);
+        assert_eq!(ask("Are Merkle puzzles any good?"), ["Merkle Puzzles Are Optimal"]);
+        // One word of several is no answer, and a question without a
+        // subject has none.
+        assert!(ask("Is WhatsApp secure against time travel?").is_empty());
+        assert!(ask("What is known?").is_empty());
+    }
+
+    #[test]
     fn one_venue_by_any_of_its_names() {
         let same = |a: &str, b: &str| venue_key(a).is_some() && venue_key(a) == venue_key(b);
         assert!(same("ACM CCS 2026", "CCS 2026"));

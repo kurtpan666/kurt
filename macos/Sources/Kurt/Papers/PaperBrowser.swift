@@ -19,7 +19,7 @@ struct PaperErrand: Identifiable {
     /// What there is to do, for the person who does it.
     func task(folder: String) -> String {
         let site = url.host() ?? "This site"
-        let then = "as soon as the paper opens, Kurt puts it into \(folder)."
+        let then = "as soon as the paper opens, Kurt puts it into “\(folder)”."
         switch why {
         case "challenged": return "\(site) wants to see a person before it gives out papers. Do what it asks; \(then)"
         case "not_pdf": return "The link leads to a page. Open the PDF there; \(then)"

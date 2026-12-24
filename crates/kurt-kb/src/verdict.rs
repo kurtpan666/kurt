@@ -11,7 +11,7 @@ use kurt_kernel::{Certificate, Fact, Justification, Term, builtin};
 use kurt_logic::{EngineError, Model};
 use serde::Serialize;
 
-use crate::maps::{WorldStatus, complexity_map, noun, render_fact, sentence, worlds};
+use crate::maps::{WorldStatus, clause, complexity_map, noun, render_fact, sentence, worlds};
 use crate::reason::{Proof, contradictions, prove_with_alternatives};
 use crate::{Kind, KnowledgeBase};
 
@@ -458,7 +458,7 @@ pub fn settles(kb: &KnowledgeBase, goal: &Term, hyps: &[Term]) -> Result<Vec<Set
             Found {
                 assumed: c.clone(),
                 model: m,
-                settles: Settles { atom: c.pretty(), text: render_fact(kb, c), decision, cite },
+                settles: Settles { atom: c.pretty(), text: clause(kb, c), decision, cite },
             }
         }))
     };

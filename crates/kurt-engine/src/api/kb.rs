@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use kurt_formal::Target;
 use kurt_kb::nl::{self, Intent};
-use kurt_kb::{Kind, KnowledgeBase, reason, verdict};
+use kurt_kb::{Kind, KnowledgeBase, maps, reason, verdict};
 use kurt_kernel::{Certificate, Term};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -62,7 +62,10 @@ pub async fn lexicon(State(s): State<Shared>) -> ApiResult<Value> {
 
 /// Hypotheses as the interface shows them.
 pub fn assumed(kb: &KnowledgeBase, hypotheses: &[Term]) -> Vec<Value> {
-    hypotheses.iter().map(|h| json!({ "atom": h.pretty(), "text": kurt_kb::maps::render_fact(kb, h) })).collect()
+    hypotheses
+        .iter()
+        .map(|h| json!({ "atom": h.pretty(), "text": maps::render_fact(kb, h), "clause": maps::clause(kb, h) }))
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -170,8 +173,7 @@ pub async fn concepts(State(s): State<Shared>, Query(q): Query<ConceptQuery>) ->
 }
 
 pub async fn concept(State(s): State<Shared>, Path(id): Path<String>) -> ApiResult<Value> {
-    let card =
-        kurt_kb::maps::concept_card(&s.kb, &id).ok_or_else(|| ApiError::NotFound(format!("no concept `{id}`")))?;
+    let card = maps::concept_card(&s.kb, &id).ok_or_else(|| ApiError::NotFound(format!("no concept `{id}`")))?;
     let mut report = s.corpus.read().map_err(ApiError::internal)?.topic_report(&s.kb, &id, 30);
     for p in report.iter_mut().flat_map(|r| &mut r.papers) {
         *p = super::corpus::shown(p);

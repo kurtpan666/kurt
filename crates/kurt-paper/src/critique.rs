@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use kurt_kb::maps::{noun, one_of, sentence};
 use kurt_kb::reason::{Proof, decide, prove};
-use kurt_kb::{AdviceTemplate, Kind, KnowledgeBase, Severity};
+use kurt_kb::{AdviceTemplate, Kind, KnowledgeBase, Severity, Words};
 use kurt_kernel::Term;
 use kurt_logic::Model;
 use serde::Serialize;
@@ -67,6 +67,9 @@ pub struct AdviceItem {
     pub term: String,
     pub refs: Vec<CitedRef>,
     pub proof: Proof,
+    /// The proofs for the others when the advice lists several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Proof>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -259,7 +262,7 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
 
 /// Renders every `advise(T)` fact of `model` with its template.
 pub fn advice(kb: &KnowledgeBase, model: &Model) -> Vec<AdviceItem> {
-    let mut out = Vec::new();
+    let mut found: Vec<(&AdviceTemplate, Vec<(&Term, usize)>)> = Vec::new();
     let mut seen = BTreeSet::new();
     for (id, e) in model.entries().iter().enumerate() {
         let Some(("advise", 1)) = e.atom.functor() else { continue };
@@ -267,16 +270,31 @@ pub fn advice(kb: &KnowledgeBase, model: &Model) -> Vec<AdviceItem> {
         if !seen.insert(t.clone()) {
             continue;
         }
-        let Some((key, _)) = t.functor() else { continue };
-        let Some(tpl) = kb.advice_templates().get(key) else { continue };
-        let args: Vec<String> = t.args().iter().map(|a| kb.display(a)).collect();
+        let Some(tpl) = t.functor().and_then(|(key, _)| kb.advice_templates().get(key)) else { continue };
+        let but_last = |t: &Term| t.args().split_last().map(|(_, init)| init.to_vec());
+        let same = |(other, terms): &&mut (&AdviceTemplate, Vec<(&Term, usize)>)| {
+            tpl.list.is_some() && other.key == tpl.key && but_last(terms[0].0) == but_last(t)
+        };
+        match found.iter_mut().find(same) {
+            Some((_, terms)) => terms.push((t, id)),
+            None => found.push((tpl, vec![(t, id)])),
+        }
+    }
+    let mut out = Vec::new();
+    for (tpl, terms) in found {
+        let (t, id) = terms[0];
+        let mut args: Vec<Words> = t.args().iter().map(|a| Words::of(kb, a)).collect();
+        if let (Some(with), Some(last)) = (&tpl.list, args.last_mut()) {
+            let all: Vec<Words> = terms.iter().filter_map(|(t, _)| Some(Words::of(kb, t.args().last()?))).collect();
+            *last = Words::listed(&all, with);
+        }
         let refs = tpl
             .refs
             .iter()
             .filter_map(|r| kb.reference(r).map(|x| CitedRef { key: r.clone(), citation: x.citation() }))
             .collect();
         out.push(AdviceItem {
-            key: key.to_string(),
+            key: tpl.key.clone(),
             title: AdviceTemplate::fill(&tpl.title, &args),
             severity: tpl.severity,
             category: tpl.category.clone(),
@@ -284,6 +302,7 @@ pub fn advice(kb: &KnowledgeBase, model: &Model) -> Vec<AdviceItem> {
             term: t.pretty(),
             refs,
             proof: prove(kb, model, id),
+            more: terms[1..].iter().map(|(_, id)| prove(kb, model, *id)).collect(),
         });
     }
     out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.title.cmp(&b.title)));

@@ -561,6 +561,108 @@ fn looks_like_section(num: &str, title: &str) -> bool {
         && !(num.chars().all(|c| c.is_ascii_digit()) && num.len() > 2)
 }
 
+/// Words of places and of notes on a paper, not of names.
+static NO_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(universi\w*|instit\w*|colleges?|laborator\w*|labs?|inc|ltd|gmbh|corp\w*|company|research\w*|depart\w*|dept|school|facult\w*|cent(?:er|re|rum)|academy|technolog\w*|technion|technische|polytechni\w*|foundation|group|independent|full|version|draft|extended|abstract|preprint|manuscript|contents|introduction|keywords|january|february|march|april|may|june|july|august|september|october|november|december)\b",
+    )
+    .expect("valid regex")
+});
+
+/// The marks that lead from a name to a place or a footnote.
+static NAME_MARKS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\^\{[^}]*\}|\^\S|\([^)]*\)|[\d*†‡§¶∗⋆✉]+").expect("valid regex"));
+
+/// The people that a line names, if it begins with one.
+fn people(line: &str) -> Vec<String> {
+    // A mark comes after a name, and before a place.
+    if line.contains('@') || !line.starts_with(char::is_uppercase) {
+        return Vec::new();
+    }
+    let small = [
+        "de", "da", "di", "du", "la", "le", "van", "von", "der", "den", "del", "dos", "el", "al", "bin", "ibn", "ter",
+        "ten", "zu", "y",
+    ];
+    let person = |a: &str| {
+        let words: Vec<&str> = a.split_whitespace().collect();
+        let capital = |w: &&str| w.starts_with(char::is_uppercase) || w.starts_with(['\'', '’', '‘']);
+        let shout = |w: &&str| w.chars().filter(|c| c.is_alphabetic()).count() > 2 && !w.contains(char::is_lowercase);
+        (2..=6).contains(&words.len())
+            && a.len() < 60
+            && words.iter().all(|w| capital(w) || small.contains(w))
+            // "ETH Zurich", but "ALICE SMITH"
+            && (words.iter().all(shout) || !words.iter().any(|w| shout(w) && *w != "III"))
+            && !a.contains([':', '/', '"', '“', '='])
+            && !NO_NAME.is_match(a)
+    };
+    let bare = NAME_MARKS.replace_all(line, "");
+    let mut out = Vec::new();
+    for a in bare.split([',', ';', APART]).flat_map(|x| x.split(" and ")).flat_map(|x| x.split(" & ")) {
+        let a = a.trim().trim_start_matches("and ").trim_end_matches('.').trim();
+        match person(a) {
+            true => out.push(a.split_whitespace().collect::<Vec<_>>().join(" ")),
+            false if out.is_empty() && !a.is_empty() => return out,
+            false => {}
+        }
+    }
+    out
+}
+
+/// The authors, from the lines between the title and the text. They come in
+/// a line, one per line, or each at the head of a block with a place and an
+/// address; TeX sets such blocks side by side, and they are read one after
+/// the other.
+fn author_names(lines: &[&String]) -> Vec<String> {
+    let text = |l: &str| {
+        let lower = l.to_lowercase();
+        ["abstract", "contents", "keywords", "index terms"].iter().any(|w| lower.starts_with(w))
+            || lower.ends_with("introduction")
+            || l.split_whitespace().count() > 16
+    };
+    let front: Vec<&str> = lines.iter().map(|l| l.trim()).take_while(|l| !text(l)).take(80).collect();
+    let blocks: Vec<&[&str]> = front.split(|l| l.is_empty()).filter(|b| !b.is_empty()).collect();
+    let lines = blocks.iter().enumerate().flat_map(|(i, b)| b.iter().map(move |l| (i, people(l))));
+    let mut out: Vec<String> = Vec::new();
+    // The names up to the first line that has none.
+    let mut last = 0;
+    let mut rest = None;
+    for (k, (block, names)) in lines.enumerate() {
+        match (names.is_empty(), out.is_empty()) {
+            (true, true) if k >= 5 => break,
+            (true, true) => {}
+            (true, false) => {
+                rest = Some(block);
+                break;
+            }
+            (false, _) => {
+                last = block;
+                out.extend(names);
+            }
+        }
+    }
+    if let Some(place) = rest {
+        // The place stands under the names, or in a block of its own.
+        let under = place == last;
+        let named = |b: &[&str]| b.iter().take_while(|l| !people(l).is_empty()).count();
+        let lines = named(blocks[last]);
+        let mut after_names = false;
+        for b in &blocks[place + usize::from(under)..] {
+            let n = named(b);
+            // "Tel Aviv" could be a name as well.
+            let take = if under { n.min(lines) } else { n };
+            let taken = n > 0 && if under { take < b.len() } else { n == b.len() && !after_names };
+            if taken {
+                out.extend(b[..take].iter().flat_map(|l| people(l)));
+            }
+            after_names = taken;
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|a| seen.insert(a.clone()));
+    out.truncate(60);
+    out
+}
+
 pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
     let lines = preprocess(pages);
     // The marks of the layout are no text.
@@ -627,36 +729,7 @@ pub fn segment(pages: &[String], meta_title: Option<&str>) -> Structure {
         }
         s.title = title.join(" ");
     }
-    let candidates = first_page.iter().skip(cursor).map(|l| l.trim()).filter(|l| !l.is_empty()).take(6);
-    // Names may come one per line (authors set side by side); the first
-    // line that is not a name after some names ends the list.
-    for t in candidates {
-        if t.starts_with("Abstract") || t.starts_with("ABSTRACT") {
-            break;
-        }
-        let lower = t.to_lowercase();
-        let affiliation = t.contains('@')
-            || ["university", "institute", "universität", "université", "college", "laboratory", "labs", "inc."]
-                .iter()
-                .any(|k| lower.contains(k));
-        let name_like = !affiliation
-            && t.split_whitespace()
-                .all(|w| w.chars().next().is_some_and(|c| c.is_uppercase()) || w == "and" || w.len() <= 3);
-        if !name_like {
-            if s.authors.is_empty() {
-                continue;
-            }
-            break;
-        }
-        for a in t.split([',', ';', APART]).flat_map(|x| x.split(" and ")) {
-            // Affiliation marks: digits, stars, daggers, and `^{1}` from word boxes.
-            let a = a.split('^').next().unwrap_or("");
-            let a = a.trim().trim_matches(|c: char| c.is_ascii_digit() || c == '*' || c == '†' || c == '∗');
-            if a.split_whitespace().count() >= 2 && a.len() < 60 {
-                s.authors.push(a.to_string());
-            }
-        }
-    }
+    s.authors = author_names(first_page.get(cursor..).unwrap_or_default());
 
     // ------------------------------------------------------------------ body
     /// What is being read; statements and proofs with their element.
@@ -1039,6 +1112,42 @@ mod tests {
         assert_eq!(s.bibliography[0].key, "GMW91");
         assert!(s.bibliography[0].text.contains("JACM 1991."));
         assert!(s.sections.iter().any(|x| x.title == "Preliminaries"));
+    }
+
+    #[test]
+    fn authors_in_every_common_layout() {
+        let read = |front: &str| {
+            let page =
+                format!("A Note on Things\n\n{front}\n\nAbstract. We study things.\n\n1 Introduction\nWe begin.\n");
+            segment(&[page], None).authors
+        };
+        let three = ["Alice Smith", "Bob Q. Jones", "Carol van der Berg"];
+        // In one line, with marks that lead to the places below.
+        assert_eq!(
+            read(
+                "Alice Smith^1, Bob Q. Jones^2, and Carol van der Berg^{1,2}\n\n^1 ETH Zurich\nalice@ethz.ch\n^2 Big Lab"
+            ),
+            three
+        );
+        assert_eq!(read("Alice Smith1,2 and Bob Q. Jones∗\n\n1 ETH Zurich\n2 Some Place"), three[..2]);
+        // One per line.
+        assert_eq!(read("Alice Smith\nBob Q. Jones\nCarol van der Berg\nUniversity of Somewhere"), three);
+        // Blocks side by side, the place under the name.
+        assert_eq!(
+            read(
+                "Alice Smith∗\nUniversity of Somewhere\n\nBob Q. Jones\nTel Aviv\n\nCarol van der Berg\nETH Zurich\n\nDecember 24, 2026"
+            ),
+            three
+        );
+        // The name in larger type, and so in a block of its own.
+        assert_eq!(
+            read(
+                "Alice Smith\n\nalice@some.edu\nIndependent Researcher†\n\nBob Q. Jones\n\nbob@lab.com\nBig Bell Europe\n\nCarol van der Berg\n\ncarol@ethz.ch\nETH Zurich"
+            ),
+            three
+        );
+        assert_eq!(read("Full Version\n\nAlice Smith\tBob Q. Jones\nMIT\tETH Zurich"), three[..2]);
+        assert!(read("We show that things are interesting.").is_empty());
     }
 
     #[test]
