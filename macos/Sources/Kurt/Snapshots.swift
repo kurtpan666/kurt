@@ -69,6 +69,7 @@ enum Snapshots {
         } catch {
             say("discussion of \(id): \(error.localizedDescription)")
         }
+        await pause(2)
         scroll(to: 1)
         await pause(1)
         shoot("22b-paper-discussion", out)
@@ -80,9 +81,14 @@ enum Snapshots {
               let r = try? await engine.get("/api/corpus/search", ["q": "Nova recursive folding schemes", "limit": "1"]),
               case let paper = r["hits"][0]["paper"], !paper["pdf_url"].str.isEmpty else { return say("no paper to download") }
         await w.openPDF(of: paper)
-        await pause(10)
+        // A message is gone after some seconds.
+        let message = w.toasts.last?.message ?? "no message"
+        for _ in 0..<80 {
+            if (w.document as? PdfModel)?.analysis != nil { break }
+            await pause(0.5)
+        }
         guard let pdf = w.document as? PdfModel, let a = pdf.analysis else {
-            return say("\(paper["id"].str) was not read: \(w.toasts.last?.message ?? "no message")")
+            return say("\(paper["id"].str) was not read: \(message)")
         }
         say("\(paper["id"].str): \(pdf.path), \(a["elements"].array.count) statements")
         w.document?.commands.first { $0.label.hasPrefix("Show the paper") }?.run()
@@ -192,6 +198,17 @@ enum Snapshots {
         scroll(to: 1)
         await pause(1)
         shoot("09b-answer-evidence", out)
+        for (name, question) in [
+            ("09c-answer-no", "Does OWF imply PKE?"),
+            ("09d-answer-open", "Is P = NP?"),
+            ("09e-what-if", "What if P = NP?"),
+            ("09f-worlds", "If one-way functions exist but key agreement does not, which world are we in?"),
+            ("09g-list", "Which SNARKs are post-quantum?"),
+        ] {
+            w.ask(question)
+            await pause(3)
+            shoot(name, out)
+        }
         await reading(w, out)
 
         NSApp.appearance = NSAppearance(named: .darkAqua)

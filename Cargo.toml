@@ -54,6 +54,14 @@ lto = "thin"
 codegen-units = 4
 strip = "debuginfo"
 
+# Every test asks the engine many questions: it is worth optimising even in a
+# debug build. Its assertions stay on.
+[profile.dev.package.kurt-kernel]
+opt-level = 2
+
+[profile.dev.package.kurt-logic]
+opt-level = 2
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

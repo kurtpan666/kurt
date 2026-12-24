@@ -18,6 +18,7 @@ pub mod maps;
 pub mod nl;
 pub mod reason;
 pub mod refs;
+pub mod verdict;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;

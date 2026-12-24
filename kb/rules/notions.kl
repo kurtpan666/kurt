@@ -34,8 +34,11 @@ has_notion(S, ind_cca2) :- has_notion(S, ind_cpa), has_notion(S, int_ctxt).
 @status(definition) concerns(p_vs_np, np).
 @status(definition) concerns(p_vs_np, p).
 @status(definition) concerns(np_vs_ppoly, ppoly).
+@status(definition) concerns(np_vs_ppoly, np).
 @status(definition) concerns(bpp_vs_p, bpp).
+@status(definition) concerns(bpp_vs_p, p).
 @status(definition) concerns(np_vs_conp, conp).
+@status(definition) concerns(np_vs_conp, np).
 @status(definition) concerns(owf_from_np_hardness, owf).
 @status(definition) concerns(owf_from_np_hardness, distnp_hard).
 @status(definition) concerns(cca_from_cpa, pke_cca).

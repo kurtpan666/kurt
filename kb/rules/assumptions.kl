@@ -145,3 +145,14 @@ implies(owf, distnp_hard).
 @cite("Nao03") falsifiable(sis).
 @cite("Nao03") falsifiable(factoring).
 @cite("Nao03") falsifiable(rsa).
+
+% The same by definition: a challenger draws the instance and checks the answer.
+@cite("Nao03") @status(definition) falsifiable(qr).
+@cite("Nao03") @status(definition) falsifiable(dcr).
+@cite("Nao03") @status(definition) falsifiable(dlin).
+@cite("Nao03") @status(definition) falsifiable(sxdh).
+@cite("Nao03") @status(definition) falsifiable(q_sdh).
+@cite("Nao03") @status(definition) falsifiable(q_dlog).
+@cite("Nao03") @status(definition) falsifiable(rlwe).
+@cite("Nao03") @status(definition) falsifiable(lpn).
+@cite("Nao03") @status(definition) falsifiable(ntru).

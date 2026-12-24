@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
+use kurt_kb::nl::Intent;
+use kurt_kb::verdict::{self, Decision, Named};
 use kurt_kb::{KnowledgeBase, reason};
 
 #[derive(Parser, Debug)]
@@ -265,11 +267,22 @@ fn assumptions(kb: &KnowledgeBase, given: &[String]) -> anyhow::Result<Vec<kurt_
 fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: bool, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let interp = kurt_kb::nl::interpret(&kb, question);
-    let Some(query) = interp.query.clone() else {
-        bail!("could not read the question ({}); try a Kurt Logic query such as `implies(owf, X)`", interp.reading);
-    };
     let mut hyps: Vec<String> = assumptions(&kb, assume)?.iter().map(|h| h.pretty()).collect();
     hyps.extend(interp.hypotheses.iter().cloned());
+    let Some(query) = interp.query.clone() else {
+        if !matches!(interp.intent, Intent::Worlds | Intent::WhatIf) {
+            bail!("could not read the question ({}); try a Kurt Logic query such as `implies(owf, X)`", interp.reading);
+        }
+        let found = verdict::scenario(&kb, &kb.model_with(&reason::parse_hypotheses(&hyps)?)?);
+        if json {
+            let answer = serde_json::json!({ "interpretation": interp, "scenario": found });
+            println!("{}", serde_json::to_string_pretty(&answer)?);
+        } else {
+            println!("Read as: {}", interp.reading);
+            print_scenario(&found, interp.intent == Intent::Worlds);
+        }
+        return Ok(());
+    };
     let r = reason::ask(&kb, &query, &hyps, limit)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "interpretation": interp, "response": r }))?);
@@ -284,17 +297,20 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
         println!("\nThe hypotheses are inconsistent with the knowledge base:");
         print_proof(c, "  ");
     }
-    if r.answers.is_empty() {
-        println!("\nNo derivation.");
-        if let Some(w) = &r.why_not {
-            println!("{}", serde_json::to_string_pretty(w)?);
-        }
-        return Ok(());
-    }
     println!();
+    if let (Some(decision), Some(around)) = (r.decision, &r.around) {
+        return print_around(&kb, decision, around, &hyps, evidence);
+    }
+    if r.answers.is_empty() {
+        println!("Nothing known.");
+    }
     for (i, a) in r.answers.iter().enumerate() {
         let b: Vec<String> = a.bindings.iter().map(|(v, b)| format!("{v} = {}", b.label)).collect();
-        println!("{}. {}", i + 1, if b.is_empty() { "yes".to_string() } else { b.join(", ") });
+        if b.is_empty() {
+            println!("Yes.");
+        } else {
+            println!("{}. {}", i + 1, b.join(", "));
+        }
         for p in &a.proofs {
             print_proof(p, "   ");
             if evidence {
@@ -306,6 +322,97 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
         println!("(more answers exist; raise --limit)");
     }
     Ok(())
+}
+
+fn named(items: &[Named]) -> String {
+    let one =
+        |n: &Named| if n.cite.is_empty() { n.name.clone() } else { format!("{} [{}]", n.name, n.cite.join(", ")) };
+    items.iter().map(one).collect::<Vec<_>>().join("; ")
+}
+
+/// No, or not known: what speaks against it, what is known around it, and
+/// what would settle it.
+fn print_around(
+    kb: &KnowledgeBase,
+    decision: Decision,
+    around: &verdict::Around,
+    hyps: &[String],
+    evidence: bool,
+) -> anyhow::Result<()> {
+    println!(
+        "{}",
+        match decision {
+            Decision::Yes => "Yes.",
+            Decision::No if around.against.iter().all(|p| p.steps.len() == 1 && p.conditional) => {
+                "No: the hypotheses say otherwise."
+            }
+            Decision::No => "No: the opposite is derived.",
+            Decision::NoBlackBox => "Not by a black-box construction. Other techniques are not ruled out.",
+            Decision::Open => "Not known: neither this nor its opposite can be derived.",
+            Decision::Unrecorded => "Not stated in the knowledge base.",
+        }
+    );
+    for p in &around.against {
+        print_proof(p, "   ");
+        if evidence {
+            print_evidence(kb, &p.goal, hyps, "     ")?;
+        }
+    }
+    for t in &around.together {
+        println!("\nTogether with {}: {} [{}]", named(&t.with), t.text, t.cite.join(", "));
+    }
+    for s in &around.sides {
+        let more = if s.more > 0 { format!("; and {} more", s.more) } else { String::new() };
+        println!("\n{}: {}{more}", s.heading, named(&s.items));
+    }
+    for q in &around.open {
+        println!("\nOpen question: {}. {}", q.name, q.summary);
+        if !q.barriers.is_empty() {
+            println!("  in the way: {}", named(&q.barriers));
+        }
+    }
+    let settles = verdict::settles(kb, &around.goal, &reason::parse_hypotheses(hyps)?)?;
+    if !settles.is_empty() {
+        println!("\nWhat would settle it:");
+        for s in settles {
+            let word = if s.decision == Decision::Yes { "yes" } else { "no" };
+            println!("  {word}, if {} [{}]", s.text, s.cite.join(", "));
+        }
+    }
+    Ok(())
+}
+
+fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
+    for c in &s.contradictions {
+        println!("\nThe hypotheses are inconsistent with the knowledge base:");
+        print_proof(c, "  ");
+    }
+    let list = |heading: &str, items: &[Named]| {
+        if !items.is_empty() {
+            println!("\n{heading}: {}", named(items));
+        }
+    };
+    if !about_worlds {
+        for set in &s.equal {
+            println!(
+                "\nOne and the same class: {}",
+                set.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" = ")
+            );
+        }
+        list("These exist or hold", &s.stand);
+        list("These do not", &s.fall);
+    }
+    if about_worlds || s.worlds.iter().any(|w| w.excluded.is_some() || w.at_least.is_some()) {
+        println!();
+        for w in &s.worlds {
+            let (standing, why) = match (&w.excluded, &w.at_least) {
+                (Some(p), _) => ("excluded", format!(" [{}]", p.citations.join(", "))),
+                (None, Some(_)) => ("at least this", String::new()),
+                (None, None) => ("possible", String::new()),
+            };
+            println!("{:13} {standing}{}", w.name, if why == " []" { "" } else { &why });
+        }
+    }
 }
 
 /// What an answer hangs on: each result and hypothesis, asked for again

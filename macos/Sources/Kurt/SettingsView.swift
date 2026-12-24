@@ -46,7 +46,7 @@ private struct GeneralSettings: View {
                 if let papers {
                     LabeledContent("\(papers.count.formatted()) papers") { SyncButton(papers: papers) }
                 }
-                Text("Kurt asks the site for its list of papers when it is opened, at most every six hours, and for a discussion when you open it. It sends nothing about you or your files. Another site takes effect in new windows.")
+                Text("Kurt asks the site for its list of papers when it is opened, at most every six hours, and for the comments on a paper when you open its page. It sends nothing about you or your files. Another site takes effect in new windows.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

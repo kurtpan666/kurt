@@ -20,6 +20,16 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, A).
 @id(construction_via_stronger) @status(definition)
 construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 
+% What a stronger primitive is by definition.
+@id(zk_snark_is_snark) @status(definition)
+achieves(C, snark) :- achieves(C, zk_snark).
+
+@id(snark_is_snarg) @status(definition)
+achieves(C, snarg) :- achieves(C, snark).
+
+@id(cca_is_cpa) @status(definition)
+achieves(C, pke) :- achieves(C, pke_cca).
+
 % ------------------------------------------------------------ classic schemes
 @cite("GGM86") achieves(ggm_construction, prf).
 @cite("Elg85") achieves(elgamal, pke).
@@ -36,8 +46,10 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 @cite("FS86") uses(schnorr, fiat_shamir).
 @cite("Lam79") achieves(lamport, ots).
 @cite("Lam79") based_on(lamport, owf).
+@cite("Lam79") pq_plausible(lamport).
 @cite("Reg05") achieves(regev_pke, pke).
 @cite("Reg05") based_on(regev_pke, lwe).
+@cite("Reg05") pq_plausible(regev_pke).
 @cite("ABBGLOPS24") achieves(ml_kem, pke_cca).
 @cite("ABBGLOPS24") based_on(ml_kem, rlwe).
 @cite("HHK17") uses(ml_kem, fujisaki_okamoto).
@@ -167,6 +179,7 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 @cite("HLP24") uses(circle_stark, fri).
 @cite("HLP24") achieves(circle_stark, snark).
 @cite("HLP24") setup(circle_stark, transparent).
+@cite("HLP24") pq_plausible(circle_stark).
 @cite("BCRSVW19") achieves(aurora, snark).
 @cite("BCRSVW19") uses(aurora, fri).
 @cite("BCRSVW19") setup(aurora, transparent).

@@ -312,12 +312,14 @@ struct FactList: View {
     }
 }
 
-/// What readers say of a paper on SNARK Express, asked for when it is wanted.
+/// What readers say of a paper on SNARK Express. It is read when the page
+/// opens; when Kurt is not to ask the site by itself, a button does it.
 private struct PaperDiscussion: View {
     let id: String
     let count: Int
     let page: String?
     @Environment(Workspace.self) private var workspace
+    @AppStorage("syncPapers") private var syncPapers = true
     @State private var thread: JSON?
     @State private var reading = false
     @State private var failure: String?
@@ -333,14 +335,23 @@ private struct PaperDiscussion: View {
                     }
                     ForEach(Array(thread["comments"].array.enumerated()), id: \.offset) { _, c in CommentView(comment: c) }
                     if let u = page.flatMap({ URL(string: $0) }) { Link("Answer on SNARK Express", destination: u).font(.callout) }
-                } else {
+                } else if reading {
                     HStack(spacing: 8) {
-                        Button(count == 1 ? "Read the comment" : "Read the \(count) comments") { Task { await read() } }
-                            .disabled(reading)
-                        if reading { ProgressView().controlSize(.mini) }
+                        ProgressView().controlSize(.mini)
+                        Text(count == 1 ? "Reading the comment…" : "Reading the \(count) comments…").foregroundStyle(.secondary)
                     }
+                } else {
                     if let failure { Text(failure).font(.callout).foregroundStyle(.secondary) }
+                    Button(failure != nil ? "Try Again" : count == 1 ? "Read the Comment" : "Read the \(count) Comments") { Task { await read() } }
                 }
+            }
+            .task(id: id) {
+                thread = nil
+                failure = nil
+                guard syncPapers else { return }
+                // Leafing through the list asks the site for nothing.
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                if !Task.isCancelled { await read() }
             }
         }
     }
@@ -350,9 +361,10 @@ private struct PaperDiscussion: View {
         reading = true
         defer { reading = false }
         do {
-            thread = try await engine.get("/api/corpus/comments", ["id": id])
+            let r = try await engine.get("/api/corpus/comments", ["id": id])
+            if !Task.isCancelled { thread = r }
         } catch {
-            failure = error.localizedDescription
+            if !Task.isCancelled { failure = error.localizedDescription }
         }
     }
 }

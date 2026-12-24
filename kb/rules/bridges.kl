@@ -49,6 +49,14 @@ fails(A) :- broken_classically(A).
 @id(construction_quantum_vulnerable) @status(folklore)
 quantum_vulnerable(C) :- relies_on(C, A), broken_by_quantum(A).
 
+@id(pq_assumption) @status(conjecture)
+@note("No efficient quantum algorithm for it is known. That is a belief, not a theorem.")
+pq_plausible(A) :- tagged(A, post_quantum), kind(A, assumption).
+
+@id(pq_construction) @status(conjecture)
+@note("It rests on lattices, codes or hash functions, for which no efficient quantum attack is known.")
+pq_plausible(C) :- tagged(C, post_quantum), kind(C, construction).
+
 % ---------------------------------------------------------- Impagliazzo's worlds
 @id(world_algorithmica_excluded) @cite("Imp95")
 excluded(algorithmica) :- not_subset(np, bpp).

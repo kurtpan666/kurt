@@ -12,6 +12,7 @@ use kurt_logic::{Diagnostic, EngineError, FactId, Model, WhyNot, parse_query, wh
 use serde::Serialize;
 
 use crate::KnowledgeBase;
+use crate::verdict::{Around, Decision, around};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Proof {
@@ -101,8 +102,12 @@ pub struct AskResponse {
     pub hypotheses: Vec<Term>,
     pub answers: Vec<Answer>,
     pub truncated: bool,
+    /// How a question without variables was decided.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub why_not: Option<WhyNot>,
+    pub decision: Option<Decision>,
+    /// What is known around one that has no derivation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub around: Option<Around>,
     pub contradictions: Vec<Proof>,
     pub facts: usize,
     pub elapsed_ms: f64,
@@ -157,14 +162,19 @@ pub fn ask(kb: &KnowledgeBase, query: &str, hyps: &[String], limit: usize) -> Re
             proofs: a.facts.iter().map(|&f| prove_with_alternatives(kb, &model, f, 3)).collect(),
         })
         .collect();
-    let why = if answers.is_empty() && goals.len() == 1 { why_not(&model, &goals[0], 8) } else { None };
+    let (decision, around) = match () {
+        () if !goals.iter().all(Term::is_ground) => (None, None),
+        () if !answers.is_empty() => (Some(Decision::Yes), None),
+        () => around(kb, &model, &goals).map(|(d, a)| (Some(d), Some(a))).unwrap_or_default(),
+    };
     Ok(AskResponse {
         query: goals,
         contradictions: contradictions(kb, &model),
         hypotheses,
         answers,
         truncated,
-        why_not: why,
+        decision,
+        around,
         facts: model.len(),
         elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
     })
@@ -291,7 +301,8 @@ mod tests {
         assert!(all.iter().any(|q| q.citations.contains(&"IR89".to_string())));
         let r = ask(&kb, "implies_bb(owf, pke)", &[], 5).unwrap();
         assert!(r.answers.is_empty());
-        assert!(r.why_not.is_some());
+        assert_eq!(r.decision, Some(Decision::No));
+        assert_eq!(r.around.unwrap().against[0].goal, p.goal);
     }
 
     #[test]

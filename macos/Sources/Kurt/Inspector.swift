@@ -618,7 +618,8 @@ struct SnippetPage: View {
                     SectionTitle("Advice")
                     AdviceView(items: a["advice"].array)
                 }
-                if r["interpretation"]["query"].string != nil {
+                // A passage that only names something asks nothing.
+                if !["unknown", "explain"].contains(r["interpretation"]["intent"]["intent"].str) {
                     Button { workspace.ask(text) } label: { Label("Ask This as a Question", systemImage: "questionmark.bubble") }
                         .controlSize(.small)
                 }

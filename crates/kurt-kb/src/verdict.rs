@@ -1,0 +1,603 @@
+//! Yes, no, or not known.
+//!
+//! That a statement has no derivation does not make it false. Its opposite
+//! may be derivable, and then the answer is no; a construction may be known
+//! that takes one more ingredient; the question may be a famous open one.
+//! And where nothing decides it, some assumption would.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kurt_kernel::{Certificate, Fact, Justification, Term, builtin};
+use kurt_logic::{EngineError, Model};
+use serde::Serialize;
+
+use crate::maps::{WorldStatus, complexity_map, noun, render_fact, worlds};
+use crate::reason::{Proof, contradictions, prove_with_alternatives};
+use crate::{Kind, KnowledgeBase};
+
+/// How a question without variables was decided.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Yes,
+    No,
+    /// Black-box constructions are ruled out, and only those.
+    NoBlackBox,
+    /// Neither the statement nor its opposite can be derived.
+    Open,
+    /// A fact about a construction that the knowledge base does not state;
+    /// there is nothing to derive it from.
+    Unrecorded,
+}
+
+/// Something with a name, and the publications that connect it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+    pub cite: Vec<String>,
+}
+
+/// A known construction that takes more than what was asked about.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Together {
+    /// What it takes besides.
+    pub with: Vec<Named>,
+    /// The result, in words.
+    pub text: String,
+    pub cite: Vec<String>,
+}
+
+/// What is known, of the kind that was asked for, about one side.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Side {
+    pub heading: String,
+    pub items: Vec<Named>,
+    /// How many more there are.
+    pub more: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OpenQuestion {
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    /// What stands in the way of answering it.
+    pub barriers: Vec<Named>,
+}
+
+/// What is known around a statement that has no derivation.
+#[derive(Clone, Debug, Serialize)]
+pub struct Around {
+    pub goal: Term,
+    pub text: String,
+    /// What speaks against it: derivations of the opposite.
+    pub against: Vec<Proof>,
+    pub together: Vec<Together>,
+    pub sides: Vec<Side>,
+    pub open: Vec<OpenQuestion>,
+}
+
+/// An assumption that would decide the question.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Settles {
+    pub atom: String,
+    pub text: String,
+    pub decision: Decision,
+    pub cite: Vec<String>,
+}
+
+/// Decides the first of the goals that `model` does not derive.
+pub fn around(kb: &KnowledgeBase, model: &Model, goals: &[Term]) -> Option<(Decision, Around)> {
+    let is_builtin = |t: &Term| t.functor().is_some_and(|(n, _)| builtin::arity(n).is_some());
+    let goal = goals.iter().find(|g| !is_builtin(g) && !model.holds(g))?;
+    if !goal.is_ground() {
+        return None;
+    }
+    let (decision, against) = opposed(kb, model, goal);
+    // What does not exist follows from nothing.
+    let gone = decision == Decision::No && parts(goal).0 == "holds";
+    let around = Around {
+        text: render_fact(kb, goal),
+        together: if gone { Vec::new() } else { together(kb, model, goal) },
+        sides: if gone { Vec::new() } else { sides(kb, model, goal) },
+        open: open_questions(kb, model, goal),
+        goal: goal.clone(),
+        against,
+    };
+    Some((decision, around))
+}
+
+fn parts(goal: &Term) -> (&str, &[Term]) {
+    (goal.functor().map_or("", |(n, _)| n), goal.args())
+}
+
+/// The statements that cannot hold together with `goal`.
+fn opposites(model: &Model, goal: &Term) -> Vec<Term> {
+    let of = |predicate: &str, args: &[&Term]| Term::app(predicate, args.iter().map(|&a| a.clone()).collect());
+    match parts(goal) {
+        ("implies_bb", [x, y]) => vec![of("bb_separated", &[x, y])],
+        ("bb_separated", [x, y]) => vec![of("implies_bb", &[x, y])],
+        ("holds", [x]) => vec![of("fails", &[x])],
+        ("fails", [x]) => vec![of("holds", &[x])],
+        ("subset", [a, b]) => vec![of("not_subset", &[a, b])],
+        ("not_subset", [a, b]) => vec![of("subset", &[a, b])],
+        ("equal", [a, b]) => vec![of("not_subset", &[a, b]), of("not_subset", &[b, a])],
+        ("proper_subset", [a, b]) => vec![of("not_subset", &[a, b]), of("subset", &[b, a])],
+        ("notion_implies", [a, b]) => vec![of("notion_separated", &[a, b])],
+        ("notion_separated", [a, b]) => vec![of("notion_implies", &[a, b])],
+        ("notion_equivalent", [a, b]) => vec![of("notion_separated", &[a, b]), of("notion_separated", &[b, a])],
+        ("pq_plausible", [x]) => {
+            vec![of("quantum_vulnerable", &[x]), of("broken_by_quantum", &[x]), of("broken_classically", &[x])]
+        }
+        ("quantum_vulnerable" | "broken_by_quantum", [x]) => vec![of("pq_plausible", &[x])],
+        ("falsifiable", [x]) => vec![of("non_falsifiable", &[x])],
+        // A construction has one kind of setup.
+        ("setup", [c, _]) => model.facts_of("setup", 2).filter(|f| f.args()[0] == *c).cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// What the model has to say against `goal`.
+fn opposed(kb: &KnowledgeBase, model: &Model, goal: &Term) -> (Decision, Vec<Proof>) {
+    let proof = |t: &Term| model.lookup(t).map(|id| prove_with_alternatives(kb, model, id, 3));
+    if let Some(p) = opposites(model, goal).iter().find_map(proof) {
+        return (Decision::No, vec![p]);
+    }
+    let (name, args) = parts(goal);
+    let separated = |x: &Term, y: &Term| proof(&Term::app("bb_separated", vec![x.clone(), y.clone()]));
+    let bounded = match (name, args) {
+        ("implies", [x, y]) => {
+            // The one exists and the other does not: no proof technique helps.
+            let there = proof(&Term::app("holds", vec![x.clone()]));
+            let gone = proof(&Term::app("fails", vec![y.clone()]));
+            if let (Some(there), Some(gone)) = (there, gone) {
+                return (Decision::No, vec![there, gone]);
+            }
+            separated(x, y)
+        }
+        ("equivalent", [x, y]) => separated(x, y).or_else(|| separated(y, x)),
+        // From one assumption alone; two might do together what neither does.
+        ("holds", [y]) => match model.hypotheses() {
+            [h] if h.functor() == Some(("holds", 1)) => separated(&h.args()[0], y),
+            _ => None,
+        },
+        _ => None,
+    };
+    let stated = [
+        "achieves",
+        "relies_on",
+        "depends_on",
+        "uses",
+        "based_on",
+        "proved_in",
+        "formalized",
+        "setup",
+        "pq_alternative",
+    ];
+    match bounded {
+        Some(p) => (Decision::NoBlackBox, vec![p]),
+        None if stated.contains(&name) => (Decision::Unrecorded, Vec::new()),
+        None => (Decision::Open, Vec::new()),
+    }
+}
+
+fn named(kb: &KnowledgeBase, t: &Term, cite: &[String]) -> Named {
+    Named { id: t.pretty(), name: kb.display(t), cite: cite.to_vec() }
+}
+
+/// "One-way functions do not give public-key encryption, but together with
+/// indistinguishability obfuscation they do."
+fn together(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Together> {
+    let implies = |x: &Term, y: &Term| x == y || model.holds(&Term::app("implies", vec![x.clone(), y.clone()]));
+    // What there is to build from: one thing, or all that the hypotheses give.
+    let (source, target) = match parts(goal) {
+        ("implies" | "implies_bb", [x, y]) => (Some(x), y),
+        ("holds", [y]) => (None, y),
+        _ => return Vec::new(),
+    };
+    let has = |p: &Term| match source {
+        Some(x) => implies(x, p),
+        None => model.holds(&Term::app("holds", vec![p.clone()])),
+    };
+    let mut out: Vec<Together> = Vec::new();
+    let joint = |f: &&Fact| f.atom.functor() == Some(("joint_implies", 2)) && implies(&f.atom.args()[1], target);
+    let mut facts: Vec<&Fact> = kb.theory().facts().iter().filter(joint).collect();
+    // What gives the target itself before what gives more.
+    facts.sort_by_key(|f| f.atom.args()[1] != *target);
+    for f in facts {
+        let (given, rest): (Vec<&Term>, Vec<&Term>) = f.atom.args()[0].args().iter().partition(|p| has(p));
+        // Nothing new if the rest gives it alone.
+        if given.is_empty() || rest.is_empty() || rest.iter().any(|p| implies(p, target)) {
+            continue;
+        }
+        let with: Vec<Named> = rest.iter().map(|p| named(kb, p, &[])).collect();
+        let covers = |t: &Together| t.with.iter().all(|w| with.contains(w));
+        if !out.iter().any(covers) {
+            out.push(Together { with, text: render_fact(kb, &f.atom), cite: f.meta.cite.clone() });
+        }
+    }
+    out
+}
+
+/// How many of a list are shown.
+const SHOWN: usize = 10;
+
+/// What the knowledge base states about either side of the goal.
+fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
+    let n = |t: &Term| noun(kb, t).0;
+    // "One-way functions are …", at the start of a line.
+    let known = |t: &Term, what: &str| {
+        let (name, many) = noun(kb, t);
+        let mut line = format!("{name} {} {what}", if many { "are" } else { "is" });
+        if let Some(c) = line.get(..1).map(str::to_uppercase) {
+            line.replace_range(..1, &c);
+        }
+        line
+    };
+    // The other end of the facts with `end` at position `at`: those the
+    // knowledge base states, or else those that are derived.
+    let list = |heading: String, predicates: &[&str], at: usize, end: &Term| {
+        let fits = |t: &Term| {
+            t.functor().is_some_and(|(p, k)| k == 2 && predicates.contains(&p))
+                && t.args()[at] == *end
+                && t.args()[1 - at] != *end
+        };
+        let mut items: Vec<Named> = Vec::new();
+        for f in kb.theory().facts().iter().filter(|f| fits(&f.atom)) {
+            let it = named(kb, &f.atom.args()[1 - at], &f.meta.cite);
+            match items.iter_mut().find(|o| o.id == it.id) {
+                Some(o) => o.cite.extend(it.cite.into_iter().filter(|c| !o.cite.contains(c)).collect::<Vec<_>>()),
+                None => items.push(it),
+            }
+        }
+        if items.is_empty() {
+            let derived = model.entries().iter().map(|e| &e.atom).filter(|t| fits(t)).map(|t| &t.args()[1 - at]);
+            items = derived.collect::<BTreeSet<_>>().into_iter().map(|t| named(kb, t, &[])).collect();
+        }
+        let more = items.len().saturating_sub(SHOWN);
+        items.truncate(SHOWN);
+        Side { heading, items, more }
+    };
+    const GIVES: [&str; 2] = ["implies_bb", "implies"];
+    const PARTS: [&str; 2] = ["based_on", "uses"];
+    let out = match parts(goal) {
+        ("implies" | "implies_bb" | "equivalent", [x, y]) => {
+            vec![list(known(x, "known to yield"), &GIVES, 0, x), list(format!("Known to yield {}", n(y)), &GIVES, 1, y)]
+        }
+        ("holds", [y]) => vec![list("It would follow from any of these".into(), &GIVES, 1, y)],
+        ("subset" | "equal" | "not_subset", [a, b]) => vec![
+            list(format!("Known to contain {}", n(a)), &["subset"], 0, a),
+            list(format!("Known to lie in {}", n(b)), &["subset"], 1, b),
+        ],
+        ("notion_implies" | "notion_equivalent", [a, b]) => vec![
+            list(known(a, "known to imply"), &["notion_implies"], 0, a),
+            list(format!("Known to imply {}", n(b)), &["notion_implies"], 1, b),
+        ],
+        ("achieves", [c, p]) => vec![
+            list(known(c, "known to achieve"), &["achieves"], 0, c),
+            list(format!("Known to achieve {}", n(p)), &["achieves"], 1, p),
+        ],
+        ("relies_on" | "depends_on", [c, a]) => vec![
+            list(known(c, "stated to rest on"), &PARTS, 0, c),
+            list(format!("Stated to rest on {}", n(a)), &PARTS, 1, a),
+        ],
+        ("proved_in", [c, m]) => vec![
+            list(known(c, "proven secure in"), &["proved_in"], 0, c),
+            list(format!("Proven secure in {}", n(m)), &["proved_in"], 1, m),
+        ],
+        ("pq_plausible" | "quantum_vulnerable", [c]) => vec![list(known(c, "stated to rest on"), &PARTS, 0, c)],
+        ("setup", [c, _]) => vec![list(known(c, "stated to rest on"), &PARTS, 0, c)],
+        ("formalized", [c, t]) => vec![
+            list(known(c, "formalised in"), &["formalized"], 0, c),
+            list(format!("Formalised in {}", n(t)), &["formalized"], 1, t),
+        ],
+        _ => Vec::new(),
+    };
+    out.into_iter().filter(|s| !s.items.is_empty()).collect()
+}
+
+/// The open questions about just the two things the goal is about.
+fn open_questions(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<OpenQuestion> {
+    let about: Vec<&Term> = match parts(goal) {
+        (_, [x, y]) => vec![x, y],
+        ("holds", [y]) => match model.hypotheses() {
+            [h] if h.functor() == Some(("holds", 1)) => vec![&h.args()[0], y],
+            _ => return Vec::new(),
+        },
+        _ => return Vec::new(),
+    };
+    let concerns = |q: &str, x: &Term| kb.holds(&Term::app("concerns", vec![Term::sym(q), x.clone()]));
+    kb.concepts()
+        .iter()
+        .filter(|c| c.kind == Kind::Question && about.iter().all(|x| concerns(&c.id, x)))
+        .map(|q| OpenQuestion {
+            id: q.id.clone(),
+            name: q.name.clone(),
+            summary: q.summary.clone(),
+            barriers: barriers(kb, &q.id),
+        })
+        .collect()
+}
+
+fn barriers(kb: &KnowledgeBase, question: &str) -> Vec<Named> {
+    let stands = |f: &&Fact| f.atom.functor() == Some(("barrier", 2)) && f.atom.args()[1] == Term::sym(question);
+    kb.theory().facts().iter().filter(stands).map(|f| named(kb, &f.atom.args()[0], &f.meta.cite)).collect()
+}
+
+/// What hypotheses change: "What if P = NP?".
+#[derive(Clone, Debug, Serialize)]
+pub struct Scenario {
+    /// Classes that become one, each set in the order of the knowledge base.
+    pub equal: Vec<Vec<Named>>,
+    /// Primitives that exist and assumptions that hold, other than those
+    /// that were assumed.
+    pub stand: Vec<Named>,
+    /// Those that do not.
+    pub fall: Vec<Named>,
+    /// Impagliazzo's worlds, and what excludes them.
+    pub worlds: Vec<WorldStatus>,
+    pub contradictions: Vec<Proof>,
+}
+
+pub fn scenario(kb: &KnowledgeBase, model: &Model) -> Scenario {
+    let given = |t: &Term| model.hypotheses().contains(t);
+    let all = |predicate: &str| {
+        let of = |c: &crate::Concept| Term::app(predicate, vec![Term::sym(&c.id)]);
+        let concepts = kb.concepts().iter().filter(|c| matches!(c.kind, Kind::Primitive | Kind::Assumption));
+        concepts
+            .filter(|c| model.holds(&of(c)) && !given(&of(c)) && !kb.holds(&of(c)))
+            .map(|c| Named { id: c.id.clone(), name: c.name.clone(), cite: Vec::new() })
+            .collect()
+    };
+    let class = |id: &String| Named { id: id.clone(), name: kb.display(&Term::sym(id)), cite: Vec::new() };
+    let merged = complexity_map(kb, model, None).collapses;
+    let place = |id: &str| kb.concepts().iter().position(|c| c.id == id);
+    Scenario {
+        equal: merged
+            .into_iter()
+            .map(|mut set| {
+                set.sort_by_key(|id| place(id));
+                set.iter().map(class).collect()
+            })
+            .collect(),
+        stand: all("holds"),
+        fall: all("fails"),
+        worlds: worlds(kb, model),
+        contradictions: contradictions(kb, model),
+    }
+}
+
+/// The most published results that a derivation may take to be worth telling.
+const AT_MOST: usize = 2;
+
+/// The assumptions that would decide `goal`, among all that the rules speak
+/// of: "NP ⊆ BPP would rule out one-way functions" [Gol01]. Of two of a kind
+/// the weaker one is listed, and none that only says the goal in other words.
+pub fn settles(kb: &KnowledgeBase, goal: &Term, hyps: &[Term]) -> Result<Vec<Settles>, EngineError> {
+    // Nothing one could assume tells whether a construction exists.
+    if !goal.is_ground()
+        || !matches!(parts(goal).0, "holds" | "fails" | "subset" | "not_subset" | "equal" | "proper_subset")
+    {
+        return Ok(Vec::new());
+    }
+    let model = kb.model_with(hyps)?;
+    if model.holds(goal) || opposed(kb, &model, goal).0 == Decision::No {
+        return Ok(Vec::new());
+    }
+    let mut ends: Vec<(Term, Decision)> = vec![(goal.clone(), Decision::Yes)];
+    ends.extend(opposites(&model, goal).into_iter().map(|t| (t, Decision::No)));
+
+    let joint = together(kb, &model, goal);
+    let ask = |c: &Term| -> Result<Option<Found>, EngineError> {
+        if model.holds(c) || ends.iter().any(|(t, _)| t == c) {
+            return Ok(None);
+        }
+        // What gives the goal, alone or with what is assumed, is told apart.
+        if let (("holds", [x]), ("holds", [y])) = (parts(c), parts(goal))
+            && (model.holds(&Term::app("implies", vec![x.clone(), y.clone()]))
+                || joint.iter().any(|t| matches!(t.with.as_slice(), [w] if w.id == x.pretty())))
+        {
+            return Ok(None);
+        }
+        let m = model.assume(std::slice::from_ref(c))?;
+        if m.contradictions().len() > model.contradictions().len() {
+            return Ok(None);
+        }
+        let Some((id, decision)) = ends.iter().find_map(|(t, d)| m.lookup(t).map(|id| (id, *d))) else {
+            return Ok(None);
+        };
+        let cert = m.certificate(id);
+        let results = published(kb, &cert);
+        Ok((1..=AT_MOST).contains(&results.len()).then(|| {
+            let cite = results.into_iter().flatten().fold(Vec::new(), |mut out: Vec<String>, c| {
+                if !out.contains(&c) {
+                    out.push(c);
+                }
+                out
+            });
+            Found {
+                assumed: c.clone(),
+                model: m,
+                settles: Settles { atom: c.pretty(), text: render_fact(kb, c), decision, cite },
+            }
+        }))
+    };
+    let candidates = candidates(kb);
+    let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8);
+    let mut found: Vec<Found> = Vec::new();
+    for batch in candidates.chunks(workers) {
+        let answers: Vec<_> = std::thread::scope(|s| {
+            let running: Vec<_> = batch.iter().map(|c| s.spawn(|| ask(c))).collect();
+            // A worker that panicked is asked again here, where the panic is seen.
+            running.into_iter().zip(batch).map(|(r, c)| r.join().unwrap_or_else(|_| ask(c))).collect()
+        });
+        for answer in answers {
+            found.extend(answer?);
+        }
+    }
+
+    let sort = |t: &Term| match (parts(t), t.args().first()) {
+        ((_, [_]), Some(Term::Sym(x))) => kb.concept(x).map(|c| c.kind.as_str()).unwrap_or(""),
+        _ => "class",
+    };
+    let weaker = |a: &Found, b: &Found| {
+        a.settles.decision == b.settles.decision
+            && sort(&a.assumed) == sort(&b.assumed)
+            && b.model.holds(&a.assumed)
+            && !a.model.holds(&b.assumed)
+    };
+    let mut out: Vec<&Found> = found.iter().filter(|x| !found.iter().any(|y| weaker(y, x))).collect();
+    // The fewer results it takes, the better it explains.
+    out.sort_by_key(|f| f.settles.cite.len());
+    Ok(out.into_iter().map(|f| f.settles.clone()).collect())
+}
+
+struct Found {
+    assumed: Term,
+    model: Model,
+    settles: Settles,
+}
+
+/// The published results a derivation takes, by their citations. That one
+/// class lies in another is taken for granted.
+fn published(kb: &KnowledgeBase, cert: &Certificate) -> Vec<Vec<String>> {
+    let mut used: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for l in &cert.lines {
+        let (clause, meta) = match &l.by {
+            Justification::Axiom { fact } if l.atom.functor() != Some(("subset", 2)) => {
+                (fact, kb.theory().fact(fact).map(|f| &f.meta))
+            }
+            Justification::Rule { rule, .. } => (rule, kb.theory().rule(rule).map(|r| &r.meta)),
+            _ => continue,
+        };
+        if let Some(m) = meta.filter(|m| !m.cite.is_empty()) {
+            used.insert(clause, m.cite.clone());
+        }
+    }
+    used.into_values().collect()
+}
+
+/// What one could assume: the conditions that the rules name.
+fn candidates(kb: &KnowledgeBase) -> Vec<Term> {
+    let speaks_of =
+        |t: &&Term| t.is_ground() && matches!(t.functor(), Some(("holds" | "fails", 1) | ("subset" | "not_subset", 2)));
+    // Advice is about papers, not about what is so.
+    let rules = kb.theory().rules().iter().filter(|r| parts(&r.head).0 != "advise");
+    rules.flat_map(|r| r.body.iter().filter(speaks_of)).cloned().collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reason::parse_hypotheses;
+
+    fn kb() -> KnowledgeBase {
+        KnowledgeBase::load().unwrap()
+    }
+
+    fn ask(kb: &KnowledgeBase, goal: &str, hyps: &[&str]) -> (Decision, Around) {
+        let hyps = parse_hypotheses(&hyps.iter().map(|h| h.to_string()).collect::<Vec<_>>()).unwrap();
+        around(kb, &kb.model_with(&hyps).unwrap(), &[Term::parse(goal).unwrap()]).unwrap()
+    }
+
+    #[test]
+    fn no_is_the_opposite_derived() {
+        let kb = kb();
+        for (goal, hyps, decision, opposite) in [
+            ("implies_bb(owf, pke)", vec![], Decision::No, "bb_separated(owf, pke)"),
+            ("implies(owf, pke)", vec![], Decision::NoBlackBox, "bb_separated(owf, pke)"),
+            ("holds(owf)", vec!["subset(np, p)"], Decision::No, "fails(owf)"),
+            ("holds(key_agreement)", vec!["holds(owf)"], Decision::NoBlackBox, "bb_separated(owf, key_agreement)"),
+            ("notion_implies(ind_cpa, ind_cca2)", vec![], Decision::No, "notion_separated(ind_cpa, ind_cca2)"),
+            ("pq_plausible(groth16)", vec![], Decision::No, "quantum_vulnerable(groth16)"),
+            ("setup(groth16, transparent)", vec![], Decision::No, "setup(groth16, circuit_specific)"),
+            ("equal(p, exp)", vec![], Decision::No, "not_subset(exp, p)"),
+            ("quantum_vulnerable(labrador)", vec![], Decision::No, "pq_plausible(labrador)"),
+        ] {
+            let (d, a) = ask(&kb, goal, &hyps);
+            assert_eq!(d, decision, "{goal}");
+            assert_eq!(a.against[0].pretty, opposite);
+            assert!(a.against.iter().all(|p| p.verified), "{goal}");
+        }
+        // Where the one exists and the other does not, neither gives the other.
+        let (d, a) = ask(&kb, "implies(owf, key_agreement)", &["holds(owf)", "fails(key_agreement)"]);
+        assert_eq!((d, a.against.len()), (Decision::No, 2));
+        // Two assumptions may do together what neither does alone.
+        assert_eq!(ask(&kb, "holds(io)", &["holds(owf)", "holds(lwe)"]).0, Decision::Open);
+    }
+
+    #[test]
+    fn what_is_known_around_it() {
+        let kb = kb();
+        let (_, a) = ask(&kb, "implies(owf, pke)", &[]);
+        let with: Vec<&str> = a.together.iter().flat_map(|t| &t.with).map(|n| n.id.as_str()).collect();
+        assert_eq!(with, ["io"], "one-way functions and obfuscation do it");
+        assert_eq!(a.together[0].cite, ["SW14"]);
+        assert_eq!(a.sides.len(), 2);
+        assert_eq!(a.sides[0].heading, "One-way functions are known to yield");
+        assert_eq!(a.sides[1].heading, "Known to yield public-key encryption (IND-CPA)");
+        assert!(a.sides[1].items.iter().any(|n| n.id == "ddh" && n.cite == ["Elg85"]));
+
+        let (d, a) = ask(&kb, "equal(p, np)", &[]);
+        assert_eq!(d, Decision::Open);
+        assert_eq!(a.open[0].id, "p_vs_np");
+        assert!(a.open[0].barriers.iter().any(|b| b.id == "relativization_barrier" && b.cite == ["BGS75"]));
+
+        // Whether PLONK uses FRI is not a theorem to look for: what it does use is stated.
+        let (d, a) = ask(&kb, "depends_on(plonk, fri)", &[]);
+        assert_eq!((d, a.sides[0].items[0].id.as_str()), (Decision::Unrecorded, "kzg"));
+    }
+
+    #[test]
+    fn what_a_hypothesis_changes() {
+        let kb = kb();
+        let what_if = |h: &str| scenario(&kb, &kb.model_with(&parse_hypotheses(&[h.into()]).unwrap()).unwrap());
+        let ids = |v: &[Named]| v.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
+        let s = what_if("subset(np, p)");
+        assert!(s.equal.iter().any(|set| ids(set).starts_with(&["p".into()]) && ids(set).contains(&"ph".into())));
+        assert!(s.stand.is_empty() && ids(&s.fall).contains(&"owf".into()) && ids(&s.fall).contains(&"lwe".into()));
+        let left: Vec<&str> = s.worlds.iter().filter(|w| w.excluded.is_none()).map(|w| w.id.as_str()).collect();
+        assert_eq!(left, ["algorithmica"]);
+
+        let s = what_if("holds(owf)");
+        assert!(ids(&s.stand).contains(&"signature".into()), "{:?}", s.stand);
+        assert!(!ids(&s.stand).contains(&"owf".into()), "it was assumed");
+        // Then everything provable is provable in zero knowledge, and nothing
+        // obfuscates every program.
+        assert_eq!(s.equal.iter().map(|e| ids(e)).collect::<Vec<_>>(), [["pspace", "ip", "czk", "qip"]]);
+        assert_eq!(ids(&s.fall), ["vbb_obfuscation"]);
+        assert!(s.contradictions.is_empty());
+        assert!(s.worlds.iter().any(|w| w.id == "minicrypt" && w.at_least.is_some()));
+        assert!(!what_if("subset(exp, p)").contradictions.is_empty(), "the time hierarchy theorem");
+    }
+
+    #[test]
+    fn what_would_settle_it() {
+        let kb = kb();
+        let ask = |goal: &str, hyps: &[&str]| {
+            let hyps = parse_hypotheses(&hyps.iter().map(|h| h.to_string()).collect::<Vec<_>>()).unwrap();
+            let all = settles(&kb, &Term::parse(goal).unwrap(), &hyps).unwrap();
+            let mut said: Vec<String> =
+                all.iter().map(|s| format!("{:?} if {} [{}]", s.decision, s.atom, s.cite.join(", "))).collect();
+            said.sort();
+            said
+        };
+        // One-way functions, and even NP problems that are hard on average,
+        // separate P from NP.
+        assert_eq!(ask("equal(p, np)", &[]), ["No if holds(distnp_hard) [Imp95]", "No if holds(owf) [Gol01]"]);
+        // The other direction, but no list of what gives one-way functions.
+        assert_eq!(ask("holds(owf)", &[]), ["No if fails(distnp_hard) [Imp95]", "No if subset(np, bpp) [Gol01]"]);
+        assert_eq!(ask("equal(bpp, p)", &[]), ["Yes if holds(e_circuit_lb) [IW97]", "Yes if subset(np, p) [Sto76]"]);
+        // Karp and Lipton for the weakest inclusion, and not for each that is stronger.
+        assert_eq!(
+            ask("subset(ph, sigma2)", &[]),
+            ["Yes if subset(conp, am) [BHZ87]", "Yes if subset(np, ppoly) [KL80]"]
+        );
+        // What is decided needs nothing to settle it, and nothing that goes
+        // against the hypotheses is proposed.
+        assert!(ask("holds(owf)", &["subset(np, p)"]).is_empty());
+        assert!(ask("holds(key_agreement)", &["holds(owf)"]).is_empty());
+        assert!(ask("implies(owf, pke)", &[]).is_empty(), "no hypothesis about existence gives a construction");
+    }
+}

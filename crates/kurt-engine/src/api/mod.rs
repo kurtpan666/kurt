@@ -58,6 +58,7 @@ pub fn routes() -> Router<Shared> {
         .route("/api/search", get(kb::search))
         .route("/api/ask", post(kb::ask))
         .route("/api/ask/evidence", post(evidence::evidence))
+        .route("/api/ask/settle", post(evidence::settle))
         .route("/api/oracle", post(oracle::propose))
         .route("/api/proof/graph", post(kb::proof_graph_handler))
         .route("/api/proof/check", post(kb::check_certificate))

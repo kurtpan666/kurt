@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::State;
 use kurt_corpus::{Corpus, Paper, Standing};
-use kurt_kb::reason;
+use kurt_kb::{reason, verdict};
 use kurt_kernel::Term;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,21 +23,27 @@ fn record(p: &Paper) -> Value {
 
 #[derive(Debug, Deserialize)]
 pub struct EvidenceBody {
-    /// The atom that was derived, as a proof's `goal`.
+    /// The atom that was asked for, as a proof's `goal`.
     goal: String,
     #[serde(default)]
     hypotheses: Vec<String>,
+}
+
+impl EvidenceBody {
+    fn read(&self) -> Result<(Term, Vec<Term>), ApiError> {
+        let goal = Term::parse(&self.goal).map_err(ApiError::bad)?;
+        if !goal.is_ground() {
+            return Err(ApiError::BadRequest("name one answer: the goal has variables".into()));
+        }
+        Ok((goal, reason::parse_hypotheses(&self.hypotheses).map_err(ApiError::bad)?))
+    }
 }
 
 /// Which publications and hypotheses an answer cannot do without, and what
 /// was reported about those publications.
 pub async fn evidence(State(s): State<Shared>, Json(b): Json<EvidenceBody>) -> ApiResult<Value> {
     blocking(move || {
-        let goal = Term::parse(&b.goal).map_err(ApiError::bad)?;
-        if !goal.is_ground() {
-            return Err(ApiError::BadRequest("name one answer: the goal has variables".into()));
-        }
-        let hyps = reason::parse_hypotheses(&b.hypotheses).map_err(ApiError::bad)?;
+        let (goal, hyps) = b.read()?;
         let e = kurt_kb::evidence::evidence(&s.kb, &goal, &hyps)
             .map_err(ApiError::bad)?
             .ok_or_else(|| ApiError::NotFound("the knowledge base does not derive this".into()))?;
@@ -50,6 +56,17 @@ pub async fn evidence(State(s): State<Shared>, Json(b): Json<EvidenceBody>) -> A
             .map(|(key, p)| (key, record(p)))
             .collect();
         Ok(Json(json!({ "evidence": e, "works": works })))
+    })
+    .await
+}
+
+/// Which further assumptions would decide a question that is open. Each takes
+/// a model of its own, so this is asked apart from the answer.
+pub async fn settle(State(s): State<Shared>, Json(b): Json<EvidenceBody>) -> ApiResult<Value> {
+    blocking(move || {
+        let (goal, hyps) = b.read()?;
+        let settles = verdict::settles(&s.kb, &goal, &hyps).map_err(ApiError::bad)?;
+        Ok(Json(json!({ "settles": settles })))
     })
     .await
 }

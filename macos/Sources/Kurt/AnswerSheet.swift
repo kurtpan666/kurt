@@ -8,7 +8,6 @@ struct AnswerSheet: View {
     @State private var result: JSON?
     @State private var oracle: JSON?
     @State private var failure: String?
-    @State private var noQuery = false
 
     var body: some View {
         ScrollView {
@@ -19,15 +18,11 @@ struct AnswerSheet: View {
                     .textSelection(.enabled)
                 if let failure {
                     Text(failure).foregroundStyle(.secondary)
-                } else if noQuery {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Kurt could not turn this into a query.").font(.headline)
-                        Text("Try naming the objects: “Does OWF imply PKE?”, “What follows from LWE?”, or a query such as `implies_bb(owf, X)`.")
-                            .foregroundStyle(.secondary)
-                    }
                 } else if let oracle {
                     oracleView(oracle)
                 } else if let r = result {
+                    heading(r)
+                    contradiction(r)
                     answer(r)
                 } else {
                     ProgressView().controlSize(.small)
@@ -46,42 +41,51 @@ struct AnswerSheet: View {
         guard let engine = workspace.engine else { return }
         do {
             let r = try await engine.post("/api/ask", ["question": .string(question), "hypotheses": .from(workspace.hypotheses)])
-            if r["response"].isNull {
-                if !workspace.status["oracle"].isNull {
-                    oracle = try await engine.post("/api/oracle", ["question": .string(question)])
-                } else {
-                    noQuery = true
-                }
-                return
+            if r["response"].isNull, r["scenario"].isNull, !workspace.status["oracle"].isNull {
+                oracle = try await engine.post("/api/oracle", ["question": .string(question)])
+            } else {
+                result = r
             }
-            result = r
         } catch {
             failure = error.localizedDescription
         }
     }
 
+    /// How the question was read, and under what assumptions.
     @ViewBuilder
-    private func answer(_ r: JSON) -> some View {
-        let resp = r["response"]
-        let answers = resp["answers"].array
-        let vars = answers.first?["bindings"].keys ?? []
-        FlowLayout(spacing: 6) {
-            Text(r["interpretation"]["reading"].str).foregroundStyle(.secondary)
-            Text(r["query"].str)
-                .font(.system(.callout, design: .monospaced))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.paper2))
+    private func heading(_ r: JSON) -> some View {
+        let read = r["interpretation"]
+        if read["intent"]["intent"].string != "unknown" {
             // Those of the question are in its reading; these come from the atlas.
-            let asked = r["interpretation"]["hypotheses"].strings
-            ForEach(Array(r["assumed"].array.filter { !asked.contains($0["atom"].str) }.enumerated()), id: \.offset) { _, h in
-                Text("assuming " + h["text"].str).font(.caption).foregroundStyle(Color.hyp)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Capsule().fill(Color(nsColor: Palette.hyp).opacity(0.12)))
-                    .help(h["atom"].str)
+            let asked = read["hypotheses"].strings
+            let more = r["assumed"].array.filter { !asked.contains($0["atom"].str) }
+            FlowLayout(spacing: 6) {
+                Text(read["reading"].str).foregroundStyle(.secondary)
+                if let query = r["query"].string {
+                    Text(query)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.paper2))
+                }
+                ForEach(Array(more.enumerated()), id: \.offset) { _, h in
+                    Text("assuming " + h["text"].str)
+                        .font(.caption)
+                        .foregroundStyle(Color.hyp)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color(nsColor: Palette.hyp).opacity(0.12)))
+                        .help(h["atom"].str)
+                }
             }
         }
-        if let c = resp["contradictions"].array.first {
+    }
+
+    @ViewBuilder
+    private func contradiction(_ r: JSON) -> some View {
+        let found = r["response"]["contradictions"].array + r["scenario"]["contradictions"].array
+        if let c = found.first {
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Badge(text: "contradiction", cls: "bad"); Text("The assumptions contradict the knowledge base.") }
                 ProofView(proof: c)
@@ -89,41 +93,27 @@ struct AnswerSheet: View {
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: Palette.badSoft)))
         }
-        if answers.isEmpty {
-            Text("No derivation").font(Fonts.serif(40, weight: .semibold)).foregroundStyle(Color.bad)
-            if !resp["why_not"].isNull { WhyNot(value: resp["why_not"]) }
-        } else if vars.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text("Yes").font(Fonts.serif(48, weight: .semibold)).foregroundStyle(Color.ok)
-                Text("derived and checked by the kernel").foregroundStyle(.secondary)
-            }
-            ProofView(proof: answers[0]["proofs"][0])
-                .padding(18)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color.panel))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rule))
-            EvidenceView(goal: answers[0]["proofs"][0]["goal"], hypotheses: r["hypotheses"])
-        } else {
+    }
+
+    @ViewBuilder
+    private func answer(_ r: JSON) -> some View {
+        let response = r["response"]
+        let intent = r["interpretation"]["intent"]
+        if !r["scenario"].isNull {
+            ScenarioView(scenario: r["scenario"], hypotheses: r["hypotheses"].strings, worldsOnly: intent["intent"].string == "worlds")
+        } else if response.isNull {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(answers.enumerated()), id: \.offset) { _, a in
-                    DisclosureGroup {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ProofView(proof: a["proofs"][0])
-                            EvidenceView(goal: a["proofs"][0]["goal"], hypotheses: r["hypotheses"])
-                        }
-                        .padding(.vertical, 8)
-                    } label: {
-                        HStack(spacing: 10) {
-                            ForEach(vars, id: \.self) { v in
-                                Text(a["bindings"][v]["label"].str).font(Fonts.serif(17, weight: .medium))
-                            }
-                            Text("⊢").foregroundStyle(Color.ok).font(.system(size: 13, weight: .bold, design: .serif))
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    Divider()
-                }
+                Text("Kurt could not turn this into a query.").font(.headline)
+                Text("Try naming the objects: “Does OWF imply PKE?”, “What follows from LWE?”, “What if P = NP?”, or a query such as `implies_bb(owf, X)`.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if resp["truncated"].isTrue { Text("More answers exist.").foregroundStyle(.secondary) }
+        } else if intent["intent"].string == "explain" {
+            ConceptPage(id: intent["of"].str)
+        } else if !response["decision"].isNull {
+            DecisionView(response: response, hypotheses: r["hypotheses"])
+        } else {
+            AnswerList(response: response, hypotheses: r["hypotheses"])
         }
     }
 
@@ -146,107 +136,327 @@ struct AnswerSheet: View {
     }
 }
 
-/// What an answer rests on: the publications and hypotheses it cannot do
-/// without, those another one can stand in for, and what was reported about
-/// them since.
-struct EvidenceView: View {
-    let goal: JSON
+/// Yes, no or not known: what was derived, and what is known around a
+/// question that has no derivation.
+struct DecisionView: View {
+    let response: JSON
     let hypotheses: JSON
     @Environment(Workspace.self) private var workspace
-    @State private var found: JSON = .null
+    @State private var settles: [JSON] = []
+
+    private struct Word {
+        let text: String
+        let note: String
+        let color: Color
+        var size: CGFloat = 48
+    }
+
+    private var around: JSON { response["around"] }
+
+    /// The derivations of the statement, or else of its opposite.
+    private var proofs: [JSON] {
+        let yes = response["answers"][0]["proofs"].array
+        return yes.isEmpty ? around["against"].array : yes
+    }
+
+    private static func isAssumed(_ proof: JSON) -> Bool {
+        proof["steps"].array.count == 1 && proof["conditional"].isTrue
+    }
+
+    private var word: Word {
+        switch response["decision"].str {
+        case "yes":
+            return Word(text: "Yes", note: "derived and checked by the kernel", color: .ok)
+        case "no":
+            let given = proofs.allSatisfy { Self.isAssumed($0) }
+            return Word(text: "No", note: given ? "the assumptions say otherwise" : "the opposite is derived and checked by the kernel", color: .bad)
+        case "no_black_box":
+            return Word(text: "Not by a black-box construction", note: "other techniques are not ruled out", color: .bad, size: 32)
+        case "unrecorded":
+            return Word(text: "Not stated", note: "the knowledge base does not say so, and there is nothing to derive it from", color: .muted, size: 36)
+        default:
+            return Word(text: "Not known", note: "Kurt can derive neither this nor its opposite from the results it knows", color: .warn, size: 36)
+        }
+    }
 
     var body: some View {
-        let e = found["evidence"]
-        VStack(alignment: .leading, spacing: 14) {
-            if !e["results"].array.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionTitle("What this rests on")
-                    ForEach(Array(e["results"].array.enumerated()), id: \.offset) { _, x in result(x, found["works"][x["key"].str]) }
-                }
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(word.text).font(Fonts.serif(word.size, weight: .semibold)).foregroundStyle(word.color).fixedSize(horizontal: false, vertical: true)
+                Text(word.note).foregroundStyle(.secondary)
             }
-            if !e["hypotheses"].array.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle("Hypotheses")
-                    ForEach(Array(e["hypotheses"].array.enumerated()), id: \.offset) { _, h in
-                        line(h["text"].str, h["needed"].isTrue ? "needed" : "not needed", needed: h["needed"].isTrue).help(h["atom"].str)
-                    }
-                }
+            ForEach(Array(proofs.enumerated()), id: \.offset) { _, p in
+                ProofView(proof: p)
+                    .padding(18)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.panel))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.rule))
+                if !Self.isAssumed(p) { EvidenceView(goal: p["goal"], hypotheses: hypotheses) }
             }
-            if !e["unproven"].array.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle("Taken without a proof")
-                    ForEach(Array(e["unproven"].array.enumerated()), id: \.offset) { _, u in
-                        line(u["text"].str, u["status"].str, needed: true)
-                        if let note = u["note"].string { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                    }
+            together
+            openQuestions
+            whatWouldSettleIt
+            ForEach(Array(around["sides"].array.enumerated()), id: \.offset) { _, s in
+                VStack(alignment: .leading, spacing: 8) {
+                    NamedHeading(s["heading"].str)
+                    NamedChips(items: s["items"].array, more: s["more"].int ?? 0)
                 }
             }
         }
-        .task {
-            guard let engine = workspace.engine, !goal.isNull else { return }
-            if let r = try? await engine.post("/api/ask/evidence", ["goal": goal, "hypotheses": hypotheses]) { found = r }
-        }
+        .task { await settle() }
     }
 
-    private func result(_ x: JSON, _ work: JSON) -> some View {
-        let instead = x["instead"].strings
-        return VStack(alignment: .leading, spacing: 3) {
-            line(x["used_for"].strings.joined(separator: "; "), x["essential"].isTrue ? "cannot do without" : "replaceable", needed: x["essential"].isTrue)
-            FlowLayout(spacing: 6) {
-                RefLink(key: x["key"].str)
-                Text(x["citation"].str).font(.caption).foregroundStyle(.secondary)
-                if let v = PaperText.standing(work) { Badge(text: v.word, cls: v.cls.rawValue) }
-            }
-            if !instead.isEmpty {
-                HStack(spacing: 4) {
-                    Text("Without it, by way of").font(.caption).foregroundStyle(.secondary)
-                    ForEach(instead, id: \.self) { RefLink(key: $0) }
+    @ViewBuilder
+    private var together: some View {
+        let list = around["together"].array
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("It is known with something more")
+                ForEach(Array(list.enumerated()), id: \.offset) { _, t in
+                    FlowLayout(spacing: 8) {
+                        Text(t["text"].str).font(Fonts.serif(15)).foregroundStyle(Color.ink)
+                        ForEach(t["cite"].strings, id: \.self) { RefLink(key: $0) }
+                    }
                 }
-            }
-            ForEach(work["reported"].strings, id: \.self) { r in
-                Text(r).font(.caption).foregroundStyle(Color.bad).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private func line(_ text: String, _ word: String, needed: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(text).font(Fonts.serif(14)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 6)
-            Text(word).font(.caption.weight(needed ? .semibold : .regular)).foregroundStyle(needed ? Color.ink2 : Color.muted)
+    @ViewBuilder
+    private var openQuestions: some View {
+        ForEach(Array(around["open"].array.enumerated()), id: \.offset) { _, q in
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("An open question")
+                Text(q["name"].str).font(Fonts.serif(20, weight: .medium)).foregroundStyle(Color.ink)
+                Text(q["summary"].str)
+                    .font(Fonts.serif(15))
+                    .foregroundStyle(Color.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                if !q["barriers"].array.isEmpty {
+                    NamedHeading("In the way of an answer")
+                    NamedChips(items: q["barriers"].array)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var whatWouldSettleIt: some View {
+        if !settles.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("What would settle it")
+                ForEach(Array(settles.enumerated()), id: \.offset) { _, s in
+                    let yes = s["decision"].string == "yes"
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Badge(text: yes ? "yes" : "no", cls: yes ? "ok" : "bad")
+                        Text("if this is so: " + s["text"].str)
+                            .font(Fonts.serif(15))
+                            .foregroundStyle(Color.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(s["atom"].str)
+                        ForEach(s["cite"].strings, id: \.self) { RefLink(key: $0) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The assumptions that would decide an open question; the engine tries
+    /// one after the other, so they come after the answer.
+    private func settle() async {
+        guard response["decision"].string == "open", let engine = workspace.engine else { return }
+        if let r = try? await engine.post("/api/ask/settle", ["goal": around["goal"], "hypotheses": hypotheses]) {
+            settles = r["settles"].array
         }
     }
 }
 
-/// Why the knowledge base derives nothing: what is missing, as an indented list.
-struct WhyNot: View {
-    let value: JSON
+/// Every answer to a question that asks for a list, each with its derivation.
+struct AnswerList: View {
+    let response: JSON
+    let hypotheses: JSON
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionTitle("Why not")
-            Text(lines().joined(separator: "\n"))
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Color.ink2)
-                .textSelection(.enabled)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.paper2))
+        let answers = response["answers"].array
+        if answers.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Nothing known").font(Fonts.serif(36, weight: .semibold)).foregroundStyle(Color.warn)
+                Text("The knowledge base has no answer to this.").foregroundStyle(.secondary)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(answers.enumerated()), id: \.offset) { _, a in
+                    row(a)
+                    Divider()
+                }
+                if response["truncated"].isTrue { Text("More answers exist.").foregroundStyle(.secondary) }
+            }
         }
     }
 
-    private func lines() -> [String] {
-        var out: [String] = []
-        func walk(_ x: JSON, _ depth: Int) {
-            guard depth <= 3 else { return }
-            if let t = x["text"].string ?? x["reason"].string { out.append(String(repeating: "  ", count: depth) + t) }
-            for k in ["missing", "candidates", "premises", "children"] {
-                for y in x[k].array.prefix(6) {
-                    if let s = y.string { out.append(String(repeating: "  ", count: depth + 1) + s) } else { walk(y, depth + 1) }
+    private func row(_ a: JSON) -> some View {
+        // That the answer is an assumption, when assumptions were asked for,
+        // needs no proof.
+        let proofs = a["proofs"].array.filter { !$0["goal"].str.hasPrefix("kind(") }
+        let name = a["bindings"].keys.map { a["bindings"][$0]["label"].str }.joined(separator: ", ")
+        let cites = unique(proofs.flatMap { $0["citations"].strings })
+        return DisclosureGroup {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(proofs.enumerated()), id: \.offset) { _, p in
+                    ProofView(proof: p)
+                    EvidenceView(goal: p["goal"], hypotheses: hypotheses)
+                }
+            }
+            .padding(.vertical, 8)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(name).font(Fonts.serif(17, weight: .medium))
+                Text("⊢").foregroundStyle(Color.ok).font(.system(size: 13, weight: .bold, design: .serif))
+                Spacer(minLength: 12)
+                ForEach(Array(cites.prefix(4)), id: \.self) { RefLink(key: $0) }
+                if cites.count > 4 { Text("+\(cites.count - 4)").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// What assumptions change: the classes that become one, what then exists
+/// and what does not, and which of Impagliazzo's worlds remain.
+struct ScenarioView: View {
+    let scenario: JSON
+    let hypotheses: [String]
+    let worldsOnly: Bool
+    @Environment(Workspace.self) private var workspace
+
+    private static let shown = 24
+
+    var body: some View {
+        let worlds = scenario["worlds"].array
+        let decided = worlds.contains { !$0["excluded"].isNull || !$0["at_least"].isNull }
+        VStack(alignment: .leading, spacing: 24) {
+            if worldsOnly {
+                if !decided {
+                    Text("Nothing here rules any of them out: which one is ours is open.").foregroundStyle(.secondary)
+                }
+                worldList(worlds)
+            } else {
+                changes
+                if decided {
+                    VStack(alignment: .leading, spacing: 14) {
+                        NamedHeading("Impagliazzo’s worlds")
+                        worldList(worlds)
+                    }
+                }
+            }
+            if !hypotheses.isEmpty {
+                Button {
+                    workspace.hypotheses = hypotheses
+                    workspace.showAtlas()
+                } label: {
+                    Label("Show on the Map", systemImage: "point.3.connected.trianglepath.dotted")
                 }
             }
         }
-        walk(value, 0)
-        return out.isEmpty ? [value.text(pretty: true)] : out
+    }
+
+    @ViewBuilder
+    private var changes: some View {
+        let equal = scenario["equal"].array
+        let stand = scenario["stand"].array
+        let fall = scenario["fall"].array
+        if equal.isEmpty && stand.isEmpty && fall.isEmpty {
+            Text("Nothing that Kurt can derive.").foregroundStyle(.secondary)
+        }
+        if !equal.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("One and the same class")
+                ForEach(Array(equal.enumerated()), id: \.offset) { _, set in
+                    Text(set.array.map { $0["name"].str }.joined(separator: " = "))
+                        .font(Fonts.serif(19, weight: .medium))
+                        .foregroundStyle(Color.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        if !stand.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("Then these exist or hold")
+                NamedChips(items: Array(stand.prefix(Self.shown)), more: max(0, stand.count - Self.shown))
+            }
+        }
+        if !fall.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("Then these do not")
+                NamedChips(items: Array(fall.prefix(Self.shown)), more: max(0, fall.count - Self.shown))
+            }
+        }
+    }
+
+    private func worldList(_ worlds: [JSON]) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(Array(worlds.enumerated()), id: \.offset) { _, w in world(w) }
+        }
+    }
+
+    private func world(_ w: JSON) -> some View {
+        let out = !w["excluded"].isNull
+        let least = !w["at_least"].isNull
+        let proof = out ? w["excluded"] : w["at_least"]
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(w["name"].str)
+                    .font(Fonts.serif(20, weight: .medium))
+                    .strikethrough(out)
+                    .foregroundStyle(out ? Color.muted : Color.ink)
+                Badge(text: out ? "excluded" : least ? "at least this" : "possible", cls: out ? "bad" : least ? "ok" : "none")
+            }
+            Text(w["summary"].str).foregroundStyle(out ? Color.muted : Color.ink2).fixedSize(horizontal: false, vertical: true)
+            if !proof.isNull {
+                DisclosureGroup("Why") {
+                    ProofView(proof: proof, compact: true).padding(.vertical, 8)
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// A heading that may name concepts, and so keeps its letters as they are.
+struct NamedHeading: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.callout.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+    }
+}
+
+/// Concepts, each with the publications that connect it to what was asked.
+struct NamedChips: View {
+    let items: [JSON]
+    var more = 0
+    @Environment(Workspace.self) private var workspace
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, n in
+                HStack(spacing: 6) {
+                    Button(n["name"].str) { workspace.showConcept(n["id"].str, push: true) }
+                        .buttonStyle(.plain)
+                        .font(.callout)
+                    ForEach(n["cite"].strings, id: \.self) { RefLink(key: $0) }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.paper2))
+                .overlay(Capsule().strokeBorder(Color.rule))
+            }
+            if more > 0 {
+                Text("and \(more) more").font(.callout).foregroundStyle(.secondary).padding(.vertical, 3)
+            }
+        }
     }
 }

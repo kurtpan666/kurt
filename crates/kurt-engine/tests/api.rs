@@ -72,6 +72,26 @@ async fn answers_are_checked() {
     let (s, _) = call(&app, "POST", "/api/ask/evidence", Some(json!({ "goal": "holds(pke)" }))).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
+    // No, by a proof of the opposite; not known, and what would settle it.
+    let ask = |q: &str| json!({ "question": q });
+    let (_, no) = call(&app, "POST", "/api/ask", Some(ask("Is Groth16 post-quantum?"))).await;
+    assert_eq!(no["response"]["decision"], "no", "{no}");
+    assert_eq!(no["response"]["around"]["against"][0]["verified"], true);
+    let (_, open) = call(&app, "POST", "/api/ask", Some(ask("Is P = NP?"))).await;
+    assert_eq!(open["response"]["decision"], "open", "{open}");
+    assert_eq!(open["response"]["around"]["open"][0]["id"], "p_vs_np");
+    let goal = json!({ "goal": open["response"]["around"]["goal"], "hypotheses": [] });
+    let (s, settle) = call(&app, "POST", "/api/ask/settle", Some(goal)).await;
+    assert_eq!(s, StatusCode::OK, "{settle}");
+    assert!(settle["settles"].as_array().unwrap().iter().any(|s| s["atom"] == "holds(owf)"), "{settle}");
+    let (_, what_if) = call(&app, "POST", "/api/ask", Some(ask("What if P = NP?"))).await;
+    assert!(what_if["response"].is_null());
+    assert_eq!(what_if["assumed"][0]["text"], "NP ⊆ P");
+    assert_eq!(what_if["scenario"]["equal"][0][0]["name"], "P");
+    assert!(!what_if["scenario"]["fall"].as_array().unwrap().is_empty());
+    let (_, unread) = call(&app, "POST", "/api/ask", Some(ask("What is the weather like?"))).await;
+    assert!(unread["response"].is_null() && unread["scenario"].is_null(), "{unread}");
+
     // The certificate exports and re-checks.
     let cert = proof["certificate"].clone();
     let (s, v) = call(&app, "POST", "/api/proof/check", Some(json!({ "certificate": cert }))).await;

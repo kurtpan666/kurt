@@ -3,7 +3,8 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use kurt_formal::Target;
-use kurt_kb::{Kind, KnowledgeBase, nl, reason};
+use kurt_kb::nl::{self, Intent};
+use kurt_kb::{Kind, KnowledgeBase, reason, verdict};
 use kurt_kernel::{Certificate, Term};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -223,24 +224,32 @@ pub struct AskBody {
 }
 
 /// A question in English or a Kurt Logic query, answered with
-/// kernel-checked certificates.
+/// kernel-checked certificates. What hypotheses change has no single answer:
+/// it comes as a `scenario`.
 pub async fn ask(State(s): State<Shared>, Json(b): Json<AskBody>) -> ApiResult<Value> {
     let kb = s.kb.clone();
     blocking(move || {
         let interp = nl::interpret(&kb, &b.question);
-        let Some(query) = interp.query.clone() else {
-            return Ok(Json(json!({ "interpretation": interp, "response": null })));
-        };
         let mut hyps = b.hypotheses.clone();
         for h in &interp.hypotheses {
             if !hyps.contains(h) {
                 hyps.push(h.clone());
             }
         }
-        let resp = reason::ask(&kb, &query, &hyps, b.limit.unwrap_or(50)).map_err(ApiError::bad)?;
-        let assumed = assumed(&kb, &reason::parse_hypotheses(&hyps).map_err(ApiError::bad)?);
+        let read = reason::parse_hypotheses(&hyps).map_err(ApiError::bad)?;
+        let resp = match &interp.query {
+            Some(query) => Some(reason::ask(&kb, query, &hyps, b.limit.unwrap_or(50)).map_err(ApiError::bad)?),
+            None => None,
+        };
+        let scenario = match interp.intent {
+            Intent::Worlds | Intent::WhatIf => {
+                Some(verdict::scenario(&kb, &kb.model_with(&read).map_err(ApiError::bad)?))
+            }
+            _ => None,
+        };
         Ok(Json(json!({
-            "interpretation": interp, "query": query, "hypotheses": hyps, "assumed": assumed, "response": resp,
+            "interpretation": interp, "query": interp.query, "hypotheses": hyps, "assumed": assumed(&kb, &read),
+            "response": resp, "scenario": scenario,
         })))
     })
     .await

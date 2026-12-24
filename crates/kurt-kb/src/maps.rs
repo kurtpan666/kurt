@@ -445,6 +445,8 @@ pub fn render_fact(kb: &KnowledgeBase, atom: &Term) -> String {
         Some(("falsifiable", 1)) => format!("{} is falsifiable", d(0)),
         Some(("non_falsifiable", 1)) => format!("{} is not falsifiable", d(0)),
         Some(("q_type", 1)) => format!("{} is a q-type assumption", d(0)),
+        Some(("tagged", 2)) => format!("{} is listed under {}", d(0), d(1).replace('_', "-")),
+        Some(("quantum_adversary", 0)) => "Adversaries have quantum computers".into(),
         Some(("random_self_reducible", 1)) => format!("{} is random self-reducible", d(0)),
         Some(("proximity_parameters", 1)) => format!("the parameters of {} rest on proximity gaps", d(0)),
         Some(("instantiates_ro_in_circuit", 1)) => format!("{} evaluates its random oracle inside a circuit", d(0)),
@@ -465,6 +467,19 @@ fn split_noun(name: &str) -> (&str, &str) {
     name.split_at(end)
 }
 
+/// Several of them: "One-way functions", "SNARKs", "NIZKs for NP"; a noun
+/// without a plural stays as it is.
+pub(crate) fn plural(kb: &KnowledgeBase, what: &Term) -> String {
+    let name = kb.display(what);
+    let (noun, rest) = split_noun(&name);
+    let ending = match noun {
+        n if is_mass(n) || n.ends_with('s') => "",
+        n if n.ends_with("sh") => "es",
+        _ => "s",
+    };
+    format!("{noun}{ending}{rest}")
+}
+
 /// `achieves(nova, folding)` as "Nova is a Folding scheme".
 fn instance(kb: &KnowledgeBase, what: &Term, of: &Term) -> String {
     let (a, b) = (kb.display(what), kb.display(of));
@@ -477,32 +492,78 @@ fn instance(kb: &KnowledgeBase, what: &Term, of: &Term) -> String {
     }
 }
 
-/// `holds(owf)` as "One-way functions exist", `fails(lwe)` as "Learning with
-/// errors is easy": primitives exist, problems are hard, the rest holds.
-fn stands(kb: &KnowledgeBase, what: &Term, yes: bool) -> String {
+/// What is said of a concept that stands: primitives exist, problems are
+/// hard, the rest holds. `true` for a subject in the plural.
+enum Standing {
+    Exists(bool),
+    Hard(bool),
+    Holds,
+}
+
+fn standing(kb: &KnowledgeBase, what: &Term) -> Standing {
     let name = kb.display(what);
     let kind = if let Term::Sym(s) = what { kb.concept(s).map(|c| c.kind) } else { None };
-    let (noun, rest) = split_noun(&name);
+    let (noun, _) = split_noun(&name);
+    let says_it = ["assumption", "hypothesis", "hardness", "requires", "⊄", "security", "Sound", "PRG"];
     match kind {
-        Some(Kind::Primitive) if is_mass(noun) => format!("{name} {}", if yes { "exists" } else { "does not exist" }),
-        Some(Kind::Primitive) => {
-            let ending = match noun {
-                n if n.ends_with('s') => "",
-                n if n.ends_with("sh") => "es",
-                _ => "s",
-            };
-            format!("{noun}{ending}{rest} {}", if yes { "exist" } else { "do not exist" })
+        Some(Kind::Primitive) => Standing::Exists(!is_mass(noun)),
+        Some(Kind::Assumption) if !says_it.iter().any(|w| name.contains(w)) => {
+            Standing::Hard(noun.ends_with("problems"))
         }
-        Some(Kind::Assumption)
-            if !["assumption", "hypothesis", "hardness", "requires", "⊄", "security", "Sound", "PRG"]
-                .iter()
-                .any(|w| name.contains(w)) =>
-        {
-            let is = if noun.ends_with("problems") { "are" } else { "is" };
-            format!("{name} {is} {}", if yes { "hard" } else { "easy" })
-        }
-        _ => format!("{name} {}", if yes { "holds" } else { "fails" }),
+        _ => Standing::Holds,
     }
+}
+
+/// `holds(owf)` as "One-way functions exist", `fails(lwe)` as "Learning with
+/// errors is easy".
+fn stands(kb: &KnowledgeBase, what: &Term, yes: bool) -> String {
+    let name = kb.display(what);
+    match standing(kb, what) {
+        Standing::Exists(true) => format!("{} {}", plural(kb, what), if yes { "exist" } else { "do not exist" }),
+        Standing::Exists(false) => format!("{name} {}", if yes { "exists" } else { "does not exist" }),
+        Standing::Hard(many) => {
+            format!("{name} {} {}", if many { "are" } else { "is" }, if yes { "hard" } else { "easy" })
+        }
+        Standing::Holds => format!("{name} {}", if yes { "holds" } else { "fails" }),
+    }
+}
+
+/// The same as a question: "Do one-way functions exist?".
+pub(crate) fn asks_whether_it_stands(kb: &KnowledgeBase, what: &Term, yes: bool) -> String {
+    let (name, many) = noun(kb, what);
+    match standing(kb, what) {
+        Standing::Exists(_) => {
+            format!("{} {name}{} exist?", if many { "Do" } else { "Does" }, if yes { "" } else { " not" })
+        }
+        Standing::Hard(_) => {
+            format!("{} {name} {}?", if many { "Are" } else { "Is" }, if yes { "hard" } else { "easy" })
+        }
+        Standing::Holds => format!("Does {name} {}?", if yes { "hold" } else { "fail" }),
+    }
+}
+
+/// A concept as it is spoken of within a sentence, and whether it takes a
+/// verb in the plural: "one-way functions", "learning with errors", "PLONK".
+pub(crate) fn noun(kb: &KnowledgeBase, what: &Term) -> (String, bool) {
+    let kind = if let Term::Sym(s) = what { kb.concept(s).map(|c| c.kind) } else { None };
+    let name = if kind == Some(Kind::Primitive) { plural(kb, what) } else { kb.display(what) };
+    let (head, _) = split_noun(&name);
+    let last = head.rsplit(' ').next().unwrap_or("");
+    let many = match kind {
+        Some(Kind::Primitive) => !is_mass(head),
+        // Not "learning with errors", and no name that happens to end so.
+        _ => ["problems", "signatures", "arguments", "proofs", "STARKs", "models", "gaps", "bounds"].contains(&last),
+    };
+    let the = ["assumption", "hypothesis"].contains(&last) || kind == Some(Kind::Model) && last == "model";
+    // Constructions, tools and worlds have names of their own.
+    let common = matches!(kind, Some(Kind::Primitive | Kind::Assumption | Kind::Model | Kind::Barrier));
+    let first = name.split([' ', '-']).next().unwrap_or("");
+    let ordinary = first.chars().count() > 1 && first.chars().skip(1).all(char::is_lowercase);
+    let name = match name.chars().next() {
+        Some(c) if common && ordinary => c.to_lowercase().chain(name.chars().skip(1)).collect(),
+        _ => name,
+    };
+    (if the { format!("the {name}") } else { name }, many)
 }
 
 #[cfg(test)]

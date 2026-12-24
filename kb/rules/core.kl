@@ -11,6 +11,7 @@
 %   holds(X) / fails(X) hypothetical existence / non-existence of X
 %   subset(A, B), not_subset(A, B), complement(A, CoA)   complexity classes
 %   notion_implies(N, M)  every N-secure scheme is M-secure
+%   notion_separated(N, M)  some N-secure scheme is not M-secure
 %
 % Only these meta-rules connect the predicates; everything else in kb/ is data.
 % ============================================================================
@@ -58,6 +59,18 @@ holds(Y) :- joint_implies(and(A, B, C), Y), holds(A), holds(B), holds(C).
 
 @id(joint4) @status(definition)
 holds(Y) :- joint_implies(and(A, B, C, D), Y), holds(A), holds(B), holds(C), holds(D).
+
+@id(joint2_one_source) @status(definition)
+@note("What gives both parts gives what is built from them.")
+implies(X, Y) :- joint_implies(and(A, B), Y), implies(X, A), implies(X, B), neq(X, Y).
+
+@id(joint2_left_source) @status(definition)
+@note("The first part gives the second one, too.")
+implies(A, Y) :- joint_implies(and(A, B), Y), implies(A, B), neq(A, Y).
+
+@id(joint2_right_source) @status(definition)
+@note("The second part gives the first one, too.")
+implies(B, Y) :- joint_implies(and(A, B), Y), implies(B, A), neq(B, Y).
 
 @id(joint2_tollens_left) @status(definition)
 fails(A) :- joint_implies(and(A, B), Y), fails(Y), holds(B).
@@ -112,6 +125,14 @@ notion_implies(A, C) :- notion_implies(A, B), notion_implies(B, C), neq(A, C).
 
 @id(notion_equiv) @status(definition)
 notion_equivalent(A, B) :- notion_implies(A, B), notion_implies(B, A), neq(A, B).
+
+@id(notion_sep_stronger_target) @status(folklore)
+@note("If A does not imply B, it does not imply any notion that implies B.")
+notion_separated(A, C) :- notion_separated(A, B), notion_implies(C, B).
+
+@id(notion_sep_weaker_source) @status(folklore)
+@note("If A does not imply B, no notion that A implies does.")
+notion_separated(C, B) :- notion_separated(A, B), notion_implies(A, C).
 
 @id(has_notion_up) @status(definition)
 has_notion(S, M) :- has_notion(S, N), notion_implies(N, M).
