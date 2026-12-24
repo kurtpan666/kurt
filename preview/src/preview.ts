@@ -199,8 +199,9 @@ function keep(): void {
 }
 
 window.addEventListener("resize", keep);
-document.fonts.addEventListener("loadingdone", keep);
-paper.addEventListener("load", keep, true);
+// Fonts and pictures come late and change the height of what is above. WebKit
+// does not say that fonts were loaded, but the page gets another height then.
+new ResizeObserver(keep).observe(paper);
 window.addEventListener("wheel", () => (arrival = 0), { passive: true });
 window.addEventListener("pointerdown", (e) => ((arrival = 0), (held = at(e.clientY))));
 window.addEventListener(
