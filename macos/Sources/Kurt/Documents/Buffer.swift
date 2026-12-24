@@ -105,11 +105,7 @@ class DocumentModel: DocumentCommands {
     func save() { Task { await buffer?.save(force: true) } }
     func goto(line: Int) { editor?.goto(line: line) }
 
-    /// Shows a statement of the paper that was analysed.
     func locate(_ element: JSON, in analysis: JSON) {}
-
-    /// Shows a sentence of a statement or its proof, or at least the
-    /// statement when the sentence cannot be found.
     func reveal(_ sentence: String, in element: JSON, of analysis: JSON) { locate(element, in: analysis) }
 
     /// Loads the text into an editor that saves as you type.

@@ -30,7 +30,7 @@ enum Command {
     /// Ask a question in English or as a Kurt Logic query.
     Ask {
         question: String,
-        /// A hypothesis, e.g. `holds(io)` or `subset(np, bpp)` (repeatable).
+        /// A hypothesis, e.g. `"P = NP"` or `holds(io)` (repeatable).
         #[arg(long = "assume", short = 'a')]
         assume: Vec<String>,
         #[arg(long, default_value_t = 20)]
@@ -46,6 +46,7 @@ enum Command {
     /// Export the certificate of a derivable atom to a proof assistant.
     Export {
         atom: String,
+        /// A hypothesis, e.g. `"P = NP"` or `holds(io)` (repeatable).
         #[arg(long = "assume", short = 'a')]
         assume: Vec<String>,
         /// coq, lean or isabelle.
@@ -249,13 +250,25 @@ fn print_proof(p: &reason::Proof, indent: &str) {
     }
 }
 
+/// The hypotheses given with `--assume`, in words or as atoms.
+fn assumptions(kb: &KnowledgeBase, given: &[String]) -> anyhow::Result<Vec<kurt_kernel::Term>> {
+    let mut out = Vec::new();
+    for text in given {
+        let read = kurt_kb::nl::read_assumptions(kb, text).map_err(|part| {
+            anyhow::anyhow!("could not read the assumption `{part}`; try \"P = NP\", \"LWE is easy\" or `holds(io)`")
+        })?;
+        out.extend(read);
+    }
+    Ok(out)
+}
+
 fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: bool, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let interp = kurt_kb::nl::interpret(&kb, question);
     let Some(query) = interp.query.clone() else {
         bail!("could not read the question ({}); try a Kurt Logic query such as `implies(owf, X)`", interp.reading);
     };
-    let mut hyps = assume.to_vec();
+    let mut hyps: Vec<String> = assumptions(&kb, assume)?.iter().map(|h| h.pretty()).collect();
     hyps.extend(interp.hypotheses.iter().cloned());
     let r = reason::ask(&kb, &query, &hyps, limit)?;
     if json {
@@ -321,7 +334,7 @@ fn export(cli: &Cli, atom: &str, assume: &[String], target: &str, run: bool) -> 
     let kb = load_kb(cli)?;
     let target: kurt_formal::Target = serde_json::from_value(serde_json::Value::String(target.to_lowercase()))
         .context("target is coq, lean or isabelle")?;
-    let hyps = reason::parse_hypotheses(assume)?;
+    let hyps = assumptions(&kb, assume)?;
     let model = kb.model_with(&hyps)?;
     let goal = kurt_kernel::Term::parse(atom).map_err(|e| anyhow::anyhow!("{e}"))?;
     let id = model.lookup(&goal).with_context(|| format!("`{atom}` is not derivable"))?;

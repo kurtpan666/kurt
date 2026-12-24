@@ -83,6 +83,16 @@ protocol DocumentCommands: AnyObject {
     /// The main action, bound to ⌘↵: compile, check, re-run.
     func primary()
     func goto(line: Int)
+    /// Shows a statement of the paper that was analysed.
+    func locate(_ element: JSON, in analysis: JSON)
+    /// Shows a sentence of a statement or its proof, or at least the
+    /// statement when the sentence cannot be found.
+    func reveal(_ sentence: String, in element: JSON, of analysis: JSON)
+}
+
+extension DocumentCommands {
+    func locate(_ element: JSON, in analysis: JSON) {}
+    func reveal(_ sentence: String, in element: JSON, of analysis: JSON) { locate(element, in: analysis) }
 }
 
 struct DocCommand: Identifiable {
