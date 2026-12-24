@@ -147,7 +147,7 @@ pub struct Query {
 impl Query {
     pub fn new(kb: Option<&KnowledgeBase>, text: &str) -> Query {
         let (text, mentions) = match kb {
-            Some(kb) => kb.lexicon().find(text),
+            Some(kb) => kb.lexicon().find_typed(text),
             None => (text.to_string(), Vec::new()),
         };
         let mut q = Query::default();

@@ -146,8 +146,8 @@ struct ConceptPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 PageTitle(text: c["name"].str, subtitle: (kindWords[c["kind"].str] ?? c["kind"].str) + (c["world"].string.map { " · \($0.capitalized)" } ?? ""))
                 scripted(c["summary"].str, size: 15.5, prose: true).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                let aliases = c["acronyms"].strings + c["aliases"].strings.prefix(3)
-                if !aliases.isEmpty { Text(aliases.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
+                let others = otherNames(c)
+                if !others.isEmpty { Text(others.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
                 if !r["card"]["traits"].array.isEmpty { TraitRow(traits: r["card"]["traits"].array) }
                 HStack(spacing: 10) {
                     Button { workspace.showAtlas(focus: c["id"].str) } label: { Label("Show in Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
@@ -187,6 +187,13 @@ struct ConceptPage: View {
         if let r = try? await engine.post("/api/atlas/frontier", ["concepts": [c["id"]], "limit": 10]) {
             workspace.show(.openQuestions(name: c["name"].str, list: r["open"]), push: true)
         }
+    }
+
+    /// What else the concept is called, without its name in other capitals.
+    private func otherNames(_ c: JSON) -> [String] {
+        var seen: Set<String> = [c["name"].str.lowercased()]
+        let new = { (name: String) in seen.insert(name.lowercased()).inserted }
+        return c["acronyms"].strings.filter(new) + c["aliases"].strings.filter(new).prefix(3)
     }
 }
 

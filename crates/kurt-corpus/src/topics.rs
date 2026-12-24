@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use kurt_kb::maps::render_fact;
-use kurt_kb::{Kind, KnowledgeBase};
+use kurt_kb::{Kind, KnowledgeBase, Mention};
 use kurt_kernel::Term;
 use serde::Serialize;
 
@@ -140,20 +140,16 @@ pub fn concept_areas(kb: &KnowledgeBase, concept: &str) -> Vec<&'static str> {
 /// Concepts mentioned in a paper's title, abstract and tags, by weight.
 pub fn classify(kb: &KnowledgeBase, p: &Paper) -> Vec<(String, u32)> {
     let mut weight: BTreeMap<String, (u32, usize)> = BTreeMap::new();
-    let mut add = |text: &str, w: u32, offset: usize| {
-        if text.is_empty() {
-            return;
-        }
-        let (_, mentions) = kb.lexicon().find(text);
+    let mut add = |(_, mentions): (String, Vec<Mention>), w: u32, offset: usize| {
         for m in mentions {
             let e = weight.entry(m.concept.clone()).or_insert((0, usize::MAX));
             e.0 += w;
             e.1 = e.1.min(offset + m.start);
         }
     };
-    add(&p.title, 3, 0);
-    add(&p.summary, 1, 10_000);
-    add(&p.tags.join(". "), 2, 100_000);
+    add(kb.lexicon().find(&p.title), 3, 0);
+    add(kb.lexicon().find(&p.summary), 1, 10_000);
+    add(kb.lexicon().find_typed(&p.tags.join(". ")), 2, 100_000);
     if let Some(key) = &p.kb_ref {
         for c in kb.concepts() {
             if c.refs.iter().any(|r| r == key) {

@@ -1336,7 +1336,7 @@ fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) 
             out.push(Spot { id: id.to_string(), kind: c.kind, start, end });
         }
     };
-    for m in kb.lexicon().find_normalized(text) {
+    for m in kb.lexicon().find_typed(text).1 {
         add(&mut out, &m.concept, m.start, m.end);
     }
     // A capital letter of its own is a class in a question.
