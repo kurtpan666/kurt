@@ -33,7 +33,7 @@ pub use browse::{
 pub use fetch::HttpFetcher;
 pub use fetch::{
     Attempt, EnrichReport, FetchError, Fetched, Fetcher, Offline, SNARK_EXPRESS, SiteSync, SyncOptions,
-    default_fetcher, download_pdf, enrich, sync_site,
+    default_fetcher, download_pdf, enrich, file_fetcher, sync_site,
 };
 pub use paper::{Paper, Relation, Standing};
 pub use parse::{Format, Parsed, parse_document};
@@ -150,12 +150,31 @@ impl Corpus {
         Ok(c)
     }
 
+    /// Like [`Corpus::open`], but always gives a corpus. A file that makes no
+    /// sense is put aside, not deleted: the papers come back with the next
+    /// sync. Also says what went wrong.
+    pub fn recover(path: &Path, kb: &KnowledgeBase) -> (Corpus, Option<String>) {
+        let e = match Corpus::open(path, kb) {
+            Ok(c) => return (c, None),
+            Err(e) => e,
+        };
+        let mut trouble = format!("{} could not be read: {e}", path.display());
+        if matches!(e, CorpusError::Json(_)) {
+            let aside = path.with_file_name("corpus-unreadable.json");
+            if std::fs::rename(path, &aside).is_ok() {
+                trouble.push_str(&format!("; it is kept as {}", aside.display()));
+            }
+        }
+        (Corpus::seed(kb), Some(trouble))
+    }
+
     /// Writes atomically (temporary file, then rename).
     pub fn save(&self, path: &Path) -> Result<(), CorpusError> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
+        // Another process may be saving at the same time.
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
         std::fs::write(&tmp, serde_json::to_vec(self)?)?;
         std::fs::rename(&tmp, path)?;
         Ok(())

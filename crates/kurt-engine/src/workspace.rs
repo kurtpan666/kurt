@@ -6,6 +6,7 @@
 //! it was: something that fits under Git and that other tools can use.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
@@ -290,15 +291,23 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 /// Writes beside the file and renames, so that a crash never leaves half of
-/// it.
+/// it. A link stays a link: what it leads to is written, as when a `.bib`
+/// file is shared by several papers.
 pub fn write_atomically(abs: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(parent) = abs.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let abs = &abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf());
     let name = abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = abs.with_file_name(format!(".{name}.kurt-tmp"));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, abs).inspect_err(|_| {
+    let tmp = abs.with_file_name(format!(".{name}.{}.kurt-tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    // Starting from a copy keeps the permissions and, on a Mac, the tags and
+    // comments of the Finder. A file that is protected stays as it is.
+    let copied = if abs.is_file() { std::fs::copy(abs, &tmp).map(|_| ()) } else { Ok(()) };
+    let written = copied.and_then(|()| std::fs::write(&tmp, bytes)).and_then(|()| std::fs::rename(&tmp, abs));
+    written.inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
 }
@@ -469,6 +478,28 @@ mod tests {
         assert!(clean("a/../../x").is_err());
         assert!(clean("a\\b").is_err());
         assert_eq!(clean("/etc/passwd").unwrap(), "etc/passwd");
+    }
+
+    #[test]
+    fn a_file_is_replaced_and_nothing_around_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, linked) = (dir.path().join("shared/refs.bib"), dir.path().join("paper/refs.bib"));
+        write_atomically(&file, b"one").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |m| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+            mode(0o664);
+            std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink("../shared/refs.bib", &linked).unwrap();
+            write_atomically(&linked, b"two").unwrap();
+            assert!(std::fs::symlink_metadata(&linked).unwrap().is_symlink());
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o664);
+        }
+        #[cfg(not(unix))]
+        write_atomically(&file, b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1, "no temporary file stays");
     }
 
     #[test]

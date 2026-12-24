@@ -154,6 +154,21 @@ async fn papers_are_shown_with_their_files_and_formulas() {
     assert_eq!(app.get("/api/corpus/search?q=imported").await["total"], 1);
 }
 
+/// Whatever happened to the file of the library, Kurt opens, and the papers
+/// come back.
+#[tokio::test]
+async fn a_damaged_library_is_put_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("corpus.json"), "{\"papers\": [{\"id\": \"epr").unwrap();
+    let app = app_in(dir);
+    let seeds = app.get("/api/corpus/search").await["total"].as_u64().unwrap();
+    assert!(seeds > 100);
+    assert_eq!(app.post("/api/corpus/sync", json!({ "max_age": 21600 })).await["merge"]["added"], 5);
+    let there = |name: &str| std::fs::read_to_string(app._dir.path().join(name)).unwrap();
+    assert!(there("corpus.json").contains("HyperNova"));
+    assert!(there("corpus-unreadable.json").ends_with("\"epr"));
+}
+
 /// A site that answers with a page: the application shows it to the person
 /// who asked, and what they get there is kept like any other download.
 #[tokio::test]
@@ -262,6 +277,14 @@ async fn a_shared_bibliography_is_cited_from_and_not_added_to() {
     write("cryptobib/abbrev3.bib", "@string{crypto24 = \"CRYPTO 2024\"}\n");
     let tex = "\\documentclass{article}\n\\begin{document}\nHello \\cite{EPRINT:Doe7,EPRINT:Doe3}.\n\\bibliographystyle{alpha}\n\\bibliography{cryptobib/abbrev3,cryptobib/crypto}\n\\end{document}\n";
     write("x.tex", tex);
+    // When there is nothing but a collection, and it has the name a file of
+    // the document's own would have, it takes the entry and stays named once.
+    write("refs.bib", &crypto);
+    write("only.tex", "\\begin{document}\n\\bibliography{refs}\n\\end{document}\n");
+    let v = app.post("/api/corpus/cite", json!({ "id": "se:23", "path": "p/only.tex" })).await;
+    assert_eq!((v["added"].as_bool(), v["inserts"].as_array().map(Vec::len)), (Some(true), Some(0)), "{v}");
+    std::fs::remove_file(app.desk.join("p/refs.bib")).unwrap();
+    std::fs::remove_file(app.desk.join("p/only.tex")).unwrap();
 
     // What is there is cited as it is, the published version of it.
     let v = app.post("/api/corpus/cite", json!({ "id": "eprint:2023/573", "path": "p/x.tex" })).await;

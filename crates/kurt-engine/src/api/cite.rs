@@ -172,6 +172,9 @@ pub async fn cite(State(s): State<Shared>, Json(b): Json<CiteBody>) -> ApiResult
         if known.is_none() {
             append(&s, &file, &bibtex::entry(&p, &key))?;
         }
+        if files.contains(&file) {
+            return answer(&key, Some(&file), known.is_none(), Vec::new());
+        }
         let says = |command: &str| doc.files.iter().any(|f| load(f).is_some_and(|t| line_of(&t, command).is_some()));
         let list = doc.files.iter().find_map(|f| Some((f.clone(), end_of_list(&load(f)?)?)));
         let mut inserts = Vec::new();

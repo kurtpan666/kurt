@@ -359,10 +359,18 @@ fn explain(kb: &KnowledgeBase, id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn library(cli: &Cli, kb: &KnowledgeBase) -> kurt_corpus::Corpus {
+    let (c, trouble) = kurt_corpus::Corpus::recover(&data_dir(cli).join("corpus.json"), kb);
+    if let Some(e) = trouble {
+        eprintln!("{e}\nThe papers of SNARK Express come back with: kurt corpus sync");
+    }
+    c
+}
+
 /// Papers of the library on a question that the knowledge base cannot read.
 /// Whether there are any.
 fn papers_for(cli: &Cli, kb: &KnowledgeBase, question: &str) -> anyhow::Result<bool> {
-    let c = kurt_corpus::Corpus::open(&data_dir(cli).join("corpus.json"), kb)?;
+    let c = library(cli, kb);
     let q = kurt_corpus::SearchQuery { q: question.into(), question: true, limit: Some(5), ..Default::default() };
     let hits = c.search(Some(kb), &q).hits;
     if !hits.is_empty() {
@@ -808,7 +816,7 @@ fn tools(json: bool) -> anyhow::Result<()> {
 fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let path = data_dir(cli).join("corpus.json");
-    let mut c = kurt_corpus::Corpus::open(&path, &kb)?;
+    let mut c = library(cli, &kb);
     match cmd {
         CorpusCommand::Sync { url, enrich, api } => {
             let f = kurt_corpus::default_fetcher(Duration::from_secs(30));

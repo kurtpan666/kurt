@@ -186,7 +186,11 @@ pub async fn rename(State(s): State<Shared>, Json(b): Json<RenameBody>) -> ApiRe
         if !from.exists() {
             return Err(ApiError::NotFound(format!("no `{from_rel}`")));
         }
-        if to.exists() {
+        // On most Macs `Paper.tex` is also found as `paper.tex`.
+        let respelled = from_rel != to_rel
+            && from_rel.to_lowercase() == to_rel.to_lowercase()
+            && from.canonicalize().ok() == to.canonicalize().ok();
+        if to.exists() && !respelled {
             return Err(ApiError::BadRequest(format!("`{to_rel}` already exists")));
         }
         if let Some(parent) = to.parent() {
@@ -218,8 +222,7 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            && let Some(Ok(v)) = s.get(i + 1..i + 3).map(|x| u8::from_str_radix(x, 16))
         {
             out.push(v);
             i += 3;
@@ -421,7 +424,7 @@ pub async fn fetch(State(s): State<Shared>, Json(b): Json<FetchBody>) -> ApiResu
         if let Some(there) = kept(&s, known.as_ref(), &url) {
             return Ok(Json(there));
         }
-        let f = kurt_corpus::default_fetcher(timeout);
+        let f = kurt_corpus::file_fetcher(timeout);
         let bytes = kurt_corpus::download_pdf(f.as_ref(), &url).map_err(|e| {
             if e.host_unreachable() {
                 ApiError::Unavailable(e.to_string())
@@ -493,6 +496,8 @@ mod tests {
         assert_eq!(file_name("https://example.org/a/My%20paper.pdf?download=1"), "My paper.pdf");
         assert_eq!(file_name("https://example.org/"), "example.org.pdf");
         assert_eq!(file_name("https://example.org/a/%2F"), "paper.pdf");
+        assert_eq!(file_name("https://example.org/a/50%.pdf"), "50.pdf");
+        assert_eq!(file_name("https://example.org/a/100%€ %a€"), "100 a.pdf");
         assert_eq!(plain("HyperNova: Recursive, non-uniform arguments"), "HyperNova Recursive non-uniform arguments");
         assert_eq!(plain(&"word ".repeat(30)).len(), 64);
         assert_eq!(plain("../.."), "");

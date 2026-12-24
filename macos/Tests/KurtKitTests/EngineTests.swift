@@ -57,6 +57,11 @@ final class EngineTests: XCTestCase {
             XCTAssertNotNil(e.body["line"].int)
         }
 
+        // A name can be respelled, also where `A.tex` and `a.tex` are one file.
+        _ = try await engine.post("/api/fs/rename", ["from": "notes/a.tex", "to": "notes/A.tex"])
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("papers/notes").path)
+        XCTAssertEqual(names, ["A.tex"])
+
         // A PDF the person got in the browser window is named by its address.
         let pdf = Data("%PDF-1.5 as far as it goes".utf8)
         let paper = ["url": "https://eprint.iacr.org/2016/9260.pdf"]

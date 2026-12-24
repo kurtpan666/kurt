@@ -674,7 +674,9 @@ pub fn sync(f: &dyn Fetcher, url: &str, api: Option<&str>, opts: &SyncOptions) -
         };
     }
     let (mut papers, goes_by) = fold(rows.iter().filter_map(paper_from_row).collect());
-    let complete = ended && rows.len() >= total && papers.len() <= opts.max_papers;
+    // A database without a single paper is one that is being repaired, and no
+    // reason to empty the library.
+    let complete = ended && !papers.is_empty() && rows.len() >= total && papers.len() <= opts.max_papers;
     papers.truncate(opts.max_papers);
     if !complete && warnings.is_empty() {
         warnings.push(format!("{} of {total} papers were received", papers.len()));

@@ -136,7 +136,9 @@ mod http {
     use std::time::Duration;
 
     use ureq::ResponseExt;
+    use ureq::config::ConfigBuilder;
     use ureq::tls::{RootCerts, TlsConfig};
+    use ureq::typestate::AgentScope;
 
     use super::{FetchError, Fetched, Fetcher, USER_AGENT};
     use crate::normalize::host_of;
@@ -149,15 +151,30 @@ mod http {
         limit: u64,
     }
 
+    fn settings() -> ConfigBuilder<AgentScope> {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .user_agent(USER_AGENT)
+            .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+    }
+
     impl HttpFetcher {
         pub fn new(timeout: Duration) -> HttpFetcher {
-            let config = ureq::Agent::config_builder()
-                .timeout_global(Some(timeout))
-                .http_status_as_error(false)
-                .user_agent(USER_AGENT)
-                .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
-                .build();
+            let config = settings().timeout_global(Some(timeout)).build();
             HttpFetcher { agent: config.into(), limit: 64 << 20 }
+        }
+
+        /// For files, which may be large and the connection slow: they take
+        /// the time they need, as long as something keeps coming.
+        pub fn for_files(patience: Duration) -> HttpFetcher {
+            let config = settings()
+                .timeout_global(Some(patience.max(Duration::from_secs(600))))
+                .timeout_resolve(Some(patience))
+                .timeout_connect(Some(patience))
+                .timeout_recv_response(Some(patience))
+                .timeout_per_read(Some(patience))
+                .build();
+            HttpFetcher { agent: config.into(), limit: 256 << 20 }
         }
 
         /// Maximum response size in bytes.
@@ -241,6 +258,19 @@ pub fn default_fetcher(timeout: Duration) -> Box<dyn Fetcher> {
     {
         let _ = timeout;
         Box::new(Offline)
+    }
+}
+
+/// The fetcher for papers: HTTP when built with networking. `patience` is
+/// how long nothing may come.
+pub fn file_fetcher(patience: Duration) -> Box<dyn Fetcher> {
+    #[cfg(feature = "net")]
+    {
+        Box::new(HttpFetcher::for_files(patience))
+    }
+    #[cfg(not(feature = "net"))]
+    {
+        default_fetcher(patience)
     }
 }
 
@@ -568,11 +598,11 @@ pub fn is_challenge(body: &[u8]) -> bool {
         || head.contains("<title>attention required")
 }
 
-/// Downloads a PDF, checking its signature.
+/// Downloads a PDF, checking its signature, which may come after something
+/// else but not late.
 pub fn download_pdf(f: &dyn Fetcher, url: &str) -> Result<Vec<u8>, FetchError> {
     let r = f.get(url)?;
-    let head: Vec<u8> = r.body.iter().copied().skip_while(|b| b.is_ascii_whitespace()).take(5).collect();
-    if head != b"%PDF-" {
+    if !r.body.windows(5).take(1024).any(|w| w == b"%PDF-") {
         if is_challenge(&r.body) {
             return Err(FetchError::Challenged { host: crate::normalize::host_of(&r.url) });
         }
@@ -593,6 +623,45 @@ mod tests {
         }
     }
 
+    /// Serves the same slow answer to everyone: its head, then five pieces
+    /// with a pause before each, or no more after the first.
+    #[cfg(feature = "net")]
+    fn slow_server(pause: Duration, stalls: bool) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let _ = s.read(&mut [0; 4096]);
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 25\r\nConnection: close\r\n\r\n");
+                    for i in 0..5 {
+                        std::thread::sleep(if stalls && i > 0 { pause * 20 } else { pause });
+                        if s.write_all(b"%PDF-").is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        format!("http://{address}/a.pdf")
+    }
+
+    #[cfg(feature = "net")]
+    #[test]
+    fn a_large_file_may_take_its_time() {
+        let (pause, patience) = (Duration::from_millis(200), Duration::from_millis(800));
+        let url = slow_server(pause, false);
+        assert_eq!(download_pdf(&HttpFetcher::new(patience), &url), Err(FetchError::Timeout));
+        assert_eq!(download_pdf(&HttpFetcher::for_files(patience), &url).map(|b| b.len()), Ok(25));
+        let start = std::time::Instant::now();
+        assert_eq!(
+            download_pdf(&HttpFetcher::for_files(patience), &slow_server(pause, true)),
+            Err(FetchError::Timeout)
+        );
+        assert!(start.elapsed() < pause * 20, "it gives up when nothing comes");
+    }
+
     #[test]
     fn a_browser_check_is_reported_as_such() {
         let page = Page(
@@ -603,5 +672,6 @@ mod tests {
         assert!(e.to_string().contains("browser") && e.a_person_may_get_it());
         assert_eq!(download_pdf(&Page("<html>hello</html>"), "https://x.org/a.pdf"), Err(FetchError::NotPdf));
         assert!(download_pdf(&Page("%PDF-1.5 ..."), "https://x.org/a.pdf").is_ok());
+        assert!(download_pdf(&Page("Received: by mail\n\n%PDF-1.5 ..."), "https://x.org/a.pdf").is_ok());
     }
 }

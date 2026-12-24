@@ -152,6 +152,12 @@ fn a_list_that_breaks_off_is_not_the_whole_list() {
     assert_eq!(m.removed, 0);
     assert_eq!(c.len(), seeds + 1500);
     assert!(c.syncs.last().unwrap().error.is_some());
+
+    // A database that was emptied, for a moment or by accident.
+    let s = fetch(&Net::new(Site::default()));
+    assert_eq!((s.reachable, s.complete, s.problem().is_some()), (true, false, true));
+    assert_eq!(c.apply(kb(), &s).removed, 0);
+    assert_eq!(c.len(), seeds + 1500);
 }
 
 #[test]

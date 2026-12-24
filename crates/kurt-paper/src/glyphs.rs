@@ -183,7 +183,8 @@ fn once(marks: Vec<Mark>) -> Vec<Mark> {
         let (i, j) = (square(g.x0), square(g.y));
         let near =
             |p: &Glyph| (p.x0 - g.x0).abs() < 0.08 * g.size && (p.y - g.y).abs() < 0.08 * g.size && p.text == g.text;
-        let around = (-1..=1).flat_map(|a| (-1..=1).map(move |b| (i + a, j + b)));
+        // A damaged file may draw as far away as numbers go.
+        let around = (-1..=1).flat_map(|a| (-1..=1).map(move |b| (i.saturating_add(a), j.saturating_add(b))));
         let again = around.filter_map(|c| seen.get(&c)).flatten().any(near);
         if !again {
             seen.entry((i, j)).or_default().push(g.clone());

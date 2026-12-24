@@ -228,7 +228,7 @@ pub async fn sync(State(s): State<Shared>, Json(b): Json<SyncBody>) -> ApiResult
     blocking(move || {
         // One at a time: a second window asking for the same waits, and
         // then finds that nothing is due.
-        let mut changing = s.changing.lock().map_err(ApiError::internal)?;
+        let mut changing = s.turn();
         catch_up(&s, &mut changing)?;
         if let Some(age) = b.max_age {
             let c = s.corpus.read().map_err(ApiError::internal)?;
@@ -308,7 +308,7 @@ pub async fn import(
     let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
     let name = q.name.unwrap_or_else(|| "upload".into());
     blocking(move || {
-        let mut changing = s.changing.lock().map_err(ApiError::internal)?;
+        let mut changing = s.turn();
         let ((parsed, stats), total) = change(&s, &mut changing, |c| c.import(&s.kb, &text, ct.as_deref(), &name))?;
         Ok(Json(json!({ "format": parsed.format, "received": parsed.papers.len(), "merge": stats, "total": total })))
     })
@@ -319,7 +319,7 @@ pub async fn import(
 /// nothing else.
 pub async fn reset(State(s): State<Shared>) -> ApiResult<Value> {
     blocking(move || {
-        let mut changing = s.changing.lock().map_err(ApiError::internal)?;
+        let mut changing = s.turn();
         let ((), total) = change(&s, &mut changing, |c| *c = Corpus::seed(&s.kb))?;
         Ok(Json(json!({ "total": total })))
     })

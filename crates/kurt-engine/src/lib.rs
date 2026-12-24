@@ -21,7 +21,7 @@ pub mod workspace;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
 use axum::Router;
@@ -81,7 +81,7 @@ pub struct Library {
     /// Held while the corpus is being changed, so that no change is lost
     /// to another. Readers do not need it. It keeps the time of the file as
     /// this process last read or wrote it.
-    pub changing: Mutex<Option<SystemTime>>,
+    changing: Mutex<Option<SystemTime>>,
     pub downloads: downloads::Downloads,
     /// The hypothesis-independent atlas, built on first use.
     pub atlas: OnceLock<api::atlas::AtlasBase>,
@@ -99,9 +99,17 @@ impl Library {
         };
         std::fs::create_dir_all(&config.data_dir)?;
         let corpus_path = config.data_dir.join("corpus.json");
-        let corpus = Corpus::open(&corpus_path, &kb)?;
-        corpus.save(&corpus_path)?;
-        let saved = modified(&corpus_path);
+        // Kurt opens without its library if need be.
+        let (corpus, trouble) = Corpus::recover(&corpus_path, &kb);
+        let trouble = trouble.or_else(|| corpus.save(&corpus_path).err().map(|e| e.to_string()));
+        let saved = match trouble {
+            None => modified(&corpus_path),
+            // The file, if there is one, is looked at again before a sync.
+            Some(e) => {
+                tracing::warn!("the library: {e}");
+                None
+            }
+        };
         Ok(Library {
             kb: Arc::new(kb),
             corpus: RwLock::new(corpus),
@@ -112,6 +120,12 @@ impl Library {
             tools: Mutex::new(None),
             engines: OnceLock::new(),
         })
+    }
+
+    /// Waits for the turn to change the corpus. A request that failed on its
+    /// way leaves the corpus as it was, so its turn is simply over.
+    pub fn turn(&self) -> MutexGuard<'_, Option<SystemTime>> {
+        self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The library for a configuration, loaded on first use.
