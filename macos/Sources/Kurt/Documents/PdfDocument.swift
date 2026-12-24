@@ -81,6 +81,8 @@ final class PdfModel: DocumentModel {
     let view = KurtPDFView(frame: .zero)
     let links: PdfLinks
     var analysis: JSON?
+    /// What the library has on this paper.
+    var record: JSON = .null
     var loaded = false
     var failure: String?
     var selection = ""
@@ -196,11 +198,15 @@ final class PdfModel: DocumentModel {
         guard let engine = workspace.engine else { return }
         do {
             let r = try await engine.post("/api/pdf/analyze", ["path": .string(path)])
-            let a = r["analysis"]
+            record = r["corpus"]
+            let a = r["analysis"].with("cited", r["cited"]).with("record", record)
             analysis = a
-            let broken = r["corpus"]["relations"].array.first { ($0["kind"].string ?? "").range(of: "break|broken", options: [.regularExpression, .caseInsensitive]) != nil }
-            if let broken {
-                workspace.toast("This paper is reported broken: \(broken["describe"].string ?? broken["evidence"].str)", .error)
+            if record["standing"].string == "broken" {
+                let by = PaperText.reports(record).first { $0["kind"].string == "breaks" }
+                let id = record["id"].str
+                workspace.toast("This paper is reported broken by “\(by?["other_title"].str ?? "another")”", .error, action: ("Show", { [weak self] in
+                    self?.workspace.show(.paper(id))
+                }))
             }
             placeMarks(a)
             updateToolbar()

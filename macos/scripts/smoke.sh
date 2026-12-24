@@ -15,7 +15,7 @@ export KURT_SNAPSHOT_DIR="$SHOTS"
 "$APP/Contents/MacOS/Kurt" > "$SHOTS/stdout.log" 2> "$SHOTS/stderr.log" &
 PID=$!
 STATUS=0
-for i in $(seq 1 120); do
+for i in $(seq 1 150); do
   sleep 2
   if ! kill -0 "$PID" 2>/dev/null; then wait "$PID"; STATUS=$?; break; fi
 done
@@ -26,7 +26,7 @@ if kill -0 "$PID" 2>/dev/null; then
 fi
 [[ -f "$SHOTS/done" ]] || { echo "the application did not finish its pictures"; [[ "$STATUS" == 0 ]] && STATUS=1; }
 echo "exit status: $STATUS"
-echo "--- stderr"; tail -80 "$SHOTS/stderr.log"
+echo "--- stderr"; grep '^snapshots:' "$SHOTS/stderr.log"; tail -80 "$SHOTS/stderr.log"
 ls -la "$SHOTS"
 for f in "$SHOTS"/shot-*.png; do
   [[ -f "$f" ]] || continue

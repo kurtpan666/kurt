@@ -52,29 +52,50 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(When.day(""), "")
     }
 
-    /// The source with a citation of K at the bar.
+    /// The source with K cited at the bar, and the bar where the cursor is then.
     private func cited(_ marked: String) -> String {
         let at = (marked as NSString).range(of: "|").location
         let source = marked.replacingOccurrences(of: "|", with: "")
-        let s = source as NSString
-        return s.replacingCharacters(in: NSRange(location: at, length: 0), with: Citing.text(for: "K", at: at, in: source))
+        let c = Citing.insertion(of: "K", at: at, in: source)
+        let s = NSMutableString(string: source)
+        s.insert(c.text, at: c.at)
+        s.insert("|", at: c.cursor)
+        return s as String
     }
 
     func testACitationFitsWhereTheCursorIs() {
-        XCTAssertEqual(cited("|"), "\\cite{K}")
-        XCTAssertEqual(cited("as shown| before"), "as shown~\\cite{K} before")
-        XCTAssertEqual(cited("as shown |"), "as shown \\cite{K}")
-        XCTAssertEqual(cited("a\nas shown~|"), "a\nas shown~\\cite{K}")
-        XCTAssertEqual(cited("\\cite{|}"), "\\cite{K}")
-        XCTAssertEqual(cited("\\cite{|"), "\\cite{K}")
-        XCTAssertEqual(cited("\\citep[p.~3]{A|}, so"), "\\citep[p.~3]{A,K}, so")
-        XCTAssertEqual(cited("\\parencite{A,|B}"), "\\parencite{A,K,B}")
-        XCTAssertEqual(cited("\\cite{A, |} and \\cite{B}"), "\\cite{A, K} and \\cite{B}")
-        XCTAssertEqual(cited("\\cite{A}|"), "\\cite{A}~\\cite{K}")
-        XCTAssertEqual(cited("héllo 𝔽| \\cite{A}"), "héllo 𝔽~\\cite{K} \\cite{A}")
+        XCTAssertEqual(cited("|"), "\\cite{K}|")
+        XCTAssertEqual(cited("as shown| before"), "as shown~\\cite{K}| before")
+        XCTAssertEqual(cited("as shown |"), "as shown \\cite{K}|")
+        XCTAssertEqual(cited("a\nas shown~|"), "a\nas shown~\\cite{K}|")
+        XCTAssertEqual(cited("héllo 𝔽| \\cite{A}"), "héllo 𝔽~\\cite{K}| \\cite{A}")
+        // In a citation being typed.
+        XCTAssertEqual(cited("\\cite{|}"), "\\cite{K|}")
+        XCTAssertEqual(cited("\\cite{| and more"), "\\cite{K}| and more")
+        XCTAssertEqual(cited("\\citep[p.~3]{A|}, so"), "\\citep[p.~3]{A,K|}, so")
+        XCTAssertEqual(cited("\\parencite{A,|B}"), "\\parencite{A,K,|B}")
+        XCTAssertEqual(cited("\\cite{A, |} and \\cite{B}"), "\\cite{A, K|} and \\cite{B}")
+        // Behind one, as when several papers are cited in a row.
+        XCTAssertEqual(cited("by \\cite{A}|."), "by \\cite{A,K}|.")
+        // Once is enough.
+        XCTAssertEqual(cited("\\cite{A, K}|"), "\\cite{A, K}|")
+        XCTAssertEqual(cited("\\cite{A,|K}"), "\\cite{A,|K}")
     }
 
-    func testLinesAreaPutInFromTheEnd() {
+    func testAPlaceForACitationIsInsideTheDocument() {
+        let source = "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n"
+        func at(_ needle: String) -> Int { (source as NSString).range(of: needle).location }
+        XCTAssertFalse(Citing.accepts(0, in: source))
+        XCTAssertFalse(Citing.accepts(at("{article}"), in: source))
+        XCTAssertTrue(Citing.accepts(at("Hello"), in: source))
+        XCTAssertTrue(Citing.accepts(at("\\end{document}"), in: source))
+        XCTAssertFalse(Citing.accepts((source as NSString).length, in: source))
+        // A chapter has no beginning of its own.
+        XCTAssertTrue(Citing.accepts(3, in: "A chapter."))
+        XCTAssertFalse(Citing.accepts(0, in: "A chapter."))
+    }
+
+    func testLinesArePutInFromTheEnd() {
         let answer: JSON = ["inserts": [
             ["file": "a.tex", "line": 2, "text": "\\addbibresource{refs.bib}\n"],
             ["file": "a.tex", "line": 4, "text": "\\printbibliography\n"],

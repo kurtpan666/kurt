@@ -72,6 +72,13 @@ struct Sidebar: View {
     var body: some View {
         let tree = FileNode.tree(workspace.files)
         List(selection: selection) {
+            Section {
+                Label("Papers", systemImage: "books.vertical")
+                    .badge(workspace.papers.count)
+                    .tag(Self.papers)
+                Label("Atlas", systemImage: "point.3.connected.trianglepath.dotted")
+                    .tag(Self.atlas)
+            }
             if !workspace.outline.isEmpty {
                 Section("Outline") {
                     ForEach(workspace.outline) { item in
@@ -121,7 +128,7 @@ struct Sidebar: View {
                 .fixedSize()
                 .help("New file")
                 Spacer()
-                Text(corpusLine).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                SyncButton(papers: workspace.papers).font(.caption2).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -139,20 +146,28 @@ struct Sidebar: View {
         }
     }
 
-    private var corpusLine: String {
-        let n = workspace.status["corpus"]["papers"].int ?? 0
-        return n > 0 ? "\(n) papers in the corpus" : ""
-    }
+    /// The places above the files. Paths of files do not start with a slash.
+    private static let papers = "/papers"
+    private static let atlas = "/atlas"
 
     private var selection: Binding<String?> {
         Binding(
             get: {
-                if case .file(let p) = workspace.route { return p }
-                return nil
+                switch workspace.route {
+                case .file(let p): return p
+                case .papers: return Self.papers
+                case .atlas: return Self.atlas
+                case .desk, .ask: return nil
+                }
             },
             set: { p in
-                guard let p, !(workspace.files.first { $0.path == p }?.dir ?? true) else { return }
-                workspace.open(p)
+                switch p {
+                case Self.papers: if !workspace.route.isPapers { workspace.showPapers() }
+                case Self.atlas: if workspace.route != .atlas { workspace.showAtlas() }
+                default:
+                    guard let p, !(workspace.files.first { $0.path == p }?.dir ?? true) else { return }
+                    workspace.open(p)
+                }
             }
         )
     }

@@ -55,7 +55,7 @@ struct Highlighter {
     ])
 
     static let hop = Highlighter(rules: [
-        Rule(regex: rx(keywords(["proof", "game", "hop", "step", "claim", "bound", "by", "assume", "advantage", "param", "let", "reduction", "to", "from", "theorem", "negligible", "with", "where", "adversary", "queries", "assumption", "concrete"])), color: Palette.synKeyword),
+        Rule(regex: rx(keywords(["proof", "game", "hop", "step", "claim", "bound", "by", "assume", "advantage", "param", "let", "reduction", "to", "from", "theorem", "negligible", "with", "where", "adversary", "queries", "assumption", "concrete", "title", "work", "price", "target"])), color: Palette.synKeyword),
         Rule(regex: rx(#"\b(G\d+|H\d+)\b"#), color: Palette.synCommand),
         Rule(regex: rx(#""[^"\n]*""#), color: Palette.synString),
         Rule(regex: rx(#"\b\d+(\.\d+)?\b|\^|2\^-?\w+"#), color: Palette.synMath),

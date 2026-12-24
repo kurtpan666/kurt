@@ -45,10 +45,14 @@ struct WorkspaceRoot: View {
                 workspace.open(file)
             }
             Snapshots.runIfAsked(workspace)
+            await workspace.papers.syncIfDue()
         }
         .onDisappear { Launcher.shared.unregister(workspace) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await workspace.refreshFiles() }
+            Task {
+                await workspace.refreshFiles()
+                await workspace.papers.syncIfDue()
+            }
         }
     }
 
@@ -58,6 +62,7 @@ struct WorkspaceRoot: View {
         case .file(let p): return p
         case .atlas: return "Atlas"
         case .ask: return "Question"
+        case .papers: return "Papers"
         }
     }
 }
@@ -75,6 +80,7 @@ struct WorkspaceWindow: View {
         case .file(let p): return p
         case .atlas: return "Atlas"
         case .ask(let q): return q
+        case .papers: return "Papers"
         }
     }
 
@@ -139,7 +145,7 @@ struct WorkspaceWindow: View {
     }
 }
 
-/// The document, the desk, the atlas or an answer.
+/// The document, the desk, the library, the atlas or an answer.
 struct Stage: View {
     @Environment(Workspace.self) private var workspace
 
@@ -153,6 +159,8 @@ struct Stage: View {
             AtlasScreen()
         case .ask(let q):
             AnswerSheet(question: q).id(q)
+        case .papers(let chosen):
+            PapersScreen(chosen: chosen)
         }
     }
 }
@@ -184,6 +192,8 @@ struct WindowToolbar: ToolbarContent {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             DocumentActions()
+            Button { workspace.showPapers() } label: { Label("Papers", systemImage: "books.vertical") }
+                .help("The library of papers  ⌘L")
             Button { workspace.toggleAtlas() } label: { Label("Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
                 .help("The atlas of concepts  ⌘G")
             Button { workspace.inspectorShown.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }

@@ -167,6 +167,8 @@ struct KurtCommands: Commands {
                 .disabled(workspace == nil)
             Button("Fetch a Paper…") { workspace?.openPalette("") }
                 .disabled(workspace == nil)
+            Button("Look for New Papers") { Task { await workspace?.papers.sync() } }
+                .disabled(workspace == nil)
             Button("Show Folder in Finder") {
                 if let w = workspace { NSWorkspace.shared.activateFileViewerSelecting([w.folder]) }
             }
@@ -185,6 +187,8 @@ struct KurtCommands: Commands {
             Divider()
             Button("Home") { workspace?.home() }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
+            Button("Papers") { workspace?.showPapers() }
+                .keyboardShortcut("l")
             Button("Atlas") { workspace?.toggleAtlas() }
                 .keyboardShortcut("g")
             Button("Back") { workspace?.goBack() }
@@ -199,12 +203,13 @@ struct KurtCommands: Commands {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(workspace?.document == nil)
             Divider()
+            Button("Cite a Paper…") { workspace?.openPalette("cite ") }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(workspace == nil)
+            Divider()
             ForEach(workspace?.document?.commands ?? []) { c in
                 Button(c.label, action: c.run)
             }
-            Divider()
-            Button("Sync the Corpus") { Task { await workspace?.syncCorpus() } }
-                .disabled(workspace == nil)
         }
     }
 }

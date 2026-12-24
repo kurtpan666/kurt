@@ -20,6 +20,62 @@ enum Snapshots {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
+    /// A line for the log of the run.
+    private static func say(_ line: String) {
+        FileHandle.standardError.write(Data("snapshots: \(line)\n".utf8))
+    }
+
+    /// The library: with the papers of the site when it answers, else with
+    /// those of the knowledge base. The log says which.
+    private static func library(_ w: Workspace, _ out: URL) async {
+        for _ in 0..<60 {
+            if w.papers.fromSite > 0 || w.papers.problem != nil { break }
+            await pause(0.5)
+        }
+        say("\(w.papers.count) papers, \(w.papers.fromSite) from \(w.papers.site); \(w.papers.standing); \(w.papers.problem ?? "no problem")")
+        w.showPapers()
+        await pause(3)
+        shoot("20-papers", out)
+        for (name, filter) in [
+            ("21-paper-broken", PaperFilter(show: "broken")),
+            ("22-paper-discussed", PaperFilter(order: .active)),
+            ("23-paper-search", PaperFilter(text: "folding schemes")),
+        ] {
+            w.papers.narrow { $0 = filter }
+            await pause(1.5)
+            guard let hit = w.papers.hits.first else {
+                say("\(name): no paper")
+                continue
+            }
+            say("\(name): \(w.papers.total) papers, first \(hit.id)")
+            w.choosePaper(hit.id)
+            await pause(2)
+            shoot(name, out)
+        }
+        w.papers.narrow { $0 = PaperFilter() }
+        w.home()
+        await pause(2)
+        shoot("24-desk-papers", out)
+    }
+
+    /// Finding a paper from a document, and citing it where the cursor is.
+    private static func citing(_ w: Workspace, _ out: URL) async {
+        guard let tex = w.document as? TexModel, let editor = tex.editor else { return say("no document to cite in") }
+        let at = (editor.text as NSString).range(of: "\\end{proof}")
+        editor.place(at: at.location == NSNotFound ? (editor.text as NSString).length / 2 : max(0, at.location - 1))
+        w.openPalette("cite commitment")
+        await pause(3)
+        shoot("25-cite-palette", out)
+        w.paletteShown = false
+        await pause(1)
+        guard let engine = w.engine,
+              let r = try? await engine.get("/api/corpus/search", ["q": "commitment", "limit": "1"]),
+              let id = r["hits"][0]["paper"]["id"].string else { return say("no paper to cite") }
+        await w.cite(id)
+        await pause(2.5)
+        shoot("26-cited", out)
+    }
+
     private static func run(_ w: Workspace, _ out: URL) async {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         await pause(1)
@@ -30,6 +86,7 @@ enum Snapshots {
         NSApp.activate(ignoringOtherApps: true)
         await pause(2)
         shoot("01-desk", out)
+        await library(w, out)
 
         await w.openExample()
         await pause(7)
@@ -38,6 +95,7 @@ enum Snapshots {
         await pause(2)
         shoot("03-tex-overview", out)
         w.inspectorShown = false
+        await citing(w, out)
 
         w.open("kurt-example/paper.pdf")
         await pause(8)

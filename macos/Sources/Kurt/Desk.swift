@@ -1,7 +1,8 @@
 import KurtKit
 import SwiftUI
 
-/// The desk: one input, and the atlas faint behind it.
+/// The desk: one input, what came into the library lately, and the atlas
+/// faint behind it.
 struct Desk: View {
     @Environment(Workspace.self) private var workspace
     @State private var model = OmniModel(commandsOnEmpty: false)
@@ -25,6 +26,9 @@ struct Desk: View {
                     .frame(maxWidth: 640)
                 if workspace.recent.filter({ p in workspace.files.contains { $0.path == p } }).isEmpty && model.query.isEmpty {
                     HStack(spacing: 14) {
+                        Starter(title: "Papers", text: papersText, symbol: "books.vertical") {
+                            workspace.showPapers()
+                        }
                         Starter(title: "Open the example", text: "A short paper with a true theorem, a false one and a proof by games.", symbol: "doc.text.magnifyingglass") {
                             Task { await workspace.openExample() }
                         }
@@ -36,11 +40,47 @@ struct Desk: View {
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 680)
+                    .frame(maxWidth: 860)
+                } else if model.query.isEmpty {
+                    LatestPapers()
+                        .frame(maxWidth: 640)
                 }
                 Spacer(minLength: 60)
             }
             .padding(.horizontal, 40)
+        }
+    }
+
+    private var papersText: String {
+        let papers = workspace.papers
+        return papers.fromSite > 0
+            ? "\(papers.fromSite.formatted()) papers from SNARK Express to search, read and cite."
+            : "The papers of SNARK Express, to search, read and cite."
+    }
+}
+
+/// What came into the library lately.
+private struct LatestPapers: View {
+    @Environment(Workspace.self) private var workspace
+    @State private var hits: [PaperHit] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !hits.isEmpty {
+                HStack {
+                    SectionTitle("New in the library")
+                    Spacer()
+                    Button("All papers") { workspace.showPapers(narrowed: PaperFilter(order: .added)) }
+                        .buttonStyle(.link)
+                        .font(.caption)
+                }
+                ForEach(hits) { PaperRow(hit: $0) }
+            }
+        }
+        .task(id: [workspace.papers.revision, workspace.papers.fromSite]) {
+            guard workspace.papers.fromSite > 0, let engine = workspace.engine else { return }
+            let r = try? await engine.get("/api/corpus/search", PaperFilter(order: .added).parameters(limit: 4))
+            hits = (r?["hits"].array ?? []).map { PaperHit($0) }
         }
     }
 }

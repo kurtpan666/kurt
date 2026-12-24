@@ -9,12 +9,13 @@ struct OmniItem: Identifiable {
     let label: String
     var detail: String = ""
     let symbol: String
-    var tag: String?
+    var tag: Verdict?
     let run: () -> Void
 }
 
 /// The one input: find a file, run a command, fetch a paper, look up a
-/// concept or a paper of the corpus, or ask a question.
+/// concept or a paper of the library, or ask a question. After `cite `, it
+/// looks for a paper to cite.
 @MainActor
 @Observable
 final class OmniModel {
@@ -30,12 +31,14 @@ final class OmniModel {
 
     func commands(_ w: Workspace) -> [OmniItem] {
         var list: [OmniItem] = [
+            OmniItem(group: "Command", label: "Papers", detail: "\(w.papers.count.formatted()) in the library", symbol: "books.vertical") { w.showPapers() },
+            OmniItem(group: "Command", label: "Cite a paper…", detail: w.citable.map { "in \(Paths.basename($0))" } ?? "", symbol: "quote.opening") { w.openPalette("cite ") },
             OmniItem(group: "Command", label: "Atlas", detail: "the map of concepts", symbol: "point.3.connected.trianglepath.dotted") { w.showAtlas() },
             OmniItem(group: "Command", label: "New paper", symbol: "plus") { Task { await w.createFile("paper.tex") } },
             OmniItem(group: "Command", label: "New file…", detail: "name.tex · .hop · .anb · .lean · .v · .smt2", symbol: "plus") { w.openPalette("new ") },
             OmniItem(group: "Command", label: "Open the example", symbol: "doc.text") { Task { await w.openExample() } },
             OmniItem(group: "Command", label: "Open a folder…", symbol: "folder") { Launcher.shared.chooseFolder() },
-            OmniItem(group: "Command", label: "Sync the corpus", detail: w.status["corpus"]["url"].str, symbol: "arrow.triangle.2.circlepath") { Task { await w.syncCorpus() } },
+            OmniItem(group: "Command", label: "Look for new papers", detail: w.papers.standing.lowercased(), symbol: "arrow.triangle.2.circlepath") { Task { await w.papers.sync() } },
             OmniItem(group: "Command", label: "Home", symbol: "house") { w.home() },
         ]
         for c in w.document?.commands ?? [] {
@@ -48,10 +51,35 @@ final class OmniModel {
         OmniItem(group: group, label: f.name, detail: Paths.dirname(f.path), symbol: fileSymbol(f.path)) { w.open(f.path) }
     }
 
+    private func paperItem(_ hit: PaperHit, group: String, _ run: @escaping () -> Void) -> OmniItem {
+        let v = PaperText.standing(hit.paper).map { Verdict(cls: $0.cls, word: hit.paper["standing"].str) }
+        return OmniItem(group: group, label: hit.paper["title"].str, detail: PaperText.byline(hit.paper), symbol: hit.file == nil ? "doc.richtext" : "doc.richtext.fill", tag: v, run: run)
+    }
+
+    /// The papers that match `words`, to be cited where the cursor is.
+    private func cite(_ words: String, _ w: Workspace) {
+        guard let engine = w.engine else { return }
+        let mine = seq
+        let path = w.citable
+        let group = path.map { "Cite in \(Paths.basename($0))" } ?? "Copy the BibTeX entry"
+        let filter = PaperFilter(text: words, order: words.isEmpty ? .added : nil)
+        Task {
+            guard let r = try? await engine.get("/api/corpus/search", filter.parameters(limit: 14)), mine == seq else { return }
+            items = r["hits"].array.map { PaperHit($0) }.map { hit in
+                paperItem(hit, group: group) { Task { await w.cite(hit.id, in: path) } }
+            }
+            selected = 0
+        }
+    }
+
     func update(_ w: Workspace) {
         let q = query.trimmingCharacters(in: .whitespaces)
         seq += 1
         let mine = seq
+        if let words = Citing.search(query) {
+            cite(words, w)
+            return
+        }
         var items: [OmniItem] = []
         if q.isEmpty {
             let recent = w.recent.compactMap { p in w.files.first { $0.path == p } }
@@ -84,15 +112,8 @@ final class OmniModel {
                     if w.route == .desk { w.showAtlas(focus: c["id"].str) } else { w.showConcept(c["id"].str) }
                 }
             }
-            let papers = r["papers"].array.map { x -> OmniItem in
-                let p = x["paper"]
-                let authors = p["authors"].strings
-                let by = authors.prefix(2).joined(separator: ", ") + (authors.count > 2 ? " et al." : "")
-                let year = p["year"].string.map { " \($0)" } ?? ""
-                let broken = p["relations"].array.contains { ($0["kind"].string ?? "").range(of: "break|broken", options: [.regularExpression, .caseInsensitive]) != nil }
-                return OmniItem(group: "Paper", label: p["title"].str, detail: by + year, symbol: "doc.richtext", tag: broken ? "reported broken" : nil) {
-                    Task { await w.fetchCorpusPaper(p) }
-                }
+            let papers = r["papers"].array.map { PaperHit($0) }.map { hit in
+                paperItem(hit, group: "Paper") { w.showPaper(hit.id) }
             }
             self.items = (asksFirst ? [question] : []) + found + concepts + papers + (asksFirst ? [] : [question])
         }
@@ -201,7 +222,7 @@ struct OmniList: View {
                 .frame(width: 18)
                 .foregroundStyle(selected ? Color.kurtAccent : .secondary)
             Text(item.label).lineLimit(1).truncationMode(.tail)
-            if let tag = item.tag { Badge(text: tag, cls: "bad") }
+            if let tag = item.tag { Badge(text: tag.word, cls: tag.cls.rawValue) }
             Spacer(minLength: 8)
             Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         }
@@ -221,7 +242,7 @@ struct CommandPalette: View {
 
     var body: some View {
         OmniField(model: model, placeholder: "Search or ask…", onRun: { dismiss() })
-            .frame(width: 620)
+            .frame(width: 680)
             .onAppear { if !prefill.isEmpty { model.query = prefill } }
     }
 }

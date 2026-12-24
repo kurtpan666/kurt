@@ -182,27 +182,70 @@ public enum Citing {
         return String(typed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
     }
 
-    /// What to type at `location` (in UTF-16 units, as text views count) to
-    /// cite `key`: the key alone inside the braces of a citation, else the
-    /// whole command, tied to the word before it.
-    public static func text(for key: String, at location: Int, in source: String) -> String {
+    /// A citation as it is typed: what goes where, and where the cursor is
+    /// afterwards. Places count UTF-16 units, as text views do.
+    public struct Insertion: Equatable, Sendable {
+        public let at: Int
+        /// Empty when the paper is cited there already.
+        public let text: String
+        public let cursor: Int
+
+        public init(at: Int, text: String, cursor: Int) {
+            self.at = at
+            self.text = text
+            self.cursor = cursor
+        }
+    }
+
+    /// Whether a citation can go at `location`: inside the document, not
+    /// before it begins or after it ends. A cursor that never left the top
+    /// of a file has not chosen a place.
+    public static func accepts(_ location: Int, in source: String) -> Bool {
+        let s = source as NSString
+        guard location > 0, location <= s.length else { return false }
+        let begin = s.range(of: "\\begin{document}")
+        if begin.location != NSNotFound && location < NSMaxRange(begin) { return false }
+        let end = s.range(of: "\\end{document}", options: .backwards)
+        return end.location == NSNotFound || location <= end.location
+    }
+
+    /// How to cite `key` with the cursor at `location`. Inside the braces
+    /// of a citation, or right behind one, the key joins those that are
+    /// there; elsewhere the whole command goes in, tied to the word before.
+    public static func insertion(of key: String, at location: Int, in source: String) -> Insertion {
         let s = source as NSString
         let at = min(max(0, location), s.length)
         let line = s.lineRange(for: NSRange(location: at, length: 0))
         let before = s.substring(with: NSRange(location: line.location, length: at - line.location))
         let after = s.substring(with: NSRange(location: at, length: NSMaxRange(line) - at))
-        let citation = #"\\[A-Za-z]*cite[A-Za-z]*\*?(?:\[[^\]]*\])*\{[^{}]*$"#
-        if let r = before.range(of: citation, options: .regularExpression), let brace = before[r].lastIndex(of: "{") {
-            let keys = before[before.index(after: brace)...].trimmingCharacters(in: .whitespaces)
-            let lead = keys.isEmpty || keys.hasSuffix(",") ? "" : ","
-            switch after.first(where: { !$0.isWhitespace }) {
-            case "}", ",": return lead + key
-            case .some where after.contains("}"): return lead + key + ","
-            default: return lead + key + "}"
+        let command = #"\\[A-Za-z]*cite[A-Za-z]*\*?(?:\[[^\]]*\])*\{[^{}]*"#
+
+        func keys(_ text: Substring) -> [String] {
+            text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        if let r = before.range(of: command + "$", options: .regularExpression), let brace = before[r].lastIndex(of: "{") {
+            let typed = before[before.index(after: brace)...]
+            let closed = after.firstIndex(of: "}")
+            let rest = closed.map { after[..<$0] } ?? ""
+            if (keys(typed) + keys(rest)).contains(key) { return Insertion(at: at, text: "", cursor: at) }
+            let head = typed.trimmingCharacters(in: .whitespaces)
+            var text = head.isEmpty || head.hasSuffix(",") ? key : "," + key
+            if closed == nil {
+                text += "}"
+            } else if let next = rest.first(where: { !$0.isWhitespace }), next != "," {
+                text += ","
             }
+            return Insertion(at: at, text: text, cursor: at + (text as NSString).length)
+        }
+        if let r = before.range(of: command + #"\}$"#, options: .regularExpression), let brace = before[r].lastIndex(of: "{") {
+            let there = keys(before[before.index(after: brace)...].dropLast())
+            if there.contains(key) { return Insertion(at: at, text: "", cursor: at) }
+            let text = (there.isEmpty ? "" : ",") + key
+            return Insertion(at: at - 1, text: text, cursor: at + (text as NSString).length)
         }
         let tied = before.last.map { !$0.isWhitespace && !"~([{".contains($0) } ?? false
-        return (tied ? "~" : "") + "\\cite{\(key)}"
+        let text = (tied ? "~" : "") + "\\cite{\(key)}"
+        return Insertion(at: at, text: text, cursor: at + (text as NSString).length)
     }
 
     /// Text a document still needs for the citation to work, in front of

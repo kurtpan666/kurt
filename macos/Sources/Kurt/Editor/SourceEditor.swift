@@ -34,6 +34,9 @@ final class EditorController: NSObject, NSTextViewDelegate {
     /// The mark of the line the cursor is on, for the status line.
     var cursorMark: ((Mark?) -> Void)?
     private var lastLine = 0
+    /// Whether the editor is on screen, with its cursor where it belongs.
+    private(set) var ready = false
+    private var waiting: [() -> Void] = []
 
     init(text: String, ext: String) {
         initialText = text
@@ -107,6 +110,77 @@ final class EditorController: NSObject, NSTextViewDelegate {
 
     func focus() {
         if let tv = textView { tv.window?.makeFirstResponder(tv) }
+    }
+
+    /// Where the cursor is, in UTF-16 units.
+    var location: Int { textView?.selectedRange().location ?? 0 }
+
+    /// Runs `work` once the editor is on screen.
+    func whenReady(_ work: @escaping () -> Void) {
+        if ready { work() } else { waiting.append(work) }
+    }
+
+    /// Called once the view is made: waits until it has its place in the
+    /// window, without which nothing can be scrolled to.
+    func appeared(tries: Int = 30) {
+        guard let tv = textView, !ready else { return }
+        if tries > 0, tv.window == nil || tv.visibleRect.width < 20 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.appeared(tries: tries - 1) }
+            return
+        }
+        focus()
+        ready = true
+        let work = waiting
+        waiting = []
+        for w in work { w() }
+    }
+
+    /// Puts the cursor back where it was, in the middle of the view.
+    func place(at location: Int) {
+        guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
+        let s = tv.string as NSString
+        let spot = NSRange(location: min(max(0, location), s.length), length: 0)
+        tv.setSelectedRange(spot)
+        let line = s.lineRange(for: spot)
+        guard line.length > 0 else {
+            tv.scrollRangeToVisible(spot)
+            return
+        }
+        let glyphs = lm.glyphRange(forCharacterRange: line, actualCharacterRange: nil)
+        let box = lm.boundingRect(forGlyphRange: glyphs, in: tc)
+        tv.scroll(NSPoint(x: 0, y: max(0, box.midY + tv.textContainerOrigin.y - tv.visibleRect.height / 2)))
+    }
+
+    enum Cited { case placed, already, nowhere }
+
+    /// Cites `key` at the cursor and puts in the lines the document still
+    /// needs for it: one change, undone in one step.
+    func cite(_ key: String, lines: [Citing.Line]) -> Cited {
+        guard let tv = textView else { return .nowhere }
+        let source = tv.string
+        let at = NSMaxRange(tv.selectedRange())
+        var pieces: [(at: Int, text: String)] = []
+        var outcome = Cited.nowhere
+        var cursor = at
+        if Citing.accepts(at, in: source) {
+            let c = Citing.insertion(of: key, at: at, in: source)
+            outcome = c.text.isEmpty ? .already : .placed
+            cursor = c.cursor
+            if !c.text.isEmpty { pieces.append((c.at, c.text)) }
+        }
+        for l in lines {
+            let start = rangeOf(line: l.line)?.location ?? (source as NSString).length
+            // At the same place, the citation ends the line before.
+            if let i = pieces.firstIndex(where: { $0.at == start }) {
+                pieces[i].text += "\n" + l.text
+            } else {
+                pieces.append((start, l.text))
+                if start < at { cursor += (l.text as NSString).length }
+            }
+        }
+        tv.insert(pieces.sorted { $0.at < $1.at }, cursor: cursor)
+        focus()
+        return outcome
     }
 
     // MARK: - Making the view
@@ -275,6 +349,22 @@ final class KurtTextView: NSTextView {
         }
     }
 
+    /// Puts pieces of text in at several places, in order, as one change.
+    func insert(_ pieces: [(at: Int, text: String)], cursor: Int) {
+        guard !pieces.isEmpty, let storage = textStorage else { return }
+        let ranges = pieces.map { NSValue(range: NSRange(location: $0.at, length: 0)) }
+        guard shouldChangeText(inRanges: ranges, replacementStrings: pieces.map { $0.text }) else { return }
+        storage.beginEditing()
+        for p in pieces.reversed() {
+            storage.replaceCharacters(in: NSRange(location: p.at, length: 0), with: NSAttributedString(string: p.text, attributes: typingAttributes))
+        }
+        storage.endEditing()
+        setSelectedRange(NSRange(location: min(cursor, storage.length), length: 0))
+        didChangeText()
+        undoManager?.setActionName("Citation")
+        scrollRangeToVisible(selectedRange())
+    }
+
     override func keyDown(with event: NSEvent) {
         // Tab inserts two spaces in sources; with a selection it indents.
         if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, selectedRange().length == 0 {
@@ -379,7 +469,7 @@ private struct EditorRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let v = controller.makeView()
-        DispatchQueue.main.async { controller.focus() }
+        DispatchQueue.main.async { controller.appeared() }
         return v
     }
 

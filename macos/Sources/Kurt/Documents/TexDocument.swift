@@ -151,7 +151,7 @@ final class TexModel: DocumentModel {
     private func analyze() async {
         guard let engine = workspace.engine, let editor else { return }
         guard let r = try? await engine.post("/api/tex/analyze", ["path": .string(path), "text": .string(editor.text)]) else { return }
-        analysis = r["analysis"]
+        analysis = r["analysis"].with("cited", r["cited"])
         tex = r["tex"]
         root = r["root"].string ?? root
         let fileIndex = tex["files"].array.firstIndex { $0.string == path }

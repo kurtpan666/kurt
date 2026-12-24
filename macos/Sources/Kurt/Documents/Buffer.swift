@@ -62,7 +62,12 @@ final class Buffer {
     }
 
     private func check() async {
-        guard !dirty, NSApp.isActive else { return }
+        if NSApp.isActive { await reread() }
+    }
+
+    /// Reads the file again when another program, or the engine, changed it.
+    func reread() async {
+        guard !dirty else { return }
         guard let s = try? await engine.get("/api/fs/stat", ["path": path]) else { return }
         if s["exists"].isTrue, let v = s["version"].string, v != version {
             if let (data, v2) = try? await engine.read(path) {
@@ -118,13 +123,16 @@ class DocumentModel: DocumentCommands {
 
     func attach() {
         workspace.document = self
-        if let line = workspace.pendingLine {
-            workspace.pendingLine = nil
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.goto(line: line) }
+        let line = workspace.pendingLine
+        workspace.pendingLine = nil
+        let cursor = workspace.cursors[path]
+        editor?.whenReady { [weak self] in
+            if let line { self?.goto(line: line) } else if let cursor { self?.editor?.place(at: cursor) }
         }
     }
 
     func detach() {
+        if let editor, editor.ready { workspace.cursors[path] = editor.location }
         buffer?.close()
         if workspace.document === self { workspace.document = nil }
         workspace.toolbar.items = []

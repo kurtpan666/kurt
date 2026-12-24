@@ -69,6 +69,11 @@ public struct Verdict: Equatable, Sendable {
     public let cls: Class
     public let word: String
 
+    public init(cls: Class, word: String) {
+        self.cls = cls
+        self.word = word
+    }
+
     public static let none = Verdict(cls: .none, word: "")
 
     /// The verdict on statement `id` of a paper analysis.

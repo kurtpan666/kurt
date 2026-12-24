@@ -9,6 +9,13 @@ enum Route: Equatable {
     case file(String)
     case atlas
     case ask(String)
+    /// The library, and the paper open in it.
+    case papers(String?)
+
+    var isPapers: Bool {
+        if case .papers = self { return true }
+        return false
+    }
 }
 
 struct FileEntry: Identifiable, Hashable {
@@ -28,6 +35,8 @@ enum InspectorPage: Identifiable {
     case statement(analysis: JSON, id: String, dir: String)
     case overview(analysis: JSON, dir: String)
     case snippet(String)
+    /// A paper of the library.
+    case paper(String)
     case citation(key: String, text: String, url: String?)
     case relation(title: String, result: JSON)
     case openQuestions(name: String, list: JSON)
@@ -43,6 +52,7 @@ enum InspectorPage: Identifiable {
         case .statement(_, let id, _): return "stmt:\(id)"
         case .overview: return "overview"
         case .snippet(let s): return "snippet:\(s.hashValue)"
+        case .paper(let p): return "paper:\(p)"
         case .citation(let k, _, _): return "cite:\(k)"
         case .relation(let t, _): return "rel:\(t)"
         case .openQuestions(let n, _): return "open:\(n)"
@@ -101,6 +111,13 @@ final class Workspace {
     /// Buttons of the open document, shown in the toolbar.
     let toolbar = DocumentToolbar()
 
+    /// The library of papers.
+    let papers = PapersModel()
+    /// The papers being downloaded, by id.
+    var fetching: Set<String> = []
+    /// Where the cursor was in each document, to come back to.
+    @ObservationIgnored var cursors: [String: Int] = [:]
+
     var inspector: [InspectorPage] = []
     var inspectorShown = false
     var toasts: [Toast] = []
@@ -129,6 +146,7 @@ final class Workspace {
     init(folder: URL) {
         self.folder = folder
         hypotheses = UserDefaults.standard.stringArray(forKey: "hypotheses") ?? []
+        papers.workspace = self
     }
 
     // MARK: - Opening
@@ -141,6 +159,7 @@ final class Workspace {
             engine = try await Engine.open(workspace: folder, corpusURL: corpus)
             status = (try? await engine!.get("/api/status")) ?? .null
             await refreshFiles()
+            await papers.refresh()
             Launcher.shared.remember(folder)
         } catch {
             failure = error.localizedDescription
@@ -306,50 +325,6 @@ final class Workspace {
             let r = try await engine.post("/api/fs/example")
             await refreshFiles()
             open(r["open"].str)
-        } catch {
-            fail(error)
-        }
-    }
-
-    func fetchPaper(_ q: String) async {
-        guard let engine else { return }
-        toast("Fetching \(q)…")
-        do {
-            let r = try await engine.post("/api/fs/fetch", ["url": .string(q)])
-            await refreshFiles()
-            open(r["path"].str)
-        } catch {
-            fail(error)
-        }
-    }
-
-    func fetchCorpusPaper(_ p: JSON) async {
-        guard let engine else { return }
-        guard !p["pdf_url"].str.isEmpty else {
-            if let u = URL(string: p["url"].str) { _ = NSWorkspace.shared.open(u) }
-            return
-        }
-        toast("Fetching \(p["title"].str)…")
-        do {
-            let r = try await engine.post("/api/fs/fetch", ["corpus_id": p["id"]])
-            await refreshFiles()
-            open(r["path"].str)
-        } catch {
-            var action: (String, () -> Void)?
-            if let page = URL(string: p["url"].str), !p["url"].str.isEmpty {
-                action = ("Open the page", { _ = NSWorkspace.shared.open(page) })
-            }
-            toast(error.localizedDescription, .error, action: action)
-        }
-    }
-
-    func syncCorpus() async {
-        guard let engine else { return }
-        toast("Syncing the corpus…")
-        do {
-            let r = try await engine.post("/api/corpus/sync", [:])
-            toast("Corpus: \(r["stats"]["added"].int ?? 0) new papers")
-            await refreshStatus()
         } catch {
             fail(error)
         }

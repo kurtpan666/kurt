@@ -154,17 +154,18 @@ struct KurtMark: View {
     }
 }
 
-/// Text with the sub- and superscripts of a statement set as such.
-func scripted(_ s: String, size: CGFloat = 15) -> Text {
+/// Text with the sub- and superscripts of a statement set as such; with
+/// `prose`, those of a title or an abstract.
+func scripted(_ s: String, size: CGFloat = 15, prose: Bool = false, font: @escaping (CGFloat) -> Font = { Fonts.serif($0) }) -> Text {
     func build(_ parts: [ScriptPart], level: Int) -> Text {
         parts.reduce(Text("")) { acc, p in
             switch p {
             case .text(let t):
-                return acc + Text(t).font(Fonts.serif(level == 0 ? size : size * 0.72))
+                return acc + Text(t).font(font(level == 0 ? size : size * 0.72))
             case .script(let sup, let body):
                 return acc + build(body, level: level + 1).baselineOffset(sup ? size * 0.38 : -size * 0.18)
             }
         }
     }
-    return build(scriptParts(s), level: 0)
+    return build(scriptParts(s, prose: prose), level: 0)
 }

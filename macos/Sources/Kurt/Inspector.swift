@@ -45,6 +45,7 @@ struct InspectorPageView: View {
         case .statement(let a, let id, let dir): StatementPage(analysis: a, id: id, dir: dir)
         case .overview(let a, let dir): OverviewPage(analysis: a, dir: dir)
         case .snippet(let text): SnippetPage(text: text)
+        case .paper(let id): PaperPage(id: id, aside: true)
         case .citation(let key, let text, let url): CitationPage(key: key, text: text, url: url)
         case .relation(let title, let r): RelationPage(title: title, result: r)
         case .openQuestions(let name, let list): OpenQuestionsPage(name: name, list: list)
@@ -162,8 +163,15 @@ struct ConceptPage: View {
                 }
                 let papers = Array(r["corpus"]["papers"].array.prefix(5))
                 if !papers.isEmpty {
-                    SectionTitle("In the corpus")
-                    ForEach(Array(papers.enumerated()), id: \.offset) { _, p in PaperRow(paper: p) }
+                    SectionTitle("In the library")
+                    ForEach(papers.map { PaperHit(paper: $0) }) { PaperRow(hit: $0) }
+                    let total = r["corpus"]["total"].int ?? papers.count
+                    if total > papers.count {
+                        Button("All \(total) papers") {
+                            workspace.showPapers(narrowed: PaperFilter(topic: PaperFilter.Topic(id: c["id"].str, name: c["name"].str)))
+                        }
+                        .buttonStyle(.link)
+                    }
                 }
             }
         }
@@ -174,27 +182,6 @@ struct ConceptPage: View {
         if let r = try? await engine.post("/api/atlas/frontier", ["concepts": [c["id"]], "limit": 10]) {
             workspace.show(.openQuestions(name: c["name"].str, list: r["open"]), push: true)
         }
-    }
-}
-
-struct PaperRow: View {
-    let paper: JSON
-    @Environment(Workspace.self) private var workspace
-
-    var body: some View {
-        let authors = paper["authors"].strings
-        let broken = paper["relations"].array.contains { ($0["kind"].string ?? "").range(of: "break|broken", options: [.regularExpression, .caseInsensitive]) != nil }
-        Button { Task { await workspace.fetchCorpusPaper(paper) } } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(paper["title"].str).font(.callout).foregroundStyle(Color.kurtAccent).multilineTextAlignment(.leading)
-                    if broken { Badge(text: "reported broken", cls: "bad") }
-                }
-                Text(authors.prefix(2).joined(separator: ", ") + (authors.count > 2 ? " et al." : "") + (paper["year"].string.map { " \($0)" } ?? ""))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -214,16 +201,15 @@ struct ReferencePage: View {
                 }
                 if !r["facts"].array.isEmpty {
                     SectionTitle("Source of")
-                    ForEach(Array(r["facts"].array.prefix(14).enumerated()), id: \.offset) { _, f in
-                        Text("· " + (f["text"].string ?? f["atom"].str)).font(.callout).fixedSize(horizontal: false, vertical: true)
-                    }
+                    FactList(facts: r["facts"].array)
                 }
-                Button("Copy \\cite{\(key)}") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString("\\cite{\(key)}", forType: .string)
-                    workspace.toast("\\cite{\(key)} copied")
+                if !r["paper"].isNull {
+                    SectionTitle("In the library")
+                    PaperReports(paper: r["paper"])
+                    PaperRow(hit: PaperHit(paper: r["paper"]))
                 }
-                .buttonStyle(.link)
+                Button("Copy \\cite{\(key)}") { workspace.copy("\\cite{\(key)}", saying: "\\cite{\(key)} copied") }
+                    .buttonStyle(.link)
             }
         }
     }
