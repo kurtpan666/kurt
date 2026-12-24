@@ -9,6 +9,9 @@ final class TexModel: DocumentModel {
     enum Pane { case preview, pdf }
 
     var pane: Pane = .preview
+    /// A paper that this document speaks of, over the source while it is
+    /// looked at.
+    private(set) var beside: PdfModel?
     var analysis: JSON?
     var canCompile = false
     var hasPDF = false
@@ -33,12 +36,19 @@ final class TexModel: DocumentModel {
     @ObservationIgnored private let analyzeSoon = Debouncer(milliseconds: 450)
     @ObservationIgnored private let popover = ConceptPopover()
     @ObservationIgnored private var lexicon: JSON = .null
+    /// Where to go once the paper was read.
+    @ObservationIgnored private var wanted: PaperPlace?
+    /// What is read in the typeset page: the passage of a line, and how far
+    /// down it. None at the top.
+    @ObservationIgnored private var read: (line: Int, part: Double)?
+    @ObservationIgnored private var resuming = false
     /// How often the paper was read: of two answers, the later question's counts.
     @ObservationIgnored private var readings = 0
 
     override var commands: [DocCommand] {
         var list = [
             DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass") { [weak self] in self?.overview() },
+            DocCommand(label: "Explain the main proof with Claude…", symbol: "sparkles") { [weak self] in self?.explain() },
         ]
         if canCompile {
             list.append(DocCommand(label: "Compile to PDF", symbol: "play") { [weak self] in self?.primary() })
@@ -52,7 +62,95 @@ final class TexModel: DocumentModel {
     }
 
     func overview() {
-        if let analysis { workspace.show(.overview(analysis: analysis, dir: dir)) }
+        if let analysis { workspace.show(.overview(analysis: analysis, path: path, dir: dir)) }
+    }
+
+    func explain() { workspace.explainProof(of: path) }
+
+    // MARK: - Where the person was
+
+    override var bookmark: Bookmark? {
+        guard var mark = super.bookmark else { return nil }
+        mark.at = read?.line
+        mark.part = read?.part
+        mark.beside = beside?.path
+        return mark
+    }
+
+    override func remember() {
+        beside?.remember()
+        super.remember()
+    }
+
+    override func resume(_ mark: Bookmark) {
+        // The page goes to what was read, not to the cursor.
+        resuming = mark.at != nil
+        super.resume(mark)
+        resuming = false
+        if let line = mark.at {
+            read = (line, mark.part ?? 0)
+            preview.turn(to: line, part: mark.part ?? 0)
+        }
+        if let paper = mark.beside, FileManager.default.fileExists(atPath: workspace.url(paper).path) { show(beside: paper) }
+    }
+
+    // MARK: - The paper beside it
+
+    override func visit(_ goal: Goal) {
+        switch goal {
+        case .line(let line): goto(line: line)
+        case .beside(let paper): show(beside: paper)
+        case .place(let place):
+            wanted = place
+            arrive()
+        }
+    }
+
+    /// Goes to the place that a link named, once the paper was read: to a
+    /// statement or a section by the number it has in print.
+    private func arrive() {
+        guard let analysis, let place = wanted else { return }
+        wanted = nil
+        guard let there = place.statement(in: analysis) ?? place.section(in: analysis) else { return }
+        show(there["anchor"], of: analysis)
+    }
+
+    /// Shows a paper in the place of the source, so that both can be read.
+    private func show(beside paper: String, at place: PaperPlace? = nil) {
+        if beside?.path != paper {
+            beside?.remember()
+            let model = PdfModel(path: paper, workspace: workspace)
+            beside = model
+            editor?.covered = true
+            Task { await model.load() }
+        }
+        if let place { beside?.visit(.place(place)) }
+    }
+
+    /// Goes back to the source.
+    func showSource() {
+        beside?.remember()
+        beside = nil
+        editor?.covered = false
+    }
+
+    /// Follows a link to another file. A PDF is shown beside the page that
+    /// speaks of it.
+    private func follow(_ file: String?, to place: PaperPlace) {
+        guard let file else { return }
+        if Paths.kind(file) == .pdf { show(beside: file, at: place) } else { workspace.open(file, at: .place(place)) }
+    }
+
+    /// Something asks for a line of the source.
+    override func goto(line: Int) {
+        showSource()
+        super.goto(line: line)
+    }
+
+    /// Goes to a line in the page, and in the source if that is shown.
+    private func turn(to line: Int) {
+        if beside == nil { editor?.goto(line: line) }
+        preview.sync(line: line, force: true)
     }
 
     /// The source in its editor, and the page beside it.
@@ -65,7 +163,7 @@ final class TexModel: DocumentModel {
                 self?.analyzeSoon.call { await self?.analyze() }
             }
             editor.onCursorLine = { [weak self] line in
-                guard let self, self.pane == .preview else { return }
+                guard let self, self.pane == .preview, !self.resuming else { return }
                 self.preview.sync(line: line)
             }
             editor.completions = { [weak self] kind, _ in
@@ -84,6 +182,10 @@ final class TexModel: DocumentModel {
         pdf.displayMode = .singlePageContinuous
         pdf.backgroundColor = Palette.paper2
         pdf.onSourceClick = { [weak self] page, x, y in Task { await self?.inverse(page: page, x: x, y: y) } }
+        pdf.onFile = { [weak self] url, place in
+            guard let self else { return }
+            self.follow(self.workspace.file(linked: url, from: self.dir), to: place)
+        }
         render()
     }
 
@@ -105,11 +207,12 @@ final class TexModel: DocumentModel {
     /// What the page reports.
     private func heard(_ m: JSON) {
         switch m["type"].str {
-        case "goto", "ref":
-            if let l = m["line"].int {
-                editor?.goto(line: l)
-                if m["type"].str == "ref" { preview.sync(line: l, force: true) }
-            }
+        case "goto":
+            if let line = m["line"].int { goto(line: line) }
+        case "ref":
+            if let line = m["line"].int { turn(to: line) }
+        case "file":
+            follow(workspace.file(linked: m["file"].str, from: dir), to: PaperPlace(name: m["text"].str, page: m["page"].int))
         case "cite":
             let key = m["key"].str
             let b = bibliography.array.first { $0["key"].string == key }
@@ -124,6 +227,9 @@ final class TexModel: DocumentModel {
             // The page is flipped against the web view's coordinates.
             let flipped = preview.webView.isFlipped ? r : NSRect(x: r.minX, y: preview.webView.bounds.height - r.maxY, width: r.width, height: r.height)
             popover.show(m["id"].str, lexicon: lexicon, at: flipped, in: preview.webView) { [weak self] id in self?.workspace.showConcept(id) }
+        case "read":
+            let line = m["line"].int ?? 0
+            read = line > 0 ? (line, m["part"].double ?? 0) : nil
         case "unhover":
             break
         case "rendered":
@@ -136,9 +242,14 @@ final class TexModel: DocumentModel {
         }
     }
 
-    override func locate(_ element: JSON, in analysis: JSON) { show(element["anchor"], of: analysis) }
+    override func locate(_ element: JSON, in analysis: JSON) {
+        // It may be a statement of the paper beside this document.
+        if let beside, element["anchor"].isNull { return beside.locate(element, in: analysis) }
+        show(element["anchor"], of: analysis)
+    }
 
     override func reveal(_ sentence: String, in element: JSON, of analysis: JSON) {
+        if let beside, element["anchor"].isNull { return beside.reveal(sentence, in: element, of: analysis) }
         let proof = element["proof"]["anchor"]
         show(proof.isNull ? element["anchor"] : proof, of: analysis, sentence: sentence)
     }
@@ -173,10 +284,7 @@ final class TexModel: DocumentModel {
             let e = o["kind"].string == "statement" ? byLine[line] : nil
             let v = e.map { Verdict.of(analysis ?? .null, $0["id"].str).cls.rawValue } ?? "none"
             let number = o["kind"].string == "section" && !(o["number"].str.isEmpty) ? o["number"].str + "  " : ""
-            return OutlineItem(label: number + o["title"].str, level: o["level"].int ?? 1, verdict: v) { [weak self] in
-                self?.editor?.goto(line: line)
-                self?.preview.sync(line: line, force: true)
-            }
+            return OutlineItem(label: number + o["title"].str, level: o["level"].int ?? 1, verdict: v) { [weak self] in self?.turn(to: line) }
         })
     }
 
@@ -224,6 +332,7 @@ final class TexModel: DocumentModel {
         }))
         paintOutline()
         updateToolbar()
+        arrive()
     }
 
     private func probeBuild() async {
@@ -279,7 +388,7 @@ final class TexModel: DocumentModel {
                     let file = first["file"].str
                     action = ("Line \(line)", { [weak self] in
                         guard let self else { return }
-                        if file == self.path { self.editor?.goto(line: line) } else { self.workspace.open(file, line: line) }
+                        if file == self.path { self.goto(line: line) } else { self.workspace.open(file, line: line) }
                     })
                 }
                 workspace.toast("\(errors) error\(errors > 1 ? "s" : ""): \(first["message"].str)", .error, action: action)
@@ -299,12 +408,12 @@ final class TexModel: DocumentModel {
         guard let engine = workspace.engine else { return }
         let reply = await engine.send("GET", Engine.uri("/api/tex/pdf", ["root": root, "v": version]))
         guard reply.ok, let doc = PDFDocument(data: reply.body) else { return }
-        // Stay on the same page across builds.
-        let keepIndex = pdf.currentPage.flatMap { pdf.document?.index(for: $0) }
-        let keepPoint = pdf.currentDestination?.point
+        // What is read stays where it is across builds.
+        let place = pdf.place
         pdf.document = doc
-        if let i = keepIndex, let p = doc.page(at: i) {
-            pdf.go(to: PDFDestination(page: p, at: keepPoint ?? .zero))
+        if let place {
+            pdf.layoutDocumentView()
+            pdf.turn(to: place)
         }
         hasPDF = true
         if switchTo { pane = .pdf }
@@ -327,7 +436,7 @@ final class TexModel: DocumentModel {
         guard let r = try? await engine.post("/api/tex/inverse", ["root": .string(root), "page": .number(Double(page)), "x": .number(x), "y": .number(y)]) else { return }
         let spot = r["spot"]
         guard let file = spot["file"].string, let line = spot["line"].int else { return }
-        if file == path { editor?.goto(line: line) } else { workspace.open(file, line: line) }
+        if file == path { goto(line: line) } else { workspace.open(file, line: line) }
     }
 }
 
@@ -340,8 +449,11 @@ struct TexDocumentView: View {
         Group {
             if let model, let editor = model.editor {
                 HSplitView {
-                    SourceEditor(controller: editor)
-                        .frame(minWidth: 320, idealWidth: 560)
+                    ZStack {
+                        SourceEditor(controller: editor)
+                        if let paper = model.beside { PaperBeside(paper: paper) { model.showSource() } }
+                    }
+                    .frame(minWidth: 320, idealWidth: 560)
                     ZStack {
                         PreviewPane(controller: model.preview)
                             .opacity(model.pane == .preview ? 1 : 0)
@@ -366,5 +478,35 @@ struct TexDocumentView: View {
             await m.study()
         }
         .onDisappear { model?.detach() }
+    }
+}
+
+/// The paper that a document speaks of, in the place of its source.
+private struct PaperBeside: View {
+    let paper: PdfModel
+    let close: () -> Void
+    @Environment(Workspace.self) private var workspace
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(Paths.basename(paper.path)).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button("Open by Itself") { workspace.open(paper.path) }
+                Button("Show the Source", action: close)
+            }
+            .buttonStyle(.link)
+            .font(.callout)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(Color.panel)
+            Divider()
+            if let failure = paper.failure {
+                LoadFailure(message: failure)
+            } else {
+                PDFPane(view: paper.view).id(paper.path)
+            }
+        }
+        .background(Color.paper2)
     }
 }

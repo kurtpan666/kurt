@@ -43,7 +43,7 @@ struct InspectorPageView: View {
         case .concept(let id): ConceptPage(id: id)
         case .reference(let key): ReferencePage(key: key)
         case .statement(let a, let id, let dir): StatementPage(analysis: a, id: id, dir: dir)
-        case .overview(let a, let dir): OverviewPage(analysis: a, dir: dir)
+        case .overview(let a, let path, let dir): OverviewPage(analysis: a, path: path, dir: dir)
         case .snippet(let text): SnippetPage(text: text)
         case .paper(let id): PaperPage(id: id, aside: true)
         case .citation(let key, let text, let url): CitationPage(key: key, text: text, url: url)
@@ -208,7 +208,7 @@ struct ReferencePage: View {
                 Text(r["citation"].str).font(Fonts.serif(15)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 HStack(spacing: 12) {
                     ForEach(Array(r["links"].array.enumerated()), id: \.offset) { _, l in
-                        if let u = URL(string: l["url"].str) { Link(l["label"].str, destination: u).font(.callout) }
+                        if let u = Address.web(l["url"].string) { Link(l["label"].str, destination: u).font(.callout) }
                     }
                 }
                 if !r["facts"].array.isEmpty {
@@ -236,7 +236,7 @@ struct CitationPage: View {
         VStack(alignment: .leading, spacing: 12) {
             PageTitle(text: key)
             Text(text).font(Fonts.serif(15)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            if let url, let u = URL(string: url) { Link(url, destination: u).font(.callout) }
+            if let url, let u = Address.web(url) { Link(url, destination: u).font(.callout) }
         }
     }
 }
@@ -472,6 +472,7 @@ struct StatementPage: View {
 /// look at closely, the works it leans on, advice, concepts, directions.
 struct OverviewPage: View {
     let analysis: JSON
+    let path: String
     let dir: String
     @Environment(Workspace.self) private var workspace
 
@@ -483,6 +484,7 @@ struct OverviewPage: View {
             PageTitle(text: analysis["title"].string.flatMap { $0.isEmpty ? nil : $0 } ?? "Paper", subtitle: authors.joined(separator: ", "))
             record
             results
+            explanation
             notes
             remarks
             concepts
@@ -525,6 +527,16 @@ struct OverviewPage: View {
         if !flagged.isEmpty {
             SectionTitle(first.isEmpty ? "Statements" : "Other statements")
             ForEach(Array(flagged.enumerated()), id: \.offset) { _, e in row(e, detail: false) }
+        }
+    }
+
+    /// Kurt shows how a proof is built, Claude can say why it works.
+    @ViewBuilder
+    private var explanation: some View {
+        if analysis["elements"].array.contains(where: { !$0["proof"].isNull }) {
+            Button { workspace.explainProof(of: path) } label: { Label("Have Claude Explain the Main Proof…", systemImage: "sparkles") }
+                .controlSize(.small)
+                .help("Kurt says first what is sent for that, and what it costs")
         }
     }
 
@@ -815,7 +827,7 @@ struct TargetView: View {
                 let lines = target.lines.map { ":\($0.lowerBound)\($0.upperBound > $0.lowerBound ? "–\($0.upperBound)" : "")" } ?? ""
                 Button("\(path)\(lines)") { workspace.open(path, line: target.lines?.lowerBound) }.buttonStyle(.link).font(.callout)
             }
-            if let href = target.href, let u = URL(string: href) { Link("Source", destination: u).font(.callout) }
+            if let u = Address.web(target.href) { Link("Source", destination: u).font(.callout) }
         }
         .task {
             guard let path = target.path, let lines = target.lines, let engine = workspace.engine else { return }

@@ -6,8 +6,15 @@ struct AnswerSheet: View {
     let question: String
     @Environment(Workspace.self) private var workspace
     @State private var result: JSON?
-    @State private var oracle: JSON?
     @State private var failure: String?
+    /// What Claude makes of a question that Kurt cannot read.
+    @State private var read: Reading = .notAsked
+
+    private enum Reading {
+        case notAsked, underway
+        case done(JSON)
+        case failed(String)
+    }
 
     var body: some View {
         ScrollView {
@@ -17,8 +24,6 @@ struct AnswerSheet: View {
                     .textSelection(.enabled)
                 if let failure {
                     Text(failure).foregroundStyle(.secondary)
-                } else if let oracle {
-                    oracleView(oracle)
                 } else if let r = result {
                     heading(r)
                     contradiction(r)
@@ -40,10 +45,13 @@ struct AnswerSheet: View {
         guard let engine = workspace.engine else { return }
         do {
             let r = try await engine.post("/api/ask", ["question": .string(question), "hypotheses": .from(workspace.hypotheses)])
-            if r["response"].isNull, r["scenario"].isNull, !workspace.status["oracle"].isNull {
-                oracle = try await engine.post("/api/oracle", ["question": .string(question)])
-            } else {
-                result = r
+            result = r
+            guard r["response"].isNull, r["scenario"].isNull, await ClaudeAccount.shared.readsQuestions() else { return }
+            read = .underway
+            do {
+                read = .done(try await engine.post("/api/oracle", ["question": .string(question)]))
+            } catch {
+                read = .failed(ClaudeText.sentence(error.localizedDescription))
             }
         } catch {
             failure = error.localizedDescription
@@ -123,6 +131,7 @@ struct AnswerSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            reread
             if !papers.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     NamedHeading("Papers that may help")
@@ -138,22 +147,79 @@ struct AnswerSheet: View {
         }
     }
 
+    /// The questions that Claude takes this one for, if it may, with Kurt's
+    /// own answers.
     @ViewBuilder
-    private func oracleView(_ r: JSON) -> some View {
-        Text("No pattern matched; \(r["model"].str) proposed queries. Only what the kernel checked is shown as true.")
-            .foregroundStyle(.secondary)
-        ForEach(Array(r["results"].array.enumerated()), id: \.offset) { _, x in
-            DisclosureGroup {
-                if !x["response"]["answers"][0]["proofs"][0].isNull {
-                    ProofView(proof: x["response"]["answers"][0]["proofs"][0]).padding(.vertical, 8)
-                }
-            } label: {
-                HStack {
-                    Text(x["proposal"]["query"].str).font(.system(.callout, design: .monospaced))
-                    Badge(text: x["status"].str.replacingOccurrences(of: "_", with: " "), cls: x["status"].str == "verified" ? "ok" : "open")
+    private var reread: some View {
+        switch read {
+        case .notAsked:
+            EmptyView()
+        case .underway:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Claude puts it into Kurt’s terms…").foregroundStyle(.secondary)
+            }
+        case .failed(let why):
+            Text("Claude could not read it either. \(why)").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .done(let r):
+            let asked = r["results"].array.filter { $0["status"].string != "invalid" }
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading(asked.isEmpty ? "Claude finds no question for Kurt in it" : "As Claude reads it")
+                ForEach(Array(asked.enumerated()), id: \.offset) { _, x in ProposalRow(result: x) }
+                if !asked.isEmpty {
+                    Text("Claude chose the questions. The answers are Kurt’s own, derived and checked as always.").font(.callout).foregroundStyle(.secondary)
                 }
             }
         }
+    }
+}
+
+/// A question that Claude proposes in the place of one that Kurt cannot
+/// read, and Kurt's answer.
+private struct ProposalRow: View {
+    let result: JSON
+    @State private var open = false
+
+    private var response: JSON { result["response"] }
+
+    private var verdict: (word: String, cls: String) {
+        switch response["decision"].string {
+        case "yes": return ("yes", "ok")
+        case "no": return ("no", "bad")
+        case "no_black_box": return ("not black-box", "bad")
+        case "unrecorded": return ("not stated", "none")
+        case .some: return ("not known", "open")
+        case nil:
+            let n = response["answers"].array.count
+            return (n == 1 ? "1 answer" : "\(n)\(response["truncated"].isTrue ? "+" : "") answers", n > 0 ? "ok" : "open")
+        }
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            Group {
+                if response["decision"].isNull {
+                    AnswerList(response: response, hypotheses: result["proposal"]["hypotheses"])
+                } else {
+                    DecisionView(response: response, hypotheses: result["proposal"]["hypotheses"])
+                }
+            }
+            .padding(.vertical, 12)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(result["proposal"]["rationale"].str).font(Fonts.serif(16)).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
+                    Badge(text: verdict.word, cls: verdict.cls)
+                }
+                Text(([result["proposal"]["query"].str] + result["proposal"]["hypotheses"].strings.map { "assuming \($0)" }).joined(separator: ", "))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { open.toggle() }
+        }
+        .padding(.vertical, 4)
     }
 }
 

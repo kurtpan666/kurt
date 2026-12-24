@@ -3,7 +3,7 @@ import KurtKit
 import SwiftUI
 
 /// Kurt's settings: where it keeps its data, the site its papers come
-/// from, and the tools it found on this Mac.
+/// from, the tools it found on this Mac, and what Claude may do for it.
 struct SettingsView: View {
     var body: some View {
         TabView {
@@ -11,6 +11,8 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             ToolsSettings()
                 .tabItem { Label("Tools", systemImage: "hammer") }
+            ClaudeSettings()
+                .tabItem { Label("Claude", systemImage: "sparkles") }
         }
         .frame(width: 560, height: 480)
     }

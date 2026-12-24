@@ -120,6 +120,16 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         if let tv = textView { tv.window?.makeFirstResponder(tv) }
     }
 
+    /// Whether something else is shown in its place. Nothing is typed into it
+    /// then, and the pointer over it is not that of a text.
+    var covered = false {
+        didSet {
+            guard covered != oldValue, let scroll = textView?.enclosingScrollView else { return }
+            scroll.isHidden = covered
+            if !covered { focus() }
+        }
+    }
+
     /// Where the cursor is, in UTF-16 units.
     var location: Int { textView?.selectedRange().location ?? 0 }
 

@@ -44,6 +44,7 @@ struct WorkspaceRoot: View {
             if let file = Launcher.shared.pendingFiles.removeValue(forKey: workspace.folder.standardizedFileURL) {
                 workspace.open(file)
             }
+            await Explanations.shared.tellRest(in: workspace)
             Snapshots.runIfAsked(workspace)
             await workspace.papers.syncIfDue()
         }
@@ -96,6 +97,7 @@ struct WorkspaceWindow: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .sheet(item: $workspace.errand) { PaperErrandSheet(errand: $0) }
                 Toasts()
+                    .sheet(item: $workspace.request) { ExplanationSheet(paper: $0.paper) }
             }
             .toolbar { WindowToolbar() }
             .searchable(text: $searchText, isPresented: $searching, placement: .toolbar, prompt: Text(crumb))
@@ -193,6 +195,7 @@ struct WindowToolbar: ToolbarContent {
                 .help("Back  ⌘[")
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            if let work = Explanations.shared.running(in: workspace.folder) { ExplanationActivity(explanation: work) }
             DocumentActions()
             Button { workspace.showPapers() } label: { Label("Papers", systemImage: "books.vertical") }
                 .help("The library of papers  ⌘L")
@@ -249,7 +252,7 @@ struct Toasts: View {
                 HStack(spacing: 10) {
                     Image(systemName: t.kind == .error ? "exclamationmark.circle.fill" : "info.circle.fill")
                         .foregroundStyle(t.kind == .error ? Color.bad : Color.kurtAccent)
-                    Text(t.message).lineLimit(3).textSelection(.enabled)
+                    Text(t.message).lineLimit(5).textSelection(.enabled)
                     ForEach(t.choices) { c in
                         Button(c.label) {
                             c.run()

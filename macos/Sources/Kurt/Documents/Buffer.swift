@@ -191,6 +191,25 @@ class DocumentModel: DocumentCommands {
     func save() { Task { await buffer?.save() } }
     func goto(line: Int) { editor?.goto(line: line) }
 
+    func visit(_ goal: Goal) {
+        if case .line(let line) = goal { goto(line: line) }
+    }
+
+    /// Where the person is in it, once it is on screen.
+    var bookmark: Bookmark? {
+        guard let editor, editor.ready else { return nil }
+        return Bookmark(cursor: editor.location)
+    }
+
+    func remember() {
+        if let bookmark { workspace.keep(bookmark, in: path) }
+    }
+
+    /// Goes back to where they left it.
+    func resume(_ mark: Bookmark) {
+        if let cursor = mark.cursor { editor?.place(at: cursor) }
+    }
+
     func locate(_ element: JSON, in analysis: JSON) {}
     func reveal(_ sentence: String, in element: JSON, of analysis: JSON) { locate(element, in: analysis) }
 
@@ -225,17 +244,23 @@ class DocumentModel: DocumentCommands {
             return false
         }
         workspace.document = self
-        let line = workspace.pendingLine
-        workspace.pendingLine = nil
-        let cursor = workspace.cursors[path]
-        editor?.whenReady { [weak self] in
-            if let line { self?.goto(line: line) } else if let cursor { self?.editor?.place(at: cursor) }
+        let goal = workspace.goal
+        workspace.goal = nil
+        guard let editor else {
+            if let goal { visit(goal) }
+            return true
+        }
+        var mark = workspace.bookmark(in: path)
+        if case .line = goal { mark = nil }
+        editor.whenReady { [weak self, mark] in
+            if let mark { self?.resume(mark) }
+            if let goal { self?.visit(goal) }
         }
         return true
     }
 
     func detach() {
-        if let editor, editor.ready { workspace.cursors[path] = editor.location }
+        remember()
         buffer?.close()
         if shown { workspace.document = nil }
     }

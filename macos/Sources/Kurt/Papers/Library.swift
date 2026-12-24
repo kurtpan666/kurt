@@ -63,7 +63,7 @@ extension Workspace {
             await arrived(try await engine.post("/api/fs/fetch", ["corpus_id": .string(id)]), title: p["title"].str, from: from)
         } catch {
             if getInBrowser(error, title: p["title"].str, paper: id, from: from) { return }
-            let page = URL(string: p["url"].str)
+            let page = Address.web(p["url"].string)
             toast(error.localizedDescription, .error, action: page.map { u in ("Open the page", { _ = NSWorkspace.shared.open(u) }) })
         }
     }
@@ -96,7 +96,7 @@ extension Workspace {
 
     /// The page of a paper where it was published.
     func openPage(of p: JSON) {
-        guard let u = URL(string: p["url"].str), !p["url"].str.isEmpty else {
+        guard let u = Address.web(p["url"].string) else {
             toast("No page is known for this paper", .error)
             return
         }

@@ -25,14 +25,19 @@ HTML
 PORT=8765
 python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$SITE" > /dev/null 2>&1 &
 SERVER=$!
-trap 'kill "$SERVER" 2>/dev/null' EXIT
+# Nobody asks the real Claude here: a program answers in its place.
+python3 scripts/claude-standin.py "$((PORT + 1))" 6 > "$SHOTS/claude.log" 2>&1 &
+CLAUDE=$!
+trap 'kill "$SERVER" "$CLAUDE" 2>/dev/null' EXIT
 export KURT_SNAPSHOT_SITE="http://127.0.0.1:$PORT"
+export ANTHROPIC_BASE_URL="http://127.0.0.1:$((PORT + 1))" ANTHROPIC_API_KEY="only-for-the-stand-in"
+export KURT_SNAPSHOT_LINKS="$(pwd)/scripts/links.pdf"
 "$APP/Contents/MacOS/Kurt" > "$SHOTS/stdout.log" 2> "$SHOTS/stderr.log" &
 PID=$!
 STATUS=0
-# It has 300 seconds, and hangs when it says nothing for 90 of them.
+# It has 420 seconds, and hangs when it says nothing for 90 of them.
 QUIET=0; SAID=""
-for i in $(seq 1 150); do
+for i in $(seq 1 210); do
   sleep 2
   if ! kill -0 "$PID" 2>/dev/null; then wait "$PID"; STATUS=$?; break; fi
   NOW="$(ls -l "$SHOTS")"
@@ -52,6 +57,7 @@ grep '^snapshots: wrong' "$SHOTS/stderr.log" && STATUS=1
 grep -qs '^% Typed last' "$KURT_DATA/desk/kurt-example/paper.tex" || { echo "what was typed last was not saved"; STATUS=1; }
 echo "exit status: $STATUS"
 echo "--- stderr"; grep '^snapshots:' "$SHOTS/stderr.log"; echo "--- its end"; tail -160 "$SHOTS/stderr.log" | cut -c1-260
+echo "--- what Claude was asked"; cat "$SHOTS/claude.log"
 ls -la "$SHOTS"
 for f in "$SHOTS"/shot-*.png; do
   [[ -f "$f" ]] || continue

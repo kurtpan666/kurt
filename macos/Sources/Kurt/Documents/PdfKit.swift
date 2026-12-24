@@ -74,7 +74,7 @@ final class RegionAnnotation: PDFAnnotation {
 /// PDFKit's view with what Kurt adds: clicks on its marks, ⌘-click to go
 /// to the source, a menu for selected passages, and concepts under the
 /// pointer.
-final class KurtPDFView: PDFView {
+final class KurtPDFView: PDFView, PDFViewDelegate {
     var onBadge: ((String) -> Void)?
     var onRegion: ((String) -> Void)?
     /// ⌘-click: 1-based page, and the point from the page's top left, in points.
@@ -83,11 +83,19 @@ final class KurtPDFView: PDFView {
     var onLink: (() -> Void)?
     var onHover: ((PDFPage, CGPoint) -> Void)?
     var onSelectionChange: ((String) -> Void)?
+    /// A link to another file, and the place in it.
+    var onFile: ((URL, PaperPlace) -> Void)?
+    /// What the link says that was clicked last.
+    private var clicked = ""
     private var hoverTimer: Timer?
     private var hidesRegions = false
+    /// What keeps its place while the view changes its size.
+    private var held: Place?
+    private var holdEnds: DispatchWorkItem?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged), name: .PDFViewSelectionChanged, object: self)
     }
 
@@ -97,14 +105,38 @@ final class KurtPDFView: PDFView {
         onSelectionChange?(selectedText)
     }
 
-    var selectedText: String {
-        (currentSelection?.string ?? "").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    var selectedText: String { plain(currentSelection) }
+
+    private func plain(_ s: PDFSelection?) -> String {
+        (s?.string ?? "").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: - Links
+
+    /// A link to an address. Without a scheme it names a file: LaTeX writes
+    /// links to files that are no PDFs this way.
+    func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+        if url.isFileURL || url.scheme == nil {
+            let page = url.fragment.flatMap { $0.hasPrefix("page=") ? Int($0.dropFirst(5)) : nil }
+            onFile?(url, PaperPlace(name: clicked, page: page))
+        } else if let url = Address.web(url) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// A link to a page of another PDF.
+    func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {
+        // A link may name a place instead of a page.
+        let index = action.pageIndex
+        onFile?(action.url, PaperPlace(name: clicked, page: (0..<100_000).contains(index) ? index + 1 : nil))
     }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        clicked = ""
         if let page = page(for: point, nearest: false) {
             let p = convert(point, to: page)
+            if let link = page.annotation(at: p), link.type == "Link" { clicked = plain(page.selection(for: link.bounds)) }
             if event.modifierFlags.contains(.command) || event.clickCount == 2, let onSourceClick, let doc = document {
                 let h = page.bounds(for: displayBox).height
                 onSourceClick(doc.index(for: page) + 1, Double(p.x), Double(h - p.y))
@@ -181,9 +213,9 @@ final class KurtPDFView: PDFView {
 
     func showRegions(_ links: [PaperLink]) {
         clearMarks(RegionAnnotation.self)
-        guard !hidesRegions, let doc = document else { return }
+        guard !hidesRegions else { return }
         for l in links {
-            guard let page = doc.page(at: l.subject.page - 1) else { continue }
+            guard let page = page(l.subject.page) else { continue }
             let pb = page.bounds(for: displayBox)
             let quads = l.subject.quads.isEmpty ? [[l.subject.rect[0], l.subject.rect[1], l.subject.rect[0] + l.subject.rect[2], l.subject.rect[1], 0, 0, 0, l.subject.rect[1] + l.subject.rect[3]]] : l.subject.quads
             let rects = quads.compactMap { q -> CGRect? in
@@ -207,19 +239,115 @@ final class KurtPDFView: PDFView {
 
     var regionsHidden: Bool { hidesRegions }
 
+    // MARK: - What is read
+
+    /// A point of the document: how far down a page it is, and how far down
+    /// the view it stands, in parts of their heights.
+    struct Place: Equatable {
+        let page: Int
+        let part: Double
+        let down: Double
+    }
+
+    /// What is read, two fifths down the view. For whoever is at the top of
+    /// the document, the top.
+    var place: Place? {
+        if let top = place(down: 0), top.page == 1, top.part < 0.002 { return top }
+        return place(down: 0.4)
+    }
+
+    private func place(down: Double) -> Place? {
+        guard bounds.height > 20, let doc = document, let page = page(for: point(down: down), nearest: true) else { return nil }
+        let box = page.bounds(for: displayBox)
+        let p = convert(point(down: down), to: page)
+        return Place(page: doc.index(for: page) + 1, part: Double((box.maxY - p.y) / box.height), down: down)
+    }
+
+    private func point(down: Double) -> NSPoint {
+        let y = CGFloat(down) * bounds.height
+        return NSPoint(x: bounds.midX, y: isFlipped ? bounds.minY + y : bounds.maxY - y)
+    }
+
+    /// Goes back to what was read.
+    func turn(to place: Place) {
+        letGo()
+        hold(place)
+    }
+
+    /// Scrolls until that point stands there.
+    private func hold(_ place: Place) {
+        guard let way = way(to: place), let scroll = documentView?.enclosingScrollView else { return }
+        let clip = scroll.contentView
+        var seen = clip.bounds
+        seen.origin.y += way
+        clip.scroll(to: clip.constrainBoundsRect(seen).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    /// How far that is, as the scroll view counts.
+    func way(to place: Place) -> CGFloat? {
+        guard let page = page(place.page), let clip = documentView?.enclosingScrollView?.contentView else { return nil }
+        let box = page.bounds(for: displayBox)
+        let there = convert(NSPoint(x: box.midX, y: box.maxY - CGFloat(place.part) * box.height), from: page)
+        return convert(there, to: clip).y - convert(point(down: place.down), to: clip).y
+    }
+
+    /// A page that fits the view gets smaller with it, as when the inspector
+    /// comes. What is read stays where it is.
+    override func setFrameSize(_ size: NSSize) {
+        if autoScales, window != nil, size.width != frame.width, held == nil { held = place }
+        super.setFrameSize(size)
+        guard let held else { return }
+        hold(held)
+        holdEnds?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.hold(held)
+            self?.held = nil
+        }
+        holdEnds = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    override func layout() {
+        super.layout()
+        if let held { hold(held) }
+    }
+
+    /// It goes somewhere else.
+    func letGo() {
+        holdEnds?.cancel()
+        held = nil
+    }
+
+    /// The page with this number, if there is one.
+    func page(_ number: Int) -> PDFPage? {
+        guard let document, number >= 1, number <= document.pageCount else { return nil }
+        return document.page(at: number - 1)
+    }
+
+    /// Waits until the view has its place in a window: before that, it goes
+    /// nowhere.
+    func settled() async {
+        for _ in 0..<60 {
+            if window != nil, bounds.width > 20, bounds.height > 20 { break }
+            try? await Task.sleep(nanoseconds: 30_000_000)
+        }
+        layoutDocumentView()
+    }
+
     /// Scrolls to a place given from the page's top left, as a fraction of its height.
     func scroll(toPage number: Int, fraction: Double = 0) {
-        guard let doc = document, let page = doc.page(at: max(0, number - 1)) else { return }
+        guard let page = page(number) else { return }
         let pb = page.bounds(for: displayBox)
+        letGo()
         go(to: PDFDestination(page: page, at: CGPoint(x: pb.minX, y: pb.maxY - CGFloat(fraction) * pb.height + 30)))
     }
 
     /// The first of `phrases` that stands on `pages`, in this order, below
     /// `heading` on the page where that is. Lines may break within a phrase.
     func passage(_ phrases: [String], pages: ClosedRange<Int>, after heading: String) -> PDFSelection? {
-        guard let doc = document else { return nil }
         let texts = pages.compactMap { n -> (page: PDFPage, text: String, from: String.Index)? in
-            guard n > 0, let page = doc.page(at: n - 1), let text = page.string else { return nil }
+            guard let page = page(n), let text = page.string else { return nil }
             let from = n == pages.lowerBound ? text.range(of: heading)?.upperBound : nil
             return (page, text, from ?? text.startIndex)
         }
@@ -236,12 +364,18 @@ final class KurtPDFView: PDFView {
 
     /// Briefly marks a box given in points from the page's top left.
     func flash(page number: Int, x: Double, y: Double, width: Double, height: Double) {
-        guard let doc = document, let page = doc.page(at: max(0, number - 1)) else { return }
+        guard let page = page(number) else { return }
         let pb = page.bounds(for: displayBox)
-        let r = CGRect(x: pb.minX + x, y: pb.maxY - y - height, width: max(width, 40), height: max(height, 10))
+        flash(CGRect(x: pb.minX + x, y: pb.maxY - y - height, width: max(width, 40), height: max(height, 10)), on: page)
+    }
+
+    /// Goes to a box of a page, and briefly marks it.
+    func flash(_ r: CGRect, on page: PDFPage) {
+        let pb = page.bounds(for: displayBox)
         let a = PDFAnnotation(bounds: r, forType: .highlight, withProperties: nil)
         a.color = Palette.accent.withAlphaComponent(0.35)
         page.addAnnotation(a)
+        letGo()
         go(to: PDFDestination(page: page, at: CGPoint(x: pb.minX, y: min(pb.maxY, r.maxY + 120))))
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { page.removeAnnotation(a) }
     }

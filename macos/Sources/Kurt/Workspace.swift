@@ -27,13 +27,22 @@ struct FileEntry: Identifiable, Hashable {
     var name: String { Paths.basename(path) }
 }
 
+/// Where to go in a document, once it is open.
+enum Goal {
+    case line(Int)
+    /// A statement, a section or a page of a paper.
+    case place(PaperPlace)
+    /// To its page, with the paper it speaks of beside it.
+    case beside(String)
+}
+
 /// What the inspector shows. Pages stack: a concept opened from a card can
 /// be gone back from.
 enum InspectorPage: Identifiable {
     case concept(String)
     case reference(String)
     case statement(analysis: JSON, id: String, dir: String)
-    case overview(analysis: JSON, dir: String)
+    case overview(analysis: JSON, path: String, dir: String)
     case snippet(String)
     /// A paper of the library.
     case paper(String)
@@ -91,6 +100,7 @@ protocol DocumentCommands: AnyObject {
     /// The main action, bound to ⌘↵: compile, check, re-run.
     func primary()
     func goto(line: Int)
+    func visit(_ goal: Goal)
     /// Shows a statement of the paper that was analysed.
     func locate(_ element: JSON, in analysis: JSON)
     /// Shows a sentence of a statement or its proof, or at least the
@@ -99,6 +109,9 @@ protocol DocumentCommands: AnyObject {
 }
 
 extension DocumentCommands {
+    func visit(_ goal: Goal) {
+        if case .line(let line) = goal { goto(line: line) }
+    }
     func locate(_ element: JSON, in analysis: JSON) {}
     func reveal(_ sentence: String, in element: JSON, of analysis: JSON) { locate(element, in: analysis) }
 }
@@ -123,8 +136,8 @@ final class Workspace {
 
     var route: Route = .desk
     private var back: [Route] = []
-    /// A line to go to once the document opens.
-    var pendingLine: Int?
+    /// Where to go once the document opens.
+    @ObservationIgnored var goal: Goal?
 
     /// Buttons of the open document, shown in the toolbar.
     let toolbar = DocumentToolbar()
@@ -135,8 +148,13 @@ final class Workspace {
     var fetching: Set<String> = []
     /// A paper that a site gives only to a person: the window for it is open.
     var errand: PaperErrand?
-    /// Where the cursor was in each document, to come back to.
-    @ObservationIgnored var cursors: [String: Int] = [:]
+    /// A paper to be explained, if the person agrees to what that takes.
+    var request: ExplanationRequest?
+    /// Where the person was in the documents of all folders. It is kept, so
+    /// that a paper is open where it was left the last time.
+    private static var bookmarks: Bookmarks = UserDefaults.standard.data(forKey: "bookmarks").flatMap { try? JSONDecoder().decode(Bookmarks.self, from: $0) } ?? Bookmarks() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(bookmarks), forKey: "bookmarks") }
+    }
 
     var inspector: [InspectorPage] = []
     var inspectorShown = false
@@ -220,10 +238,13 @@ final class Workspace {
 
     func goBack() {
         guard let r = back.popLast() else { return }
+        goal = nil
         route = r
     }
 
-    func open(_ path: String, line: Int? = nil) {
+    func open(_ path: String, line: Int? = nil) { open(path, at: line.map(Goal.line)) }
+
+    func open(_ path: String, at goal: Goal?) {
         guard Paths.kind(path) != .other else {
             toast("Kurt cannot open .\(Paths.ext(path)) files", .error, action: ("Open in Finder", { [folder] in
                 NSWorkspace.shared.activateFileViewerSelecting([folder.appendingPathComponent(path)])
@@ -231,10 +252,12 @@ final class Workspace {
             return
         }
         if case .file(let p) = route, p == path {
-            if let line { document?.goto(line: line) }
+            guard let goal else { return }
+            // It may still be loading.
+            if let document { document.visit(goal) } else { self.goal = goal }
             return
         }
-        pendingLine = line
+        self.goal = goal
         outline = []
         var dir = Paths.dirname(path)
         while !dir.isEmpty {
@@ -246,6 +269,30 @@ final class Workspace {
         recent.insert(path, at: 0)
         UserDefaults.standard.set(Array(recent.prefix(12)), forKey: recentKey)
     }
+
+    /// The file that a link in a document of the folder `dir` leads to. Says
+    /// so when there is none.
+    func file(linked link: String, from dir: String) -> String? {
+        let found = PaperPlace.file(link, from: dir) { path in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url(path).path, isDirectory: &isDir) && !isDir.boolValue
+        }
+        if found == nil { toast("There is no “\(link.removingPercentEncoding ?? link)” where this link leads", .error) }
+        return found
+    }
+
+    /// The same for a link in a PDF, which may have been completed to an
+    /// address already.
+    func file(linked url: URL, from dir: String) -> String? {
+        let there = url.isFileURL ? url.standardizedFileURL.path : ""
+        let root = folder.standardizedFileURL.path + "/"
+        if there.hasPrefix(root) { return file(linked: String(there.dropFirst(root.count)), from: "") }
+        return file(linked: url.isFileURL ? url.lastPathComponent : url.relativeString.components(separatedBy: "#")[0], from: dir)
+    }
+
+    /// Where the person was in a document when they left it.
+    func bookmark(in path: String) -> Bookmark? { Self.bookmarks[url(path).path] }
+    func keep(_ mark: Bookmark, in path: String) { Self.bookmarks[url(path).path] = mark }
 
     func ask(_ q: String) { go(.ask(q)) }
 
@@ -293,6 +340,12 @@ final class Workspace {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             withdraw(t.id)
         }
+    }
+
+    /// Tells what came to an end while the person was busy with something
+    /// else, or away: it stays until it is seen.
+    func announce(_ message: String, _ kind: Toast.Kind = .info, choices: [Toast.Choice] = []) {
+        toasts.append(Toast(message: message, kind: kind, choices: choices))
     }
 
     /// Offers a choice. It stops nobody, and stays until it is made or
@@ -379,7 +432,6 @@ final class Workspace {
         do {
             if let doc, let buffer = doc.buffer, let path = Paths.moved(doc.path, from: from, to: to) {
                 try await buffer.file.follow(to: path, work)
-                cursors[path] = doc.editor?.location
             } else {
                 try await work()
             }
@@ -387,6 +439,8 @@ final class Workspace {
             fail(error)
             return
         }
+        doc?.remember()
+        Self.bookmarks.move(from: url(from).path, to: url(to).path)
         func moved(_ r: Route) -> Route {
             guard case .file(let p) = r, let q = Paths.moved(p, from: from, to: to) else { return r }
             return .file(q)

@@ -252,7 +252,7 @@ extension Workspace {
     /// Whether a paper that could not be fetched may be got in a browser;
     /// then the window for it opens.
     func getInBrowser(_ error: any Error, title: String, paper: String?, from: Route) -> Bool {
-        guard let e = error as? EngineError, let url = e.body["browser"].string.flatMap({ URL(string: $0) }) else { return false }
+        guard let e = error as? EngineError, let url = Address.web(e.body["browser"].string) else { return false }
         errand = PaperErrand(url: url, title: title, paper: paper, why: e.body["why"].str, from: from)
         return true
     }

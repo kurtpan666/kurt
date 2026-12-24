@@ -203,11 +203,11 @@ private struct PaperActions: View {
                 .help("Adds the entry to the bibliography and the citation where the cursor is")
             }
             Button { Task { await workspace.copyBibTeX(id) } } label: { Label("Copy BibTeX", systemImage: "doc.on.doc") }
-            if let page = answer["page"].string.flatMap({ URL(string: $0) }) {
+            if let page = Address.web(answer["page"].string) {
                 Button { NSWorkspace.shared.open(page) } label: { Label("SNARK Express", systemImage: "bubble.left.and.bubble.right") }
                     .help("The paper on SNARK Express, to vote and discuss")
             }
-            if let u = URL(string: p["url"].str) {
+            if let u = Address.web(p["url"].string) {
                 Button { NSWorkspace.shared.open(u) } label: { Label(u.host() ?? "Page", systemImage: "safari") }
                     .help(u.absoluteString)
             }
@@ -237,7 +237,7 @@ struct RelationRow: View {
             HStack(spacing: 8) {
                 let told = [relation["by"].string.map { "noted by \($0)" }, relation["at"].string.map { When.day($0) }].compactMap { $0 }
                 if !told.isEmpty { Text(told.joined(separator: ", ")).foregroundStyle(.secondary) }
-                if let u = relation["evidence"].string.flatMap({ URL(string: $0) }), u.scheme?.hasPrefix("http") == true {
+                if let u = Address.web(relation["evidence"].string) {
                     Link("evidence", destination: u)
                 }
             }
@@ -249,7 +249,7 @@ struct RelationRow: View {
     private func open() {
         if let id = relation["other_id"].string {
             workspace.showPaper(id)
-        } else if let u = URL(string: relation["other_url"].str) {
+        } else if let u = Address.web(relation["other_url"].string) {
             NSWorkspace.shared.open(u)
         }
     }
@@ -334,7 +334,7 @@ private struct PaperDiscussion: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(Array(thread["comments"].array.enumerated()), id: \.offset) { _, c in CommentView(comment: c) }
-                    if let u = page.flatMap({ URL(string: $0) }) { Link("Answer on SNARK Express", destination: u).font(.callout) }
+                    if let u = Address.web(page) { Link("Answer on SNARK Express", destination: u).font(.callout) }
                 } else if reading {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.mini)

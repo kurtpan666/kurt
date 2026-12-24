@@ -34,11 +34,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Heartbeat.start()
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// An explanation that Claude writes does not end with its window.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { Explanations.shared.running.isEmpty }
 
     /// What was typed in the last moment is not on disk yet.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Explanations.shared.mayQuit() else { return .terminateCancel }
         Buffer.saveAll()
+        for w in Launcher.shared.workspaces.values { (w.document as? DocumentModel)?.remember() }
         return .terminateNow
     }
 
@@ -68,7 +71,7 @@ final class Launcher {
     func initialFolder() -> URL {
         if !pending.isEmpty { return pending.removeFirst().deletingLastPathComponentIfFile() }
         if ProcessInfo.processInfo.environment["KURT_SNAPSHOT_DIR"] != nil { return desk }
-        return recentFolders.first ?? desk
+        return Explanations.shared.folder ?? recentFolders.first ?? desk
     }
 
     func remember(_ folder: URL) {
@@ -85,6 +88,9 @@ final class Launcher {
         pending = []
         for u in queued { open(u) }
     }
+
+    /// The window that shows a folder.
+    func window(of folder: URL) -> Workspace? { workspaces[folder.standardizedFileURL] }
 
     func unregister(_ w: Workspace) {
         if workspaces[w.folder.standardizedFileURL] === w { workspaces[w.folder.standardizedFileURL] = nil }

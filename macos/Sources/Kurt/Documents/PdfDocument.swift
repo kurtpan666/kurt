@@ -105,7 +105,13 @@ final class PdfModel: DocumentModel {
     var failure: String?
     var selection = ""
     @ObservationIgnored private let popover = ConceptPopover()
-    @ObservationIgnored private var places: [String: (page: Int, y: Double)] = [:]
+    /// Where the heading of each statement stands: its page, how far down in
+    /// parts of the page, and its box.
+    @ObservationIgnored private var places: [String: (page: Int, y: Double, box: CGRect)] = [:]
+    /// Where to go once the paper is there, or once Kurt has read it.
+    @ObservationIgnored private var wanted: PaperPlace?
+    /// Whether it is on screen, at the place where it was opened.
+    @ObservationIgnored private var there = false
 
     override init(path: String, workspace: Workspace) {
         links = PdfLinks(pdfPath: path, workspace: workspace)
@@ -115,6 +121,7 @@ final class PdfModel: DocumentModel {
     override var commands: [DocCommand] {
         [
             DocCommand(label: "Show the paper at a glance", symbol: "text.magnifyingglass") { [weak self] in self?.overview() },
+            DocCommand(label: "Explain the main proof with Claude…", symbol: "sparkles") { [weak self] in self?.explain() },
             DocCommand(label: "Show the links to formal sources", symbol: "link") { [weak self] in self?.showLinks() },
             DocCommand(label: "Ask Kurt about the selection", symbol: "questionmark.bubble") { [weak self] in self?.askSelection() },
             DocCommand(label: "Link the selection to a formal source", symbol: "link.badge.plus") { [weak self] in self?.links.createFromSelection() },
@@ -126,10 +133,43 @@ final class PdfModel: DocumentModel {
     override func save() {}
 
     func overview() {
-        if let analysis { workspace.show(.overview(analysis: analysis, dir: "")) }
+        if let analysis { workspace.show(.overview(analysis: analysis, path: path, dir: "")) }
     }
 
+    func explain() { workspace.explainProof(of: path) }
+
     func showLinks() { showLinksOverview() }
+
+    override var bookmark: Bookmark? {
+        guard there, let place = view.place else { return nil }
+        return place.down > 0 ? Bookmark(at: place.page, part: place.part) : Bookmark()
+    }
+
+    override func visit(_ goal: Goal) {
+        if case .place(let place) = goal { go(to: place) }
+    }
+
+    /// Goes to a place that a link names: at once to its page, and to the
+    /// statement or section when Kurt knows where that is.
+    private func go(to place: PaperPlace) {
+        wanted = nil
+        guard loaded else {
+            wanted = place
+            return
+        }
+        guard let analysis else {
+            wanted = place
+            if let page = place.page { view.scroll(toPage: page) }
+            return
+        }
+        if let id = place.statement(in: analysis)?["id"].string, let spot = places[id], let page = view.page(spot.page) {
+            view.flash(spot.box, on: page)
+        } else if let s = place.section(in: analysis), let page = s["page"].int, let doc = view.document {
+            view.scroll(toPage: page, fraction: max(0, (locate(s["title"].str, onPage: page, in: doc) ?? 0) - 0.03))
+        } else if let page = place.page {
+            view.scroll(toPage: page)
+        }
+    }
 
     func askSelection() {
         let t = view.selectedText
@@ -161,10 +201,18 @@ final class PdfModel: DocumentModel {
         }
         view.onAsk = { [weak self] t in self?.workspace.show(.snippet(t)) }
         view.onLink = { [weak self] in self?.links.createFromSelection() }
+        view.onFile = { [weak self] url, place in self?.follow(url, to: place) }
         view.onSelectionChange = { [weak self] t in
             self?.selection = t
             self?.updateToolbar()
         }
+        await view.settled()
+        if let wanted {
+            go(to: wanted)
+        } else if let mark = workspace.bookmark(in: path), let page = mark.at {
+            view.turn(to: KurtPDFView.Place(page: page, part: mark.part ?? 0, down: 0.4))
+        }
+        there = true
         let lexicon = await workspace.lexicon()
         view.onHover = { [weak self] page, point in
             guard let self else { return }
@@ -179,6 +227,13 @@ final class PdfModel: DocumentModel {
         await links.load()
         updateToolbar()
         await analyze()
+        if analysis != nil, let wanted { go(to: wanted) }
+    }
+
+    /// A link to another file: Kurt shows that instead of this one.
+    private func follow(_ url: URL, to place: PaperPlace) {
+        guard let file = workspace.file(linked: url, from: dir) else { return }
+        workspace.open(file, at: .place(place))
     }
 
     func updateToolbar() {
@@ -218,6 +273,7 @@ final class PdfModel: DocumentModel {
         let last = max(first, proof["end_page"].int ?? proof["page"].int ?? first)
         let found = view.passage(ReadingText.needles(sentence), pages: first...last, after: element["heading"].str.components(separatedBy: " (")[0])
         guard let found else { return locate(element, in: analysis) }
+        view.letGo()
         view.go(to: found)
         view.setCurrentSelection(found, animate: true)
     }
@@ -245,7 +301,7 @@ final class PdfModel: DocumentModel {
 
     /// Where a heading starts on a page, as a fraction of its height from the top.
     private func locate(_ text: String, onPage number: Int, in doc: PDFDocument) -> Double? {
-        guard !text.isEmpty, let page = doc.page(at: number - 1) else { return nil }
+        guard !text.isEmpty, let page = view.page(number) else { return nil }
         let pb = page.bounds(for: view.displayBox)
         // Kurt writes quotation marks plainly, a typeset page does not; and
         // the start of a heading with a formula in it is better than nothing.
@@ -265,19 +321,20 @@ final class PdfModel: DocumentModel {
         view.clearMarks(BadgeAnnotation.self)
         places = [:]
         for e in a["elements"].array {
-            guard let pageNo = e["page"].int, let page = doc.page(at: pageNo - 1) else { continue }
+            guard let pageNo = e["page"].int, let page = view.page(pageNo) else { continue }
             let heading = e["heading"].str.components(separatedBy: " (").first ?? e["heading"].str
             let pb = page.bounds(for: view.displayBox)
-            var y: CGFloat?
+            var box: CGRect?
             for needle in [heading, String(e["snippet"].str.prefix(40))] where !needle.isEmpty {
                 let hits = doc.findString(needle, withOptions: [.caseInsensitive]).filter { $0.pages.contains(page) }
                 if let first = hits.first {
-                    y = first.bounds(for: page).maxY
+                    box = first.bounds(for: page)
                     break
                 }
             }
-            guard let y else { continue }
-            places[e["id"].str] = (pageNo, Double((pb.maxY - y) / pb.height))
+            guard let box else { continue }
+            let y = box.maxY
+            places[e["id"].str] = (pageNo, Double((pb.maxY - y) / pb.height), box)
             let v = Verdict.of(a, e["id"].str)
             guard v.cls != .none else { continue }
             page.addAnnotation(BadgeAnnotation(at: CGPoint(x: pb.minX + 14, y: y - 13), elementId: e["id"].str, cls: v.cls.rawValue, title: "\(e["heading"].str): \(v.word)"))

@@ -23,6 +23,12 @@ enum Snapshots {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
+    /// Waits until something is so, but no longer than that. Whether it is.
+    private static func wait(_ seconds: Double, until done: () -> Bool) async -> Bool {
+        for _ in 0..<Int(seconds * 10) where !done() { await pause(0.1) }
+        return done()
+    }
+
     /// A line for the log of the run.
     private static func say(_ line: String) {
         FileHandle.standardError.write(Data("snapshots: \(line)\n".utf8))
@@ -251,6 +257,158 @@ enum Snapshots {
         write(before)
     }
 
+    /// The inspector goes and comes back, and the pages of a PDF get wider and
+    /// narrower: what is read stays where it is.
+    private static func still(_ pdf: PdfModel, _ w: Workspace) async {
+        guard let place = pdf.view.place else { return check("a place in the PDF", false) }
+        for (shown, what) in [(false, "goes"), (true, "comes back")] {
+            let width = pdf.view.frame.width
+            w.inspectorShown = shown
+            var way: [Int] = []
+            for _ in 0..<20 {
+                await pause(0.05)
+                way.append(Int(pdf.view.way(to: place) ?? 9999))
+            }
+            say("the inspector \(what), from \(width) to \(pdf.view.frame.width) points; what was read at \(place) is off by \(way)")
+            check("what is read in a PDF stays when the inspector \(what)", abs(way.last ?? 9999) < 3)
+        }
+    }
+
+    /// Claude explains the proof of the example, with a program in its place:
+    /// what Kurt asks before, the work, and the explanation with the paper
+    /// beside it.
+    private static func explaining(_ w: Workspace, _ out: URL) async {
+        guard ProcessInfo.processInfo.environment["ANTHROPIC_BASE_URL"] != nil else { return say("nobody to explain a paper") }
+        let paper = "kurt-example/paper.pdf"
+        w.open(paper)
+        guard await wait(15, until: { (w.document as? PdfModel)?.analysis != nil }) else { return check("a paper to explain", false) }
+        w.openPalette("explain")
+        await pause(1.5)
+        w.document?.commands.first { $0.label.hasPrefix("Explain") }?.run()
+        await pause(3)
+        shoot("30-explain-sheet", out)
+        check("Kurt asks before anything is sent", w.request != nil && Explanations.shared.running.isEmpty)
+        w.request = nil
+        await pause(0.7)
+        do {
+            try await Explanations.shared.begin(paper, Explanation.Wish(audience: .graduate, language: "English", focus: "", most: nil), in: w)
+        } catch {
+            return check("Claude begins: \(error.localizedDescription)", false)
+        }
+        await pause(4)
+        shoot("31-explaining", out, screen: true)
+        check("the explanation is done", await wait(45, until: { Explanations.shared.running.isEmpty }))
+        await pause(1.5)
+        shoot("32-explained", out)
+        guard let told = w.toasts.last, let open = told.choices.first else { return check("the explanation can be opened", false) }
+        say("explained: \(told.message)")
+        w.withdraw(told.id)
+        open.run()
+        guard await wait(15, until: { (w.document as? TexModel)?.analysis != nil }), let tex = w.document as? TexModel else {
+            return check("the explanation opens", false)
+        }
+        await pause(3)
+        shoot("33-explanation", out)
+
+        // A link leads to the statement in the paper beside it.
+        let page = tex.preview.webView
+        _ = await measure("[...document.querySelectorAll('a.file')].find((a) => a.textContent.includes('Theorem 3.2')).click(), 1", in: page)
+        await pause(1)
+        shoot("34-link-to-the-paper", out)
+        await pause(2)
+        guard let beside = tex.beside else { return check("the paper is beside its explanation", false) }
+        check("a link shows the statement in the paper", seen("Theorem 3.2. Assuming", in: beside.view))
+
+        // Whoever comes back finds both where they were.
+        _ = await measure("window.scrollTo(0, 1100), 1", in: page)
+        beside.view.turn(to: KurtPDFView.Place(page: 2, part: 0.7, down: 0.4))
+        await pause(1)
+        let scrolled = await measure("window.scrollY", in: page)
+        let read = beside.view.place
+        w.open("kurt-example/hiding.hop")
+        await pause(2)
+        w.goBack()
+        guard await wait(10, until: { (w.document as? TexModel)?.beside != nil }), let again = w.document as? TexModel else {
+            return check("the paper is beside its explanation again", false)
+        }
+        await pause(3)
+        let found = await measure("window.scrollY", in: again.preview.webView)
+        say("left at \(scrolled) and \(String(describing: read)), found at \(found) and \(String(describing: again.beside?.view.place))")
+        check("a page is where it was left", abs(found - scrolled) < 3)
+        check("and so is the paper beside it", same(again.beside?.view.place, read))
+        shoot("35-back", out)
+        w.open(paper)
+        await pause(3)
+        guard let pdf = w.document as? PdfModel else { return check("the paper by itself", false) }
+        check("a paper is open where it was read last", same(pdf.view.place, read))
+        await still(pdf, w)
+        w.inspectorShown = false
+    }
+
+    private static func same(_ a: KurtPDFView.Place?, _ b: KurtPDFView.Place?) -> Bool {
+        guard let a, let b else { return false }
+        return a.page == b.page && abs(a.part - b.part) < 0.005
+    }
+
+    /// Whether a text of a PDF is on screen.
+    private static func seen(_ text: String, in view: KurtPDFView) -> Bool {
+        (view.document?.findString(text, withOptions: []) ?? []).contains { hit in
+            hit.pages.contains { view.bounds.contains(view.convert(hit.bounds(for: $0), from: $0)) }
+        }
+    }
+
+    /// The links in a PDF, as LaTeX writes them: to a page of another PDF, to
+    /// a file and to an address.
+    private static func links(_ w: Workspace, _ out: URL) async {
+        guard let file = ProcessInfo.processInfo.environment["KURT_SNAPSHOT_LINKS"] else { return say("no PDF with links") }
+        let path = "kurt-example/links.pdf"
+        try? FileManager.default.copyItem(at: URL(fileURLWithPath: file), to: w.url(path))
+        await w.refreshFiles()
+        for (link, target) in [(0, "kurt-example/paper.pdf"), (1, "kurt-example/paper.tex")] {
+            w.open(path)
+            _ = await wait(8, until: { (w.document as? PdfModel)?.analysis != nil })
+            await pause(1)
+            guard let pdf = w.document as? PdfModel, let page = pdf.view.page(1), page.annotations.count > link else {
+                return check("a PDF with links", false)
+            }
+            let a = page.annotations[link]
+            let address = (a.action as? PDFActionURL)?.url ?? (a.action as? PDFActionRemoteGoTo)?.url
+            say("link \(link): \(a.type ?? "no type"), \(a.action.map { "\(Swift.type(of: $0))" } ?? "no action"), \(address?.absoluteString ?? "no address")")
+            click(pdf.view, at: pdf.view.convert(NSPoint(x: a.bounds.midX, y: a.bounds.midY), from: page))
+            let there = await wait(5, until: { w.route == .file(target) })
+            check("a link in a PDF leads to \(target)", there)
+            await pause(1)
+            if link == 0, let paper = w.document as? PdfModel {
+                _ = await wait(8, until: { paper.analysis != nil })
+                await pause(0.7)
+                shoot("36-link-followed", out)
+                check("and to the statement there", seen("Theorem 3.2. Assuming", in: paper.view))
+            }
+        }
+    }
+
+    /// A click, as the mouse makes it.
+    private static func click(_ view: NSView, at point: NSPoint) {
+        guard let window = view.window else { return }
+        for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(
+                with: kind, location: view.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0)
+            if let event { NSApp.postEvent(event, atStart: false) }
+        }
+    }
+
+    /// A page of the settings, in a window of its own.
+    private static func settings(_ name: String, _ page: some View, _ out: URL) async {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 560, height: 480)))
+        window.isReleasedWhenClosed = false
+        window.makeKeyAndOrderFront(nil)
+        await pause(2)
+        shoot(name, out)
+        window.close()
+        await pause(0.5)
+    }
+
     private static func run(_ w: Workspace, _ out: URL) async {
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         await pause(1)
@@ -294,14 +452,7 @@ enum Snapshots {
                 await pause(1)
                 shoot("04d-pdf-proof-end", out)
             }
-            func place() -> String {
-                guard let spot = pdf.view.currentDestination, let page = spot.page, let doc = pdf.view.document else { return "nowhere" }
-                return "page \(doc.index(for: page) + 1) at \(Int(spot.point.y))"
-            }
-            let before = place()
-            w.inspectorShown = false
-            await pause(1)
-            say("the PDF is on \(place()) when the inspector goes, before \(before)")
+            await still(pdf, w)
         }
         w.inspectorShown = false
 
@@ -363,6 +514,10 @@ enum Snapshots {
         await reading(w, out)
         w.inspectorShown = false
         await browsing(w, out)
+        await explaining(w, out)
+        await links(w, out)
+        await settings("37-claude-settings", ClaudeSettings(), out)
+        await settings("38-claude-access", Form { Section("Kurt has no access to Claude yet") { ClaudeAccessForm() } }.formStyle(.grouped), out)
 
         NSApp.appearance = NSAppearance(named: .darkAqua)
         w.open("kurt-example/paper.tex")
@@ -418,14 +573,15 @@ enum Snapshots {
         found.reflectScrolledClipView(found.contentView)
     }
 
-    /// The window as the screen shows it, through `screencapture`; failing
-    /// that, as AppKit draws it (which leaves web and PDF views blank).
-    private static func shoot(_ name: String, _ out: URL) {
+    /// The window as the screen shows it, through `screencapture`, or the
+    /// whole `screen`; failing that, as AppKit draws it (which leaves web and
+    /// PDF views blank).
+    private static func shoot(_ name: String, _ out: URL, screen: Bool = false) {
         guard let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) else { return }
         let file = out.appendingPathComponent("shot-\(name).png")
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        p.arguments = ["-x", "-o", "-l\(window.windowNumber)", file.path]
+        p.arguments = screen ? ["-x", file.path] : ["-x", "-o", "-l\(window.windowNumber)", file.path]
         try? p.run()
         p.waitUntilExit()
         if FileManager.default.fileExists(atPath: file.path) { return }

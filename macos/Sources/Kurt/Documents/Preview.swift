@@ -53,6 +53,8 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
     }
 
     func sync(line: Int, force: Bool = false) { call("sync", [.number(Double(line)), .bool(force)]) }
+    /// Goes back to what was read.
+    func turn(to line: Int, part: Double) { call("turn", [.number(Double(line)), .number(part)]) }
     func badges(_ list: JSON) { call("badges", [list]) }
     func lexicon(_ lex: JSON) { call("lexicon", [lex]) }
 
@@ -70,15 +72,13 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
 
     /// Links in the page open in the browser, not in the pane.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-            NSWorkspace.shared.open(url)
-            return .cancel
-        }
-        return .allow
+        guard navigationAction.navigationType == .linkActivated else { return .allow }
+        if let url = Address.web(navigationAction.request.url) { NSWorkspace.shared.open(url) }
+        return .cancel
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url { NSWorkspace.shared.open(url) }
+        if let url = Address.web(navigationAction.request.url) { NSWorkspace.shared.open(url) }
         return nil
     }
 }

@@ -6,6 +6,7 @@
 //
 //   render(text, bib, base)   typeset the source; `base` resolves images
 //   sync(line, force)         show where the cursor is
+//   turn(line, part)          go back, at once, to what was read
 //   badges(list)              verdicts beside statements: {line, cls, id, title}
 //   lexicon(lex)              the concepts to recognise under the pointer
 //
@@ -17,6 +18,8 @@
 //   {type: "concept", id}                a click on a recognised term
 //   {type: "hover", id, x, y, w, h}      the pointer rests on a term
 //   {type: "unhover"}
+//   {type: "read", line, part}           what is read now: the block of a line,
+//                                        and how far down it; line 0 at the top
 //   {type: "rendered", outline, ms, labels, macros}
 
 import "katex/dist/katex.min.css";
@@ -153,18 +156,26 @@ function paintBadges(): void {
 // height: a paragraph is added, or the pane gets narrower and the lines break
 // anew. Here what is looked at stays where it is.
 
-/** The point `part` of the way down `block` is `y` pixels down the window. */
-let held: { block: HTMLElement; part: number; y: number } | null = null;
+/** The point `part` of the way down `block` is `y` pixels down the window, or
+ *  where it is read: two fifths down, however high the window gets. */
+interface Place {
+  block: HTMLElement;
+  part: number;
+  y: number | null;
+}
+let held: Place | null = null;
 /** Until when the page is on its way to what is held. */
 let arrival = 0;
 /** Where the page was put last by this code. */
 let put = -1;
 
 const underway = () => performance.now() < arrival;
+const eyes = () => window.innerHeight * 0.4;
 
-function hold(y: number): void {
+/** What is `y` pixels down the window. */
+function at(y: number): Place | null {
   const kids = paper.children;
-  if (!kids.length) return void (held = null);
+  if (!kids.length) return null;
   let [from, to] = [0, kids.length - 1];
   while (from < to) {
     const mid = (from + to + 1) >> 1;
@@ -173,7 +184,7 @@ function hold(y: number): void {
   }
   const block = kids[from] as HTMLElement;
   const r = block.getBoundingClientRect();
-  held = { block, part: r.height ? (y - r.top) / r.height : 0, y };
+  return { block, part: r.height ? (y - r.top) / r.height : 0, y };
 }
 
 function jump(by: number): void {
@@ -184,35 +195,60 @@ function jump(by: number): void {
 function keep(): void {
   if (!held?.block.isConnected) return;
   const r = held.block.getBoundingClientRect();
-  jump(r.top + held.part * r.height - Math.min(held.y, window.innerHeight - 40));
+  jump(r.top + held.part * r.height - Math.min(held.y ?? eyes(), window.innerHeight - 40));
 }
 
 window.addEventListener("resize", keep);
 document.fonts.addEventListener("loadingdone", keep);
 paper.addEventListener("load", keep, true);
 window.addEventListener("wheel", () => (arrival = 0), { passive: true });
-window.addEventListener("pointerdown", (e) => ((arrival = 0), hold(e.clientY)));
+window.addEventListener("pointerdown", (e) => ((arrival = 0), (held = at(e.clientY))));
 window.addEventListener(
   "scroll",
   () => {
     clearHover();
+    tell();
     if (underway() || Math.abs(window.scrollY - put) < 1) return;
     // Whoever is at the top of the page stays there.
-    if (window.scrollY <= 0) held = null;
-    else hold(window.innerHeight * 0.4);
+    held = window.scrollY <= 0 ? null : at(eyes());
   },
   { passive: true },
 );
 
+let telling = 0;
+/** Says what is read, once the page stands still. */
+function tell(): void {
+  clearTimeout(telling);
+  telling = window.setTimeout(() => {
+    const place = at(eyes());
+    if (place) post({ type: "read", line: window.scrollY > 0 ? Number(place.block.dataset.l) : 0, part: place.part });
+  }, 200);
+}
+
+function turn(line: number, part: number): void {
+  const block = outer(line);
+  if (!block) return;
+  arrival = 0;
+  held = { block, part, y: null };
+  keep();
+}
+
 // --- where the cursor is
 
 let flashTimer = 0;
-function blockAt(line: number): HTMLElement | null {
+/** The last block that starts on `line` or before it. */
+function outer(line: number): HTMLElement | null {
   let best: HTMLElement | null = null;
   for (const b of paper.children as HTMLCollectionOf<HTMLElement>) {
     if (Number(b.dataset.l) <= line) best = b;
     else break;
   }
+  return best;
+}
+
+/** The smallest part of the page that `line` is in. */
+function blockAt(line: number): HTMLElement | null {
+  const best = outer(line);
   if (!best) return null;
   let inner = best;
   for (const n of best.querySelectorAll<HTMLElement>("[data-l]")) if (Number(n.dataset.l) <= line && Number(n.dataset.e) >= line) inner = n;
@@ -328,6 +364,7 @@ paper.addEventListener("mouseleave", () => {
 window.kurt = {
   render,
   sync,
+  turn,
   badges(list: Badge[]) {
     badgeList = list;
     paintBadges();
