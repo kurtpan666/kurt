@@ -69,13 +69,16 @@ public final class TextFile {
 
     public private(set) var path: String
     public private(set) var text = ""
-    /// The text as it was when the editor and the file last said the same.
+    /// The text that the editor and the file have in common: what differs
+    /// from it here was typed since.
     private var was = ""
+    /// The version of the file that says exactly that. None when the file
+    /// says more, which the next write must not go over.
     private var version = ""
     private var encoding = "utf-8"
     private var gone = false
-    /// The text of a write whose answer is still to come.
-    private var sent: String?
+    /// A write on its way, and the text it brings.
+    private var sent: (request: Request, text: String)?
     private var last: Task<Void, Never>?
     private let engine: Engine
 
@@ -129,20 +132,16 @@ public final class TextFile {
     /// The file was thrown away, and the text with it.
     public func discard() { gone = true }
 
-    /// Writes what was typed without waiting for anything else, as when the
-    /// application ends.
+    /// Writes what was typed before it returns, as when the application ends.
     public func saveNow() throws {
+        if let (request, mine) = sent {
+            sent = nil
+            let reply = request.wait()
+            if reply.ok { settle(try Engine.check(reply), mine) }
+        }
         guard unsaved else { return }
         let mine = text
         var reply = engine.call("PUT", place, body: Data(mine.utf8))
-        if reply.status == 409, let sent {
-            // The last write may have come through without its answer.
-            let there = engine.call("GET", Engine.uri("/api/fs/read", ["path": path, "text": "true"]))
-            if there.ok, same(there.text, sent) {
-                version = there.headers["x-kurt-version"] ?? ""
-                reply = engine.call("PUT", place, body: Data(mine.utf8))
-            }
-        }
         if reply.status == 409 {
             reply = engine.call("POST", "/api/fs/merge", headers: Self.json, body: question(mine, .aside))
         }
@@ -175,12 +174,21 @@ public final class TextFile {
         return try await now.value
     }
 
+    /// The answer to a write of `mine`, or nothing when `saveNow` has seen to
+    /// it.
+    private func send(_ mine: String, _ method: String, _ uri: String, _ body: Data, headers: [String: String] = [:]) async -> Reply? {
+        let request = engine.start(method, uri, headers: headers, body: body)
+        sent = (request, mine)
+        let reply = await request.reply
+        guard sent?.request === request else { return nil }
+        sent = nil
+        return reply
+    }
+
     private func write(_ choice: Choice?) async throws -> Outcome {
         guard unsaved else { return .settled }
         let mine = text
-        sent = mine
-        let reply = await engine.send("PUT", place, body: Data(mine.utf8))
-        sent = nil
+        guard let reply = await send(mine, "PUT", place, Data(mine.utf8)) else { return .settled }
         if reply.status == 409 { return try await merge(choice) }
         settle(try Engine.check(reply), mine)
         return .settled
@@ -196,31 +204,30 @@ public final class TextFile {
         while true {
             while busy() { try await Task.sleep(nanoseconds: 100_000_000) }
             let mine = text
-            let reply = await engine.send("POST", "/api/fs/merge", headers: Self.json, body: question(mine, choice))
+            guard let reply = await send(mine, "POST", "/api/fs/merge", question(mine, choice), headers: Self.json) else { return .settled }
             if reply.status == 409 { return .clash }
             let answer = try Engine.check(reply)
+            settle(answer, mine)
+            if let path = answer["aside"].string { return .aside(path) }
             let edits = TextEdit.list(answer["edits"])
-            if let path = answer["aside"].string {
-                settle(answer, mine)
-                return .aside(path)
-            }
-            if edits.isEmpty || (same(text, mine) && !busy()) {
-                let both = TextEdit.apply(edits, to: mine)
-                settle(answer, both)
-                if !edits.isEmpty {
-                    text = both
-                    onEdits(edits)
-                }
+            if edits.isEmpty { return .settled }
+            if same(text, mine) && !busy() {
+                text = TextEdit.apply(edits, to: mine)
+                was = text
+                version = answer["version"].str
+                onEdits(edits)
                 return .settled
             }
-            // More was typed meanwhile, on top of what the file has by now.
-            settle(answer, mine)
+            // More was typed meanwhile: once again, with that.
         }
     }
 
-    private func settle(_ answer: JSON, _ text: String) {
-        was = text
-        version = answer["version"].str
+    /// Takes note of what came of a write. The file says `mine` now; if it
+    /// says more, the editor has yet to take that in.
+    private func settle(_ answer: JSON, _ mine: String) {
+        was = mine
+        let more = !answer["edits"].array.isEmpty || !answer["aside"].isNull
+        version = more ? "" : answer["version"].str
         encoding = answer["encoding"].string ?? encoding
         if let lacked = answer["lacked"].string { onConverted(lacked) }
     }

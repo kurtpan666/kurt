@@ -118,14 +118,28 @@ final class TextFileTests: XCTestCase {
             file.typed("7\n\(n)\nlast\n")
             try file.saveNow()
             XCTAssertEqual(try String(contentsOf: moved, encoding: .utf8), "7\n\(n)\nlast\n")
+            // Should it go on, the answer that comes now is out of date.
             _ = try await save.value
+            XCTAssertFalse(file.unsaved)
+        }
+        // What is on its way was taken back.
+        let kept = file.text
+        for n in 0..<8 {
+            file.typed(kept + "\(n)\n")
+            let save = Task { try await file.save() }
+            for _ in 0..<n { await Task.yield() }
+            file.typed(kept)
+            try file.saveNow()
+            _ = try await save.value
+            XCTAssertEqual(try String(contentsOf: moved, encoding: .utf8), kept)
+            XCTAssertFalse(file.unsaved)
         }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: moved.deletingLastPathComponent().path), ["a.tex"])
 
         // Text that cannot go where it belongs is not lost.
         file.typed("8\n")
-        let kept = try file.rescue()
-        XCTAssertEqual(try String(contentsOf: kept, encoding: .utf8), "8\n")
+        let rescued = try file.rescue()
+        XCTAssertEqual(try String(contentsOf: rescued, encoding: .utf8), "8\n")
         XCTAssertFalse(file.unsaved)
 
         // What was thrown away does not come back.
@@ -135,6 +149,35 @@ final class TextFileTests: XCTestCase {
         try await file.save()
         try file.saveNow()
         XCTAssertFalse(FileManager.default.fileExists(atPath: moved.path))
+    }
+
+    /// The application ends while what was typed and what another program
+    /// wrote are being brought together, and more is typed by then.
+    @MainActor
+    func testEndingInTheMiddleOfAMerge() async throws {
+        let (engine, folder) = try await desk()
+        let url = folder.appendingPathComponent("a.tex")
+        let lines = (1...9).map { "\($0)\n" }.joined()
+        for n in 0..<20 {
+            try Data(lines.utf8).write(to: url, options: .atomic)
+            let file = TextFile(path: "a.tex", engine: engine)
+            _ = try await file.load()
+            try Data((lines + "theirs\n").utf8).write(to: url, options: .atomic)
+            file.typed("mine\n" + lines)
+            let save = Task { try await file.save() }
+            try await Task.sleep(nanoseconds: UInt64(n) * 60_000)
+            file.typed(file.text.replacingOccurrences(of: "mine\n", with: "mine\nmore\n"))
+            try file.saveNow()
+            let both = "mine\nmore\n" + lines + "theirs\n"
+            XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), both, "after \(n)")
+            // Should it go on, the two agree again.
+            _ = try await save.value
+            let outcome = try await file.refresh()
+            XCTAssertEqual(outcome, .settled)
+            XCTAssertEqual(file.text, both, "after \(n)")
+            XCTAssertFalse(file.unsaved)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["a.tex"])
     }
 
     @MainActor

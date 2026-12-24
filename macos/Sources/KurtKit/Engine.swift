@@ -29,6 +29,34 @@ public struct Reply: Sendable {
     public func json() throws -> JSON { try JSON(data: body) }
 }
 
+/// A request on its way. Its answer can be awaited, and it can be waited for
+/// where nothing can be awaited any more, as when the application ends.
+final class Request: @unchecked Sendable {
+    private let group = DispatchGroup()
+    private var answer = Reply(status: 500, headers: [:], body: Data())
+
+    init(on queue: DispatchQueue, _ work: @escaping @Sendable () -> Reply) {
+        group.enter()
+        queue.async {
+            self.answer = work()
+            self.group.leave()
+        }
+    }
+
+    func wait() -> Reply {
+        group.wait()
+        return answer
+    }
+
+    var reply: Reply {
+        get async {
+            await withCheckedContinuation { cont in
+                group.notify(queue: .global(qos: .userInitiated)) { cont.resume(returning: self.answer) }
+            }
+        }
+    }
+}
+
 /// Kurt's engine for one workspace folder, linked into the application.
 ///
 /// Requests go to the engine's API (`GET /api/status`, `POST /api/ask`, ...)
@@ -110,6 +138,11 @@ public final class Engine: @unchecked Sendable {
         await withCheckedContinuation { cont in
             Engine.queue.async { cont.resume(returning: self.call(method, uri, headers: headers, body: body)) }
         }
+    }
+
+    /// Sends a request whose answer can be waited for as well.
+    func start(_ method: String, _ uri: String, headers: [String: String] = [:], body: Data? = nil) -> Request {
+        Request(on: Engine.queue) { self.call(method, uri, headers: headers, body: body) }
     }
 
     /// Sends a request and reads a JSON answer; an error status throws.
