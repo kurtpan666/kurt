@@ -201,6 +201,42 @@ pub fn lex(src: &str) -> Vec<Token<'_>> {
     out
 }
 
+/// The source without its comments, which are not for the readers of the
+/// document.
+pub fn without_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut before = Kind::Par;
+    // Inside of `\url{` a percent sign is one, and what it begins no comment.
+    let (mut address, mut none) = (false, false);
+    for t in lex(src) {
+        let text = &src[t.start..t.end];
+        // The line break after a comment comes as a comment without a text.
+        none = address || (none && t.kind == Kind::Comment(""));
+        match t.kind {
+            Kind::Comment(_) if none => {
+                out.push_str(text);
+                address &= !text.contains('}');
+            }
+            Kind::Comment(_) => {
+                // `\foo%` and `bar` on the next line are not `\foobar`.
+                if matches!(before, Kind::Cmd(name) if name.ends_with(|c: char| c.is_ascii_alphabetic())) {
+                    out.push(' ');
+                }
+            }
+            // The comment before it took one of its line breaks.
+            Kind::Par if text.matches('\n').count() < 2 => out.push_str("\n\n"),
+            _ => out.push_str(text),
+        }
+        address = match (before, t.kind) {
+            (Kind::Cmd("url" | "href" | "nolinkurl" | "path"), Kind::Open) => true,
+            (_, Kind::Close | Kind::Par) => false,
+            _ => address,
+        };
+        before = t.kind;
+    }
+    out
+}
+
 /// If `src[at..]` is `{word}` (optionally after spaces), returns the word and
 /// the offset just past the closing brace.
 fn brace_word(src: &str, at: usize) -> Option<(&str, usize)> {
@@ -273,6 +309,19 @@ mod tests {
             at = t.end;
         }
         assert_eq!(at, src.len());
+    }
+
+    #[test]
+    fn comments_go_and_nothing_else_does() {
+        assert_eq!(without_comments("a% one\n  b\n% a line\nc \\% d"), "ab\nc \\% d");
+        assert_eq!(without_comments("\\foo% one\nbar"), "\\foo bar");
+        assert_eq!(without_comments("a % one\n\nb"), "a \n\nb");
+        assert_eq!(without_comments("\\url{http://a.b/c%20d} e % f\ng"), "\\url{http://a.b/c%20d} e % f\ng");
+        assert_eq!(without_comments("\\url{http://a.b} e % f\ng"), "\\url{http://a.b} e g");
+        assert_eq!(
+            without_comments("\\verb|%| and\n\\begin{verbatim}\n% kept\n\\end{verbatim}"),
+            "\\verb|%| and\n\\begin{verbatim}\n% kept\n\\end{verbatim}"
+        );
     }
 
     #[test]

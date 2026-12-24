@@ -1,10 +1,12 @@
-//! The optional oracle: Claude proposes queries, Kurt checks them.
+//! Questions that Kurt cannot read: Claude proposes queries, Kurt checks
+//! them.
 
 use std::collections::BTreeSet;
 
 use axum::Json;
 use axum::extract::State;
 use kurt_kb::reason;
+use kurt_oracle::OracleError;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -35,21 +37,20 @@ fn vocabulary(kb: &kurt_kb::KnowledgeBase) -> String {
 }
 
 pub async fn propose(State(s): State<Shared>, Json(b): Json<OracleBody>) -> ApiResult<Value> {
-    let Some(oracle) = s.oracle.clone() else {
-        return Err(ApiError::Unavailable(
-            "the oracle is not configured: start Kurt with ANTHROPIC_API_KEY set".into(),
-        ));
+    let Some(oracle) = super::claude::answers(&s) else {
+        return Err(ApiError::Unavailable("Kurt is not to ask Claude about questions; see the settings".into()));
     };
     if b.question.trim().is_empty() || b.question.len() > 8000 {
         return Err(ApiError::BadRequest("ask a question of at most 8000 characters".into()));
     }
     let kb = s.kb.clone();
+    let words = vocabulary(&kb);
+    let proposals = oracle.propose(&b.question, &words).await.map_err(|e| match e {
+        OracleError::Connection(_) | OracleError::Busy(_) => ApiError::Unavailable(e.to_string()),
+        other => ApiError::bad(other),
+    })?;
     blocking(move || {
-        let proposals = oracle.propose(&b.question, &vocabulary(&kb)).map_err(|e| match e {
-            kurt_oracle::OracleError::Http(_) => ApiError::Unavailable(e.to_string()),
-            other => ApiError::bad(other),
-        })?;
-        // Nothing the oracle says is reported as true: every proposal is
+        // Nothing that Claude says is reported as true: every proposal is
         // run, and only kernel-checked answers count.
         let checked: Vec<Value> = proposals
             .proposals
@@ -62,7 +63,7 @@ pub async fn propose(State(s): State<Shared>, Json(b): Json<OracleBody>) -> ApiR
                 Err(e) => json!({ "proposal": p, "status": "invalid", "error": e.to_string() }),
             })
             .collect();
-        Ok(Json(json!({ "model": oracle.model, "results": checked, "missing_concepts": proposals.missing_concepts })))
+        Ok(Json(json!({ "model": oracle.model(), "results": checked, "missing_concepts": proposals.missing_concepts })))
     })
     .await
 }

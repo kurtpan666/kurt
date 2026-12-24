@@ -80,6 +80,12 @@ pub fn extract(pdf: &[u8]) -> Result<ExtractedText, ExtractError> {
     }
 }
 
+/// How many pages a PDF has, also one without any text.
+pub fn page_count(pdf: &[u8]) -> Result<usize, String> {
+    let start = pdf.windows(5).take(1024).position(|w| w == b"%PDF-").ok_or("not a PDF file")?;
+    crate::file::open(&pdf[start..]).map(|doc| doc.get_pages().len())
+}
+
 fn own(pdf: &[u8]) -> Result<ExtractedText, String> {
     let doc = crate::file::open(pdf)?;
     let layout = crate::arrange::layout(crate::glyphs::pages(&doc)?);

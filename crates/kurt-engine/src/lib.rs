@@ -14,6 +14,7 @@
 pub mod api;
 pub mod downloads;
 pub mod error;
+pub mod explain;
 pub mod layout;
 pub mod memo;
 pub mod merge;
@@ -90,6 +91,7 @@ pub struct Library {
     pub tools: Mutex<Option<Vec<ToolStatus>>>,
     /// Installed TeX engines.
     pub engines: OnceLock<Vec<kurt_tex::Engine>>,
+    claude: OnceLock<Mutex<api::claude::Claude>>,
 }
 
 impl Library {
@@ -120,7 +122,19 @@ impl Library {
             atlas: OnceLock::new(),
             tools: Mutex::new(None),
             engines: OnceLock::new(),
+            claude: OnceLock::new(),
         })
+    }
+
+    /// Kurt's access to Claude, looked for on first use.
+    pub(crate) fn claude(&self) -> &Mutex<api::claude::Claude> {
+        self.claude.get_or_init(|| Mutex::new(api::claude::Claude::from_env()))
+    }
+
+    /// Gives Kurt a way to Claude other than that of the environment, as for
+    /// tests.
+    pub fn reach_claude_with(&self, oracle: kurt_oracle::Oracle) {
+        self.claude().lock().unwrap_or_else(PoisonError::into_inner).reach_with(oracle);
     }
 
     /// Waits for the turn to change the corpus. A request that failed on its
@@ -166,8 +180,8 @@ pub struct AppState {
     pub memo: memo::Memo,
     /// Their `.bib` files.
     pub shelf: shelf::Shelf,
-    /// The optional language-model oracle (proposals only, never trusted).
-    pub oracle: Option<kurt_oracle::Oracle>,
+    /// The explanation that Claude writes, or the last one it wrote.
+    pub explaining: Mutex<Option<api::claude::Job>>,
     pub config: Config,
 }
 
@@ -189,7 +203,7 @@ pub fn load_state(config: Config) -> anyhow::Result<AppState> {
         workspace,
         memo: memo::Memo::new(12),
         shelf: shelf::Shelf::default(),
-        oracle: kurt_oracle::Oracle::from_env(),
+        explaining: Mutex::new(None),
         config,
     })
 }

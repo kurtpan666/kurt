@@ -37,7 +37,7 @@ use sha2::{Digest, Sha256};
 pub use claims::{Claim, extract_claim};
 pub use critique::{AdviceItem, CheckStatus, ClaimCheck, ClaimReport, Direction};
 pub use explain::{Explanation, Footing, Reading};
-pub use extract::{ExtractError, ExtractedText, PdfMeta, extract, has_pdftotext};
+pub use extract::{ExtractError, ExtractedText, PdfMeta, extract, has_pdftotext, page_count};
 pub use games::{GameSketch, SketchCheck, game_names};
 pub use segment::{Anchor, BibEntry, Element, ElementKind, ProofBlock, Section, Structure, segment};
 pub use tex::{analyze_tex, structure_of};

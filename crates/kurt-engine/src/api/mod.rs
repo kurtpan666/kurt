@@ -2,6 +2,7 @@
 
 pub mod atlas;
 pub mod cite;
+pub mod claude;
 pub mod corpus;
 pub mod evidence;
 pub mod formal;
@@ -18,9 +19,9 @@ use serde_json::Value;
 
 use crate::Shared;
 
-/// What the interface shows about the optional language-model oracle.
+/// Who answers a question that Kurt cannot read, if the person allows it.
 pub fn oracle_status(s: &Shared) -> Value {
-    s.oracle.as_ref().map(|o| o.describe()).unwrap_or(Value::Null)
+    claude::answers(s).map(|o| o.describe()).unwrap_or(Value::Null)
 }
 
 pub fn routes() -> Router<Shared> {
@@ -63,6 +64,13 @@ pub fn routes() -> Router<Shared> {
         .route("/api/ask/evidence", post(evidence::evidence))
         .route("/api/ask/settle", post(evidence::settle))
         .route("/api/oracle", post(oracle::propose))
+        // Claude, if the person wants it.
+        .route("/api/claude", get(claude::access).put(claude::set_access))
+        .route("/api/claude/check", post(claude::check))
+        .route("/api/explain/plan", post(claude::plan))
+        .route("/api/explain/start", post(claude::start))
+        .route("/api/explain/state", get(claude::state))
+        .route("/api/explain/stop", post(claude::stop))
         .route("/api/proof/graph", post(kb::proof_graph_handler))
         .route("/api/proof/check", post(kb::check_certificate))
         .route("/api/proof/export", post(kb::export_certificate))

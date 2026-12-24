@@ -50,7 +50,7 @@ Nothing else is needed to read papers, to ask, or to see a paper typeset. TeX en
 
 ### Building it
 
-Kurt for macOS needs Xcode 16 or later, Rust 1.88 or later with the `aarch64-apple-darwin` target, and Node 22 for the typeset preview. One script builds the engine, the preview and the application, and makes the disk image:
+Kurt for macOS needs Xcode 16 or later, Rust 1.94.1 or later with the `aarch64-apple-darwin` target, and Node 22 for the typeset preview. One script builds the engine, the preview and the application, and makes the disk image:
 
 ```bash
 macos/scripts/build-app.sh
