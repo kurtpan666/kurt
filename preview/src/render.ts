@@ -667,7 +667,11 @@ export class Renderer {
       case "IEEEproof": {
         const o = this.opt(a);
         const head = o ? this.inline(o[0], o[1]) : "Proof";
-        return `<div class="proof"><span class="proof-head">${head}.</span> ${this.inner(o ? o[2] : a, b)}<span class="qed">□</span></div>`;
+        const body = this.inner(o ? o[2] : a, b);
+        const box = `<span class="qed">□</span>`;
+        // On the last line of the text, as in print, if it ends with text.
+        const boxed = body.endsWith("</p>") ? `${body.slice(0, -"</p>".length)}${box}</p>` : body + box;
+        return `<div class="proof"><span class="proof-head">${head}.</span> ${boxed}</div>`;
       }
       case "abstract":
         return `<section class="abstract"><h6>Abstract</h6>${this.inner(a, b)}</section>`;

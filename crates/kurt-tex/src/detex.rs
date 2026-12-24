@@ -128,16 +128,14 @@ pub fn source<'a>(src: &'a str, toks: &[Token<'_>], r: &std::ops::Range<usize>) 
 /// Converts LaTeX source to plain text.
 pub fn detex(src: &str, ctx: &Context) -> String {
     let toks = lex(src);
-    let mut out = String::with_capacity(src.len());
-    text_mode(src, &toks, 0..toks.len(), ctx, 0, &mut out);
-    tidy(&out)
+    detex_tokens(src, &toks, 0..toks.len(), ctx)
 }
 
 /// Converts the tokens `range` of `src`.
 pub fn detex_tokens(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: &Context) -> String {
     let mut out = String::with_capacity(64);
     text_mode(src, toks, range, ctx, 0, &mut out);
-    tidy(&out)
+    tidy(&settle(out))
 }
 
 /// Converts mathematics (the inside of `$...$`).
@@ -145,7 +143,7 @@ pub fn detex_math(src: &str, ctx: &Context) -> String {
     let toks = lex(src);
     let mut out = String::new();
     math_mode(src, &toks, 0..toks.len(), ctx, 0, &mut out);
-    tidy(&out)
+    tidy(&settle(out))
 }
 
 /// Text that may carry some LaTeX, the way titles, abstracts and comments on
@@ -1192,13 +1190,13 @@ fn math_fine(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: 
                 match s.chars().next() {
                     None => {}
                     Some(c) if c.is_whitespace() => out.push(' '),
-                    Some(c @ ('^' | '_')) => {
-                        out.push(c);
-                        if let Some((r, next)) = read_arg(toks, i).filter(|(_, next)| *next <= end) {
-                            script(src, toks, r, ctx, depth, out);
+                    Some(c @ ('^' | '_')) => match read_arg(toks, i).filter(|(_, next)| *next <= end) {
+                        Some((r, next)) => {
+                            script(c, &math_arg(src, toks, r, ctx, depth), out);
                             i = next;
                         }
-                    }
+                        None => out.push(c),
+                    },
                     Some('&' | '~') => out.push(' '),
                     Some('\'') => out.push('′'),
                     Some(c) => out.push(c),
@@ -1238,22 +1236,57 @@ fn math_fine(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: 
 fn math_arg(src: &str, toks: &[Token<'_>], r: std::ops::Range<usize>, ctx: &Context, depth: u8) -> String {
     let mut inner = String::new();
     math_fine(src, toks, r, ctx, depth, &mut inner);
-    tidy(&inner)
+    tidy(&settle(inner))
 }
 
 fn is_atom(s: &str) -> bool {
     s.chars().count() <= 1 || s.chars().all(|c| c.is_alphanumeric())
 }
 
-fn script(src: &str, toks: &[Token<'_>], r: std::ops::Range<usize>, ctx: &Context, depth: u8, out: &mut String) {
-    let inner = math_arg(src, toks, r, ctx, depth);
-    if is_atom(&inner) {
-        out.push_str(&inner);
+/// Stands after a script without braces until what follows it is known.
+const SCRIPT_END: char = '\u{E000}';
+
+/// Writes a script: letters and digits as they are, anything else in braces.
+/// Primes are raised by themselves, and an empty script is none.
+fn script(sign: char, inner: &str, out: &mut String) {
+    if inner.is_empty() {
+        return;
+    }
+    if sign == '^' && inner.chars().all(|c| c == '′') {
+        out.push_str(inner);
+        return;
+    }
+    out.push(sign);
+    if inner == "*" {
+        out.push('*');
+    } else if inner.chars().all(char::is_alphanumeric) {
+        out.push_str(inner);
+        out.push(SCRIPT_END);
     } else {
         out.push('{');
-        out.push_str(&inner);
+        out.push_str(inner);
         out.push('}');
     }
+}
+
+/// Puts braces around the scripts that would run into what follows them:
+/// `$n^2m$` is `n^{2}m`, and `$n^2 = m$` stays `n^2 = m`.
+fn settle(s: String) -> String {
+    if !s.contains(SCRIPT_END) {
+        return s;
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != SCRIPT_END {
+            out.push(c);
+        } else if chars.peek().is_some_and(|n| n.is_alphanumeric()) {
+            let run: usize = out.chars().rev().take_while(|c| c.is_alphanumeric()).map(char::len_utf8).sum();
+            out.insert(out.len() - run, '{');
+            out.push('}');
+        }
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1532,7 +1565,17 @@ mod tests {
         assert_eq!(detex("\\^{} and \\~{} and \\'{e}\\'a \\v{s} \\c c", &c), "^ and ~ and éá š ç");
         assert_eq!(
             detex("$\\frac12 + \\frac{a+b}{c} + \\sqrt2 + x^2y + \\log n$", &c),
-            "1/2 + (a+b)/c + √2 + x^2y + log n"
+            "1/2 + (a+b)/c + √2 + x^{2}y + log n"
         );
+    }
+
+    #[test]
+    fn scripts_end_where_they_end() {
+        let c = ctx();
+        let of = |s: &str| detex_math(s, &c);
+        assert_eq!(of("n^2m + x_1y^{2n} \\le 2^\\lambda n"), "n^{2}m + x_{1}y^2n ≤ 2^λ n");
+        assert_eq!(of("\\{0,1\\}^nm, \\Adv{hide}{}(A)"), "{0,1}^{n}m, Adv^hide(A)");
+        assert_eq!(of("G^\\prime, f'', A^\\perp, x^{*}y, x^{a+b}"), "G′, f′′, A^{⊥}, x^*y, x^{a+b}");
+        assert_eq!(of("\\G[1]x + \\G"), "G_{1}x + G_0");
     }
 }

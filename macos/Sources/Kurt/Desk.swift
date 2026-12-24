@@ -29,22 +29,34 @@ struct Desk: View {
     }
 
     private var content: some View {
-        VStack(spacing: 26) {
+        VStack(spacing: 0) {
             Spacer(minLength: 40)
-            KurtMark(size: 56, blink: true)
-                .foregroundStyle(Color.ink)
-            OmniField(model: model, placeholder: "Open a paper, ask a question, or start writing", large: true)
-                .background { DeskCard(radius: 14) }
-                .shadow(color: .black.opacity(0.08), radius: 18, y: 6)
-                .frame(maxWidth: 640)
-            if workspace.recent.filter({ p in workspace.files.contains { $0.path == p } }).isEmpty && model.query.isEmpty {
-                starters
-            } else if model.query.isEmpty {
-                LatestPapers()
+            VStack(spacing: 26) {
+                KurtMark(size: 56, blink: true)
+                    .foregroundStyle(Color.ink)
+                OmniField(model: model, placeholder: "Open a paper, ask a question, or start writing", large: true)
+                    .background { DeskCard(radius: 14) }
+                    .shadow(color: .black.opacity(0.08), radius: 18, y: 6)
                     .frame(maxWidth: 640)
+                if workspace.recent.filter({ p in workspace.files.contains { $0.path == p } }).isEmpty && model.query.isEmpty {
+                    starters
+                } else if model.query.isEmpty {
+                    LatestPapers()
+                        .frame(maxWidth: 640)
+                }
             }
+            .background { clearing }
             Spacer(minLength: 60)
         }
+    }
+
+    /// The map thins out where the mark and the words are.
+    private var clearing: some View {
+        RoundedRectangle(cornerRadius: 90)
+            .fill(Color.paper.opacity(0.94))
+            .padding(-34)
+            .blur(radius: 34)
+            .allowsHitTesting(false)
     }
 
     private var starters: some View {

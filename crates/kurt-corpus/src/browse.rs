@@ -180,6 +180,28 @@ pub fn venue_parts(venue: &str) -> Option<(String, Option<u16>)> {
     })
 }
 
+/// What the names of one venue have in common: "ACM CCS 2026" and "CCS 2026"
+/// are the same conference, and so are "Usenix Security" and "USENIX
+/// Security". First the series, then what tells its editions apart.
+fn venue_key(venue: &str) -> Option<(String, String)> {
+    let (series, _) = venue_parts(venue)?;
+    let edition = venue.trim()[series.len()..].trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let mut series = series.to_lowercase();
+    // A society in front of an acronym adds nothing to it.
+    for society in ["acm ", "ieee ", "iacr "] {
+        if let Some(acronym) = series.strip_prefix(society).filter(|a| a.len() <= 9 && !a.contains(' ')) {
+            series = acronym.to_string();
+        }
+    }
+    let series = match series.as_str() {
+        "sp" | "oakland" | "ieee symposium on security and privacy" | "ieee security and privacy" => "s&p".to_string(),
+        "eurosp" => "euros&p".to_string(),
+        "usenix security symposium" => "usenix security".to_string(),
+        _ => series,
+    };
+    Some((series, edition))
+}
+
 /// Whether a "venue" only says that the paper is a preprint.
 pub fn is_archive(venue: &str) -> bool {
     let v = venue.to_lowercase();
@@ -304,8 +326,9 @@ impl Corpus {
         if except != Except::Venue
             && let Some(v) = &q.venue
         {
-            let matches = p.venue.as_deref().is_some_and(|x| {
-                x.eq_ignore_ascii_case(v) || venue_parts(x).is_some_and(|(series, _)| series.eq_ignore_ascii_case(v))
+            let wanted = venue_key(v);
+            let matches = p.venue.as_deref().and_then(venue_key).is_some_and(|(series, edition)| {
+                wanted.as_ref().is_some_and(|w| w.0 == series && (w.1.is_empty() || w.1 == edition))
             });
             if !matches {
                 return false;
@@ -428,16 +451,22 @@ impl Corpus {
         }));
         tags.sort_by(|a, b| b.count.cmp(&a.count).then(a.name.cmp(&b.name)));
 
-        let mut venues: BTreeMap<String, VenueCount> = BTreeMap::new();
-        for p in under(Except::Venue) {
-            let Some(v) = &p.venue else { continue };
-            let Some((series, year)) = venue_parts(v) else { continue };
-            venues
-                .entry(v.to_lowercase())
-                .or_insert_with(|| VenueCount { name: v.clone(), series, year, count: 0 })
-                .count += 1;
+        // A venue goes by the name most of its papers give it.
+        let mut spellings: BTreeMap<(String, String), BTreeMap<&str, usize>> = BTreeMap::new();
+        for v in under(Except::Venue).filter_map(|p| p.venue.as_deref()) {
+            if let Some(key) = venue_key(v) {
+                *spellings.entry(key).or_default().entry(v.trim()).or_default() += 1;
+            }
         }
-        let mut venues: Vec<VenueCount> = venues.into_values().collect();
+        let mut venues: Vec<VenueCount> = spellings
+            .into_values()
+            .filter_map(|names| {
+                let count = names.values().sum();
+                let name = names.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0)))?.0;
+                let (series, year) = venue_parts(name)?;
+                Some(VenueCount { name: name.to_string(), series, year, count })
+            })
+            .collect();
         venues.sort_by(|a, b| b.year.cmp(&a.year).then(b.count.cmp(&a.count)).then(a.name.cmp(&b.name)));
 
         let mut years: BTreeMap<u16, usize> = BTreeMap::new();
@@ -698,6 +727,37 @@ mod tests {
         assert_eq!(venue_parts("Journal of Cryptology"), Some(("Journal of Cryptology".into(), None)));
         assert_eq!(venue_parts("IACR Cryptology ePrint Archive"), None);
         assert_eq!(venue_parts(" "), None);
+    }
+
+    #[test]
+    fn one_venue_by_any_of_its_names() {
+        let same = |a: &str, b: &str| venue_key(a).is_some() && venue_key(a) == venue_key(b);
+        assert!(same("ACM CCS 2026", "CCS 2026"));
+        assert!(same("Usenix Security 2026", "USENIX Security Symposium 2026"));
+        assert!(same("IEEE S&P 2021", "S&P, 2021"));
+        assert!(same("IEEE Symposium on Security and Privacy 2021", "Oakland 2021"));
+        assert!(!same("CCS 2026", "CCS 2025"));
+        assert!(!same("TCC 2016-A", "TCC 2016-B"));
+        assert!(!same("IEEE Transactions on Computers", "ACM Transactions on Computers"));
+
+        let paper = |id: &str, venue: &str| Paper {
+            id: id.into(),
+            title: format!("On {id}"),
+            venue: Some(venue.into()),
+            ..Paper::default()
+        };
+        let mut c = Corpus::default();
+        c.merge(vec![paper("a", "ACM CCS 2026"), paper("b", "CCS 2026"), paper("c", "ACM CCS 2026")]);
+        let find = |venue: &str| {
+            let q = SearchQuery { venue: Some(venue.into()), facets: true, ..SearchQuery::default() };
+            c.search(None, &q)
+        };
+        let r = find("CCS 2026");
+        assert_eq!(r.total, 3);
+        let venues = r.facets.unwrap().venues;
+        assert_eq!((venues.len(), venues[0].name.as_str(), venues[0].count), (1, "ACM CCS 2026", 3));
+        assert_eq!(find("CCS").total, 3);
+        assert_eq!(find("CCS 2025").total, 0);
     }
 
     #[test]

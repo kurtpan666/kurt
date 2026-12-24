@@ -20,7 +20,7 @@ struct Mark: Equatable {
 /// What a document holds on to of its editor: the text, the cursor, the
 /// marks; and what the editor tells it.
 @MainActor
-final class EditorController: NSObject, NSTextViewDelegate {
+final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDelegate {
     private(set) var textView: KurtTextView?
     private var initialText: String
     let ext: String
@@ -188,6 +188,7 @@ final class EditorController: NSObject, NSTextViewDelegate {
     func makeView() -> NSScrollView {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
+        layout.delegate = self
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
@@ -211,10 +212,11 @@ final class EditorController: NSObject, NSTextViewDelegate {
         tv.isContinuousSpellCheckingEnabled = false
         tv.smartInsertDeleteEnabled = false
         tv.textContainerInset = NSSize(width: 10, height: 14)
-        let font = Fonts.mono(13)
+        let font = Self.font
         tv.font = font
         let para = NSMutableParagraphStyle()
-        para.lineHeightMultiple = 1.18
+        para.minimumLineHeight = Self.row.height
+        para.maximumLineHeight = Self.row.height
         tv.defaultParagraphStyle = para
         tv.typingAttributes = [.font: font, .foregroundColor: Palette.ink, .paragraphStyle: para]
         tv.backgroundColor = Palette.paper
@@ -239,8 +241,34 @@ final class EditorController: NSObject, NSTextViewDelegate {
         return scroll
     }
 
+    private static let font = Fonts.mono(13)
+
+    /// Every line is as high as the others, in whole points, whatever fonts
+    /// its letters come from, and the letters stand in its middle: what hangs
+    /// below them stays within the line and is not cut when only the next
+    /// line is drawn again.
+    private static let row: (height: CGFloat, baseline: CGFloat) = {
+        let letters = font.ascender - font.descender
+        let height = (letters * 1.2).rounded(.up)
+        return (height, ((height - letters) / 2 + font.ascender).rounded())
+    }()
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+        lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+        baselineOffset: UnsafeMutablePointer<CGFloat>,
+        in textContainer: NSTextContainer,
+        forGlyphRange glyphRange: NSRange
+    ) -> Bool {
+        lineFragmentRect.pointee.size.height = Self.row.height
+        lineFragmentUsedRect.pointee.size.height = Self.row.height
+        baselineOffset.pointee = Self.row.baseline
+        return true
+    }
+
     private var italicFont: NSFont {
-        NSFontManager.shared.convert(Fonts.mono(13), toHaveTrait: .italicFontMask)
+        NSFontManager.shared.convert(Self.font, toHaveTrait: .italicFontMask)
     }
 
     func highlightAll() {

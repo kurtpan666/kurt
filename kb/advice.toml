@@ -48,7 +48,7 @@ refs = ["BS23", "CS98"]
 title = "Hybrid arguments cost a factor of the number of hybrids"
 severity = "info"
 category = "tightness"
-text = "With k hybrids the triangle inequality bounds the total advantage by the sum of neighbouring advantages, which a single reduction realises by guessing the step (a loss of k). Check that k is polynomial, and use the Games tab to keep the bookkeeping machine-checked."
+text = "With k hybrids the triangle inequality bounds the total advantage by the sum of neighbouring advantages, which a single reduction realises by guessing the step (a loss of k). Check that k is polynomial; written as a .hop file, the hops are added up exactly by Kurt."
 refs = ["GM84", "Gol01"]
 
 [complexity_leveraging_loss]
@@ -195,7 +195,7 @@ refs = []
 title = "{0} has been formalised in {1}"
 severity = "info"
 category = "formalization"
-text = "There is an existing machine-checked development of {0} in {1}. Reusing its definitions saves effort and makes your formalisation comparable; Kurt can generate a skeleton for {1} from the Formalize tab."
+text = "There is an existing machine-checked development of {0} in {1}. Reusing its definitions saves effort and makes your formalisation comparable."
 refs = []
 
 [uc_needs_setup]

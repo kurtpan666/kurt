@@ -36,6 +36,12 @@ test("the example paper renders with numbers and references", () => {
   assert.match(paper.split("\n")[thm.line - 1], /\\begin\{theorem\}\\label\{thm:naor\}/);
 });
 
+test("the box of a proof stands on its last line", () => {
+  const html = (s: string) => new Renderer().render(s).blocks.map((b) => b.html).join("");
+  assert.match(html("\\begin{proof}\nOne.\n\nTwo.\n\\end{proof}"), /Two\.\s*<span class="qed">□<\/span><\/p><\/div>$/);
+  assert.match(html("\\begin{proof}\nAs\n\\[ a = b \\]\n\\end{proof}"), /<\/div><span class="qed">□<\/span><\/div>$/);
+});
+
 test("small things", () => {
   const r = new Renderer();
   const one = (s: string) => r.render(s).blocks.map((b) => b.html).join("");

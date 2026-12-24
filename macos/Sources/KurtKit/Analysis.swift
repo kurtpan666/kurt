@@ -46,7 +46,8 @@ private struct Hyperlink {
             // What ends the sentence does not belong to the address.
             var end = whole.upperBound
             while end > whole.lowerBound, let last = s[whole.lowerBound..<end].last, ".,;:!?'\u{2019}\u{201D})]".contains(last) {
-                if last == ")" && s[whole.lowerBound..<end].contains("(") { break }
+                let address = s[whole.lowerBound..<end]
+                if last == ")" && address.filter({ $0 == "(" }).count >= address.filter({ $0 == ")" }).count { break }
                 end = s.index(before: end)
             }
             let range = whole.lowerBound..<end
