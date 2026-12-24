@@ -212,12 +212,28 @@ const DROP_ARGS: Record<string, number> = {
 
 const mathCache = new Map<string, string>();
 
+/** An address as hyperref reads it: `\\%` stands for `%`. */
+const address = (s: string) => s.trim().replace(/\\([%#_&~{}$])/g, "$1");
+
+/** What leads to a page of the web, or to a file beside the paper, which Kurt
+ *  opens itself. A paper is the work of strangers: other addresses, which
+ *  could start something, are no links. */
+function link(to: string, html: string, page?: string): string {
+  const web = /^www\./i.test(to) ? `https://${to}` : to.replace(/^doi:\s*/i, "https://doi.org/");
+  if (/^(https?:\/\/|mailto:)/i.test(web)) return `<a href="${esc(web)}" target="_blank" rel="noreferrer">${html}</a>`;
+  const file = to.replace(/^(?:file|run):/i, "");
+  if (!file || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(file)) return html;
+  return `<a class="file" data-file="${esc(file)}"${page ? ` data-page="${page}"` : ""}>${html}</a>`;
+}
+
 export class Renderer {
   private src = "";
   private toks: Tok[] = [];
   private lineStarts: number[] = [];
   private macros: Record<string, string> = {};
-  private textMacros = new Map<string, { n: number; body: string }>();
+  /** Commands with `n` arguments; `first` is what an optional first one is
+   *  without being given. */
+  private textMacros = new Map<string, { n: number; body: string; first?: string }>();
   private macroKey = "";
   private thms = new Map<string, Thm>();
   private within = new Map<string, number>();
@@ -395,18 +411,22 @@ export class Renderer {
         k++;
       }
       let n = 0;
+      let first: string | undefined;
       const o = this.opt(k);
       if (o) {
         n = parseInt(this.text(o[0], o[1]), 10) || 0;
         k = o[2];
         const d = this.opt(k);
-        if (d) k = d[2];
+        if (d) {
+          first = this.text(d[0], d[1]);
+          k = d[2];
+        }
       }
       const body = this.group(k);
       if (macro.startsWith("\\") && body) {
         const text = this.text(body[0], body[1]);
         this.macros[macro] = text;
-        this.textMacros.set(macro.slice(1), { n, body: text });
+        this.textMacros.set(macro.slice(1), { n, body: text, first });
         return body[2];
       }
     } else if (name === "def" || name === "gdef") {
@@ -614,7 +634,7 @@ export class Renderer {
   private bibliography(): string {
     const items = this.bib
       .filter((b) => !b.missing)
-      .map((b) => ({ key: b.key, html: `${esc(b.text)}${b.url ? ` <a href="${esc(b.url)}" target="_blank" rel="noreferrer">↗</a>` : ""}` }));
+      .map((b) => ({ key: b.key, html: `${esc(b.text)}${b.url ? ` ${link(b.url, "↗")}` : ""}` }));
     return items.length ? this.references(items) : "";
   }
 
@@ -976,7 +996,12 @@ export class Renderer {
     if (!m) return null;
     const args: string[] = [];
     let k = i;
-    for (let n = 0; n < m.n; n++) {
+    if (m.first !== undefined) {
+      const o = this.opt(k);
+      args.push(o ? this.text(o[0], o[1]) : m.first);
+      if (o) k = o[2];
+    }
+    while (args.length < m.n) {
       const g = this.group(k);
       if (!g) break;
       args.push(this.text(g[0], g[1]));
@@ -1114,16 +1139,18 @@ export class Renderer {
       return [g[2], out + img];
     }
     if (bare === "href") {
-      const u = this.group(i + 1);
+      const o = this.opt(i + 1);
+      const u = this.group(o ? o[2] : i + 1);
       const g = u && this.group(u[2]);
       if (!u || !g) return [i + 1, out];
-      return [g[2], `${out}<a href="${esc(this.text(u[0], u[1]))}" target="_blank" rel="noreferrer">${this.inline(g[0], g[1])}</a>`];
+      const page = o && /(?:^|,)\s*page\s*=\s*(\d+)/.exec(this.text(o[0], o[1]));
+      return [g[2], out + link(address(this.text(u[0], u[1])), this.inline(g[0], g[1]), page?.[1])];
     }
     if (bare === "url" || bare === "doi") {
       const g = this.group(i + 1);
       if (!g) return [i + 1, out];
-      const u = this.text(g[0], g[1]);
-      return [g[2], `${out}<a class="url" href="${esc(bare === "doi" ? "https://doi.org/" + u : u)}" target="_blank" rel="noreferrer">${esc(u)}</a>`];
+      const u = address(this.text(g[0], g[1]));
+      return [g[2], out + link(bare === "doi" ? "doi:" + u : u, esc(u))];
     }
     if (bare === "\\" || bare === "newline" || bare === "linebreak") {
       const o = bare === "\\" ? this.opt(i + 1) : null;

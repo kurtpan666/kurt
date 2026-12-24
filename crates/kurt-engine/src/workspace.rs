@@ -215,19 +215,11 @@ impl Workspace {
             .trim_matches(['.', ' '])
             .to_string();
         let name = if name.is_empty() { "untitled".to_string() } else { name };
-        let (stem, ext) = match name.rsplit_once('.') {
-            Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-            _ => (name.clone(), String::new()),
-        };
         let dir = clean(dir)?;
-        for n in 1..1000 {
-            let candidate = if n == 1 { name.clone() } else { format!("{stem} {n}{ext}") };
-            let rel = if dir.is_empty() { candidate } else { format!("{dir}/{candidate}") };
-            if !self.resolve(&rel)?.exists() {
-                return Ok(rel);
-            }
-        }
-        Err(ApiError::Internal("no free file name".into()))
+        let abs = self.resolve(&dir)?;
+        let free = first_free(&name, |n| abs.join(n).exists())
+            .ok_or_else(|| ApiError::Internal("no free file name".into()))?;
+        Ok(if dir.is_empty() { free } else { format!("{dir}/{free}") })
     }
 
     /// Where the build of the document rooted at `root_rel` goes.
@@ -287,6 +279,16 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     } else {
         std::fs::copy(from, to).map(|_| ())
     }
+}
+
+/// `name`, or the first of `name 2.ext`, `name 3.ext`... that is not taken.
+pub fn first_free(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    let numbered = (2..1000).map(|n| format!("{stem} {n}{ext}"));
+    std::iter::once(name.to_string()).chain(numbered).find(|n| !taken(n))
 }
 
 /// The turn to write. It is taken before a file is read that is to be

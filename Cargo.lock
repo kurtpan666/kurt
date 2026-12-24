@@ -1220,6 +1220,7 @@ dependencies = [
  "kurt-tex",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",

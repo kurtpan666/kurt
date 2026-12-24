@@ -12,6 +12,7 @@
 //   {type: "goto", line}                 double-click on a block
 //   {type: "ref", line}                  a click on a cross-reference
 //   {type: "cite", key}                  a click on a citation
+//   {type: "file", file, page, text}     a click on a link to a file beside it
 //   {type: "statement", id}              a click on a verdict
 //   {type: "concept", id}                a click on a recognised term
 //   {type: "hover", id, x, y, w, h}      the pointer rests on a term
@@ -251,6 +252,11 @@ paper.addEventListener("click", (e) => {
   if (ref?.dataset.line) return post({ type: "ref", line: Number(ref.dataset.line) });
   const cite = target.closest<HTMLElement>("a.cite");
   if (cite?.dataset.cite) return post({ type: "cite", key: cite.dataset.cite });
+  const file = target.closest<HTMLElement>("a.file");
+  if (file?.dataset.file) {
+    const text = file.textContent!.replace(/\s+/g, " ").trim();
+    return post({ type: "file", file: file.dataset.file, page: Number(file.dataset.page) || null, text });
+  }
   if (under && lastId) post({ type: "concept", id: lastId });
 });
 
@@ -276,7 +282,7 @@ function look(x: number, y: number): void {
   const pos = (document as any).caretRangeFromPoint?.(x, y) as Range | null;
   const node = pos?.startContainer ?? null;
   const offset = pos?.startOffset ?? 0;
-  if (!node || node.nodeType !== 3 || !paper.contains(node) || node.parentElement?.closest(".katex, pre, code, a.cite, a.ref, .thm-head")) return clearHover();
+  if (!node || node.nodeType !== 3 || !paper.contains(node) || node.parentElement?.closest(".katex, pre, code, a.cite, a.ref, a.file, .thm-head")) return clearHover();
   const text = node.textContent ?? "";
   const words: [number, number][] = [];
   const re = /[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu;

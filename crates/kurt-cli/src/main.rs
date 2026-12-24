@@ -1,5 +1,7 @@
 //! `kurt`: the command line of Kurt, a cryptographic research assistant.
 
+mod explain;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -70,6 +72,9 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Have Claude explain the main proof of a paper, in a LaTeX file beside
+    /// it. Costs money, and says first how much.
+    Explain(explain::Options),
     /// Check game-hopping proofs written in the `.hop` language.
     Games {
         file: PathBuf,
@@ -242,6 +247,7 @@ fn main() -> anyhow::Result<()> {
         Command::Export { atom, assume, target, run } => export(&cli, atom, assume, target, *run),
         Command::Check { certificate } => check(&cli, certificate),
         Command::Analyze { paper, read, json } => analyze(&cli, paper, read.as_deref(), *json),
+        Command::Explain(options) => explain::run(options, &load_kb(&cli)?, &data_dir(&cli)),
         Command::Games { file, json, easycrypt, smt } => games(file, *json, *easycrypt, *smt),
         Command::Protocol { file, out, run } => protocol(file, out.as_deref(), *run),
         Command::Tools { json } => tools(*json),
@@ -285,7 +291,7 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
     hyps.extend(interp.hypotheses.iter().cloned());
     if let (Intent::Explain { of }, false) = (&interp.intent, json) {
         println!("Read as: {}", interp.reading);
-        return explain(&kb, of);
+        return describe(&kb, of);
     }
     let Some(query) = interp.query.clone() else {
         if !matches!(interp.intent, Intent::Worlds | Intent::WhatIf) {
@@ -346,7 +352,7 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
 }
 
 /// What the knowledge base says about a concept.
-fn explain(kb: &KnowledgeBase, id: &str) -> anyhow::Result<()> {
+fn describe(kb: &KnowledgeBase, id: &str) -> anyhow::Result<()> {
     let card = kurt_kb::card::card(kb, id).with_context(|| format!("no concept `{id}`"))?;
     println!("\n{}\n{}", card.concept.name, card.concept.summary);
     if !card.references.is_empty() {

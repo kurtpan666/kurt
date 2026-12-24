@@ -239,7 +239,7 @@ fn remarks(a: &PaperAnalysis) -> Vec<String> {
 pub struct Order {
     pub oracle: Oracle,
     pub paper: Paper,
-    /// The name of its file, beside which the explanation will be.
+    /// The way from the explanation to its file.
     pub file: String,
     pub known: Known,
     pub wish: Wish,

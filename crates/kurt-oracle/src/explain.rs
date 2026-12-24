@@ -767,7 +767,8 @@ fn plain(name: &str) -> String {
 
 /// What surrounds an explanation in its file.
 pub struct Frame<'a> {
-    /// The name of the file with the paper, which is in the same folder.
+    /// The way from the explanation to the file with the paper, which is just
+    /// its name when both are in the same folder.
     pub file: &'a str,
     pub level: Level,
     /// As it is printed, e.g. `24 December 2026`.
@@ -781,10 +782,10 @@ impl std::fmt::Debug for Frame<'_> {
     }
 }
 
-/// A file name inside of `\href`. TeX carries only some characters into a
+/// The way to a file inside of `\href`. TeX carries only some characters into a
 /// link unharmed; a name with others is written the way addresses are.
 fn address(file: &str) -> String {
-    let safe = |c: char| c.is_ascii_alphanumeric() || " .,-_+=@'()&%~".contains(c);
+    let safe = |c: char| c.is_ascii_alphanumeric() || " /.,-_+=@'()&%~".contains(c);
     let mut out = String::with_capacity(file.len());
     let encoded = !file.chars().all(safe);
     for c in file.chars() {

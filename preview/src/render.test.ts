@@ -87,6 +87,23 @@ test("what follows a formula stays on its line", () => {
   assert.equal(text("$\\frac$, so"), "\\frac, so", "a formula being typed is shown as it is");
 });
 
+test("a link leads to the web, or to a file beside the paper", () => {
+  const one = (s: string) => new Renderer().render(s).blocks.map((b) => b.html).join("");
+  const web = (to: string, shown: string) => `<p><a href="${to}" target="_blank" rel="noreferrer">${shown}</a></p>`;
+  assert.equal(one("\\href{https://a.org/a\\%20b\\_c\\#d}{x}"), web("https://a.org/a%20b_c#d", "x"));
+  assert.equal(one("\\url{https://a.org/a\\_b}"), web("https://a.org/a_b", "https://a.org/a_b"));
+  assert.equal(one("\\href{www.a.org}{x}"), web("https://www.a.org", "x"));
+  assert.equal(one("\\doi{10.1/x_y}"), web("https://doi.org/10.1/x_y", "10.1/x_y"));
+  const file = (name: string, page: string, shown: string) => `<a class="file" data-file="${name}"${page}>${shown}</a>`;
+  assert.equal(one("\\href{run:notes/b.tex}{x}"), `<p>${file("notes/b.tex", "", "x")}</p>`);
+  // As an explanation points into its paper: the page is optional.
+  const paper = "\\DeclareRobustCommand{\\paper}[2][1]{\\href[page=#1]{a \\& b.pdf}{#2}}";
+  const [lemma, theorem] = [file("a &amp; b.pdf", ' data-page="7"', "Lemma 5"), file("a &amp; b.pdf", ' data-page="1"', "Theorem 1")];
+  assert.equal(one(`${paper}By \\paper[7]{Lemma 5} and \\paper{Theorem 1}.`), `<p>By ${lemma} and ${theorem}.</p>`);
+  // Nothing in a paper starts something else.
+  for (const to of ["javascript:alert(1)", "x-apple.systempreferences:a", "#a", ""]) assert.equal(one(`\\href{${to}}{x}`), "<p>x</p>");
+});
+
 test("small things", () => {
   const r = new Renderer();
   const one = (s: string) => r.render(s).blocks.map((b) => b.html).join("");
