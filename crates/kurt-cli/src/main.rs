@@ -1,15 +1,16 @@
 //! `kurt`: the command line of Kurt, a cryptographic research assistant.
 
 mod explain;
+mod mcp;
+mod show;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
-use kurt_kb::nl::Intent;
-use kurt_kb::verdict::{self, Decision, Named};
-use kurt_kb::{KnowledgeBase, reason};
+use kurt_kb::KnowledgeBase;
+use show::{Page, say};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -112,6 +113,10 @@ enum Command {
         #[command(subcommand)]
         command: KbCommand,
     },
+    /// Serve Kurt to an AI agent of your own, such as Claude Code, over the
+    /// Model Context Protocol on stdin and stdout. Its tools only read: the
+    /// knowledge base, papers on this computer and the library.
+    Mcp,
 }
 
 #[derive(Subcommand, Debug)]
@@ -238,6 +243,8 @@ fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "kurt=info,kurt_engine=info".into()),
         )
         .with_target(false)
+        // The answers go to stdout; for `kurt mcp` nothing else may.
+        .with_writer(std::io::stderr)
         .init();
     let command = &cli.command;
     match command {
@@ -253,274 +260,24 @@ fn main() -> anyhow::Result<()> {
         Command::Tools { json } => tools(*json),
         Command::Corpus { command } => corpus(&cli, command),
         Command::Kb { command } => kb(&cli, command),
+        Command::Mcp => mcp::serve(cli.kb.clone(), data_dir(&cli)),
     }
-}
-
-fn print_proof(p: &reason::Proof, indent: &str) {
-    let status = if p.verified {
-        let digest = p.kernel.as_ref().map(|k| k.digest.clone()).unwrap_or_default();
-        format!("kernel-checked, certificate {}", &digest[..digest.len().min(16)])
-    } else {
-        format!("NOT VERIFIED: {}", p.error.clone().unwrap_or_default())
-    };
-    println!("{indent}{} [{status}{}]", p.pretty, if p.conditional { ", conditional on the hypotheses" } else { "" });
-    for line in p.text.lines() {
-        println!("{indent}  {line}");
-    }
-    if !p.citations.is_empty() {
-        println!("{indent}  sources: {}", p.citations.join(", "));
-    }
-}
-
-/// The hypotheses given with `--assume`, in words or as atoms.
-fn assumptions(kb: &KnowledgeBase, given: &[String]) -> anyhow::Result<Vec<kurt_kernel::Term>> {
-    let mut out = Vec::new();
-    for text in given {
-        let read = kurt_kb::nl::read_assumptions(kb, text).map_err(|part| {
-            anyhow::anyhow!("could not read the assumption `{part}`; try \"P = NP\", \"LWE is easy\" or `holds(io)`")
-        })?;
-        out.extend(read);
-    }
-    Ok(out)
 }
 
 fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: bool, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
-    let interp = kurt_kb::nl::interpret(&kb, question);
-    let mut hyps: Vec<String> = assumptions(&kb, assume)?.iter().map(|h| h.pretty()).collect();
-    hyps.extend(interp.hypotheses.iter().cloned());
-    if let (Intent::Explain { of }, false) = (&interp.intent, json) {
-        println!("Read as: {}", interp.reading);
-        return describe(&kb, of);
-    }
-    let Some(query) = interp.query.clone() else {
-        if !matches!(interp.intent, Intent::Worlds | Intent::WhatIf) {
-            if !json && papers_for(cli, &kb, question)? {
-                return Ok(());
-            }
-            bail!("could not read the question; name what it is about, or write a query such as `implies(owf, X)`");
-        }
-        let found = verdict::scenario(&kb, &kb.model_with(&reason::parse_hypotheses(&hyps)?)?);
-        if json {
-            let answer = serde_json::json!({ "interpretation": interp, "scenario": found });
-            println!("{}", serde_json::to_string_pretty(&answer)?);
-        } else {
-            println!("Read as: {}", interp.reading);
-            print_scenario(&found, interp.intent == Intent::Worlds);
-        }
-        return Ok(());
-    };
-    let r = reason::ask(&kb, &query, &hyps, limit)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "interpretation": interp, "response": r }))?);
-        return Ok(());
-    }
-    println!("Read as: {}", interp.reading);
-    println!("Query:   {query}");
-    if !hyps.is_empty() {
-        println!("Assuming: {}", hyps.join(", "));
-    }
-    for c in &r.contradictions {
-        println!("\nThe hypotheses are inconsistent with the knowledge base:");
-        print_proof(c, "  ");
-    }
-    println!();
-    if let (Some(decision), Some(around), true) = (r.decision, &r.around, r.answers.is_empty()) {
-        return print_around(&kb, decision, around, &hyps, evidence);
-    }
-    if r.answers.is_empty() {
-        println!("Nothing known.");
-    }
-    for (i, a) in r.answers.iter().enumerate() {
-        let b: Vec<String> = a.bindings.iter().map(|(v, b)| format!("{v} = {}", b.label)).collect();
-        if b.is_empty() {
-            println!("Yes.");
-        } else {
-            println!("{}. {}", i + 1, b.join(", "));
-        }
-        for p in &a.proofs {
-            print_proof(p, "   ");
-            if evidence {
-                print_evidence(&kb, &p.goal, &hyps, "     ")?;
-            }
-        }
-    }
-    if r.truncated {
-        println!("(more answers exist; raise --limit)");
-    }
-    // What a construction rests on that is secure.
-    print_sides(r.around.iter().flat_map(|a| &a.sides));
-    Ok(())
-}
-
-/// What the knowledge base says about a concept.
-fn describe(kb: &KnowledgeBase, id: &str) -> anyhow::Result<()> {
-    let card = kurt_kb::card::card(kb, id).with_context(|| format!("no concept `{id}`"))?;
-    println!("\n{}\n{}", card.concept.name, card.concept.summary);
-    if !card.references.is_empty() {
-        println!();
-    }
-    for r in &card.references {
-        println!("[{}] {}", r.key, r.citation());
-    }
-    println!("\nMore: kurt kb concept {id}");
-    Ok(())
-}
-
-fn library(cli: &Cli, kb: &KnowledgeBase) -> kurt_corpus::Corpus {
-    let (c, trouble) = kurt_corpus::Corpus::recover(&data_dir(cli).join("corpus.json"), kb);
-    if let Some(e) = trouble {
-        eprintln!("{e}\nThe papers of SNARK Express come back with: kurt corpus sync");
-    }
-    c
-}
-
-/// Papers of the library on a question that the knowledge base cannot read.
-/// Whether there are any.
-fn papers_for(cli: &Cli, kb: &KnowledgeBase, question: &str) -> anyhow::Result<bool> {
-    let c = library(cli, kb);
-    let q = kurt_corpus::SearchQuery { q: question.into(), question: true, limit: Some(5), ..Default::default() };
-    let hits = c.search(Some(kb), &q).hits;
-    if !hits.is_empty() {
-        println!("This is no question for the knowledge base. Papers that may help:\n");
-    }
-    for h in &hits {
-        print_paper(&h.paper);
-    }
-    Ok(!hits.is_empty())
-}
-
-fn named(items: &[Named]) -> String {
-    let one =
-        |n: &Named| if n.cite.is_empty() { n.name.clone() } else { format!("{} [{}]", n.name, n.cite.join(", ")) };
-    items.iter().map(one).collect::<Vec<_>>().join("; ")
-}
-
-fn print_sides<'a>(sides: impl IntoIterator<Item = &'a verdict::Side>) {
-    for s in sides {
-        let more = if s.more > 0 { format!("; and {} more", s.more) } else { String::new() };
-        println!("\n{}: {}{more}", s.heading, named(&s.items));
-    }
-}
-
-/// No, or not known: what speaks against it, what is known around it, and
-/// what would settle it.
-fn print_around(
-    kb: &KnowledgeBase,
-    decision: Decision,
-    around: &verdict::Around,
-    hyps: &[String],
-    evidence: bool,
-) -> anyhow::Result<()> {
-    println!(
-        "{}",
-        match decision {
-            Decision::Yes => "Yes.",
-            Decision::No if around.against.iter().all(|p| p.steps.len() == 1 && p.conditional) => {
-                "No: the hypotheses say otherwise."
-            }
-            Decision::No => "No: the opposite is derived.",
-            Decision::NoBlackBox => "Not by a black-box construction. Other techniques are not ruled out.",
-            Decision::Open => "Not known: neither this nor its opposite can be derived.",
-            Decision::Unrecorded => "Not stated in the knowledge base.",
-        }
-    );
-    for p in &around.against {
-        print_proof(p, "   ");
-        if evidence {
-            print_evidence(kb, &p.goal, hyps, "     ")?;
-        }
-    }
-    for t in &around.together {
-        println!("\nTogether with {}: {} [{}]", named(&t.with), t.text, t.cite.join(", "));
-    }
-    print_sides(&around.sides);
-    for q in &around.open {
-        println!("\nOpen question: {}. {}", q.name, q.summary);
-        if !q.barriers.is_empty() {
-            println!("  in the way: {}", named(&q.barriers));
-        }
-    }
-    let settles = verdict::settles(kb, &around.goal, &reason::parse_hypotheses(hyps)?)?;
-    if !settles.is_empty() {
-        println!("\nWhat would settle it:");
-        for s in settles {
-            let word = if s.decision == Decision::Yes { "yes" } else { "no" };
-            println!("  {word}, if {} [{}]", s.text, s.cite.join(", "));
-        }
-    }
-    Ok(())
-}
-
-fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
-    for c in &s.contradictions {
-        println!("\nThe hypotheses are inconsistent with the knowledge base:");
-        print_proof(c, "  ");
-    }
-    let list = |heading: &str, items: &[Named]| {
-        if !items.is_empty() {
-            println!("\n{heading}: {}", named(items));
-        }
-    };
-    let decided = s.worlds.iter().any(|w| w.excluded.is_some() || w.at_least.is_some());
-    if !about_worlds {
-        let lists = [&s.apart, &s.stand, &s.secure, &s.fall, &s.lose];
-        let nothing = lists.iter().all(|l| l.is_empty()) && s.equal.is_empty();
-        if nothing && !decided {
-            println!("\nNothing that Kurt can derive.");
-        }
-        for set in &s.equal {
-            println!(
-                "\nOne and the same class: {}",
-                set.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(" = ")
-            );
-        }
-        list("Different classes", &s.apart);
-        list("These exist or hold", &s.stand);
-        list("These are proven secure", &s.secure);
-        list("These do not exist or hold", &s.fall);
-        list("These lose their proof of security", &s.lose);
-    }
-    if about_worlds || decided {
-        println!();
-        for w in &s.worlds {
-            let (standing, why) = match (&w.excluded, &w.at_least) {
-                (Some(p), _) => ("excluded", format!(" [{}]", p.citations.join(", "))),
-                (None, Some(_)) => ("at least this", String::new()),
-                (None, None) => ("possible", String::new()),
-            };
-            println!("{:13} {standing}{}", w.name, if why == " []" { "" } else { &why });
-        }
-    }
-}
-
-/// What an answer hangs on: each result and hypothesis, asked for again
-/// without it.
-fn print_evidence(kb: &KnowledgeBase, goal: &kurt_kernel::Term, hyps: &[String], indent: &str) -> anyhow::Result<()> {
-    let Some(e) = kurt_kb::evidence::evidence(kb, goal, &reason::parse_hypotheses(hyps)?)? else { return Ok(()) };
-    println!("{indent}Rests on:");
-    for r in &e.results {
-        let role = if r.essential {
-            "the answer hangs on it".to_string()
-        } else {
-            format!("can do without it, by [{}]", r.instead.join("], ["))
-        };
-        println!("{indent}  [{}] for {}; {role}", r.key, r.used_for.join("; "));
-    }
-    for h in &e.hypotheses {
-        println!("{indent}  assumed: {}; {}", h.text, if h.needed { "needed" } else { "not needed" });
-    }
-    for u in &e.unproven {
-        println!("{indent}  not a theorem ({:?}): {}", u.status, u.text);
-    }
-    Ok(())
+    let mut o = Page::default();
+    let q = show::Question { text: question, assume, limit, evidence, json };
+    let done = show::answer(&mut o, &kb, &data_dir(cli).join("corpus.json"), &q);
+    o.print();
+    done
 }
 
 fn export(cli: &Cli, atom: &str, assume: &[String], target: &str, run: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let target: kurt_formal::Target = serde_json::from_value(serde_json::Value::String(target.to_lowercase()))
         .context("target is coq, lean or isabelle")?;
-    let hyps = assumptions(&kb, assume)?;
+    let hyps = show::assumptions(&kb, assume)?;
     let model = kb.model_with(&hyps)?;
     let goal = kurt_kernel::Term::parse(atom).map_err(|e| anyhow::anyhow!("{e}"))?;
     let id = model.lookup(&goal).with_context(|| format!("`{atom}` is not derivable"))?;
@@ -556,158 +313,18 @@ fn check(cli: &Cli, path: &Path) -> anyhow::Result<()> {
 
 fn analyze(cli: &Cli, paper: &Path, read: Option<&str>, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
-    let is_tex = paper.extension().is_some_and(|e| e == "tex");
-    let a = if is_tex {
-        // Included files are looked up next to the document.
-        let dir = paper.parent().map(Path::to_path_buf).unwrap_or_default();
-        let name = paper.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let load = |p: &str| kurt_tex::encoding::read(&dir.join(p)).ok();
-        let text = load(&name).with_context(|| format!("reading {}", paper.display()))?;
-        let doc = kurt_tex::parse(&name, &text, &load);
-        for d in &doc.diagnostics {
-            eprintln!("{}:{}: {}", doc.files[d.loc.file as usize], d.loc.line, d.message);
+    let (a, is_tex) = show::read_paper(&kb, paper)?;
+    let mut o = Page::default();
+    let done = match read {
+        Some(name) => show::statement(&mut o, &a, name, json),
+        None if json => serde_json::to_string_pretty(&a).map(|text| say!(o, "{text}")).map_err(Into::into),
+        None => {
+            show::analysis(&mut o, &a, is_tex, "with --read \"Theorem 1\"");
+            Ok(())
         }
-        kurt_paper::analyze_tex(&kb, &doc, &kurt_paper::paper_id(text.as_bytes()))
-    } else {
-        let bytes = std::fs::read(paper).with_context(|| format!("reading {}", paper.display()))?;
-        let text = kurt_paper::extract(&bytes)?;
-        kurt_paper::analyze(&kb, &text, &kurt_paper::paper_id(&bytes))
     };
-    if let Some(name) = read {
-        return read_closely(&a, name, json);
-    }
-    if json {
-        println!("{}", serde_json::to_string_pretty(&a)?);
-        return Ok(());
-    }
-    println!("{}\n{}", a.title, a.authors.join(", "));
-    if is_tex {
-        println!("{} words, read from the LaTeX source", a.words);
-    } else {
-        println!("{} pages, {} words, text by {}", a.pages, a.words, a.extraction);
-    }
-    println!("\nStructure: {} sections, {} numbered statements", a.sections.len(), a.elements.len());
-    for e in &a.elements {
-        let place = match &e.element.anchor {
-            Some(at) => format!("line {}", at.line),
-            None => format!("p. {}", e.element.page),
-        };
-        let bare = e.element.kind.is_provable() && e.element.proof.is_none();
-        println!("  {} ({place}){}", e.heading, if bare { "  [no proof found]" } else { "" });
-    }
-    println!("\nConcepts:");
-    for c in a.concepts.iter().take(25) {
-        println!("  {} ({}) x{}", c.name, c.kind.as_str(), c.count);
-    }
-    if a.claims.iter().any(|c| !c.checks.is_empty()) {
-        println!("\nClaims checked against the knowledge base:");
-        for c in a.claims.iter().filter(|c| !c.checks.is_empty()) {
-            println!("  {}, read as: {}", heading_of(&a, &c.claim.element), read_as(&c.reading));
-            for k in &c.checks {
-                let status = match k.status {
-                    kurt_paper::CheckStatus::Known => "known",
-                    kurt_paper::CheckStatus::Separated => "ruled out",
-                    kurt_paper::CheckStatus::Open => "open",
-                };
-                println!("    [{status}] {}", k.note);
-            }
-        }
-    }
-    if !a.game_sketches.is_empty() {
-        println!("\nSequences of games:");
-        for g in &a.game_sketches {
-            let verdict = match &g.check {
-                Some(c) => match c.claim_holds {
-                    Some(true) => format!("the hops add up to {}, which the claimed bound covers", c.derived),
-                    Some(false) => format!("the hops add up to {}, which the claimed bound does NOT cover", c.derived),
-                    None => format!("the hops add up to {}", c.derived),
-                },
-                None => "not every hop could be read".to_string(),
-            };
-            println!("  {}: {} ({} of {} hops read); {verdict}", g.element, g.games.join(" -> "), g.hops_read, g.hops);
-        }
-    }
-    if !a.reading.notes.is_empty() {
-        println!("\nFor a careful reader (more with --read \"Theorem 1\"):");
-        for n in &a.reading.notes {
-            println!("  {}: {}", heading_of(&a, &n.element), n.text);
-        }
-    }
-    if !a.advice.is_empty() {
-        println!("\nAdvice:");
-        for x in &a.advice {
-            println!("  [{:?}] {}: {}", x.severity, x.title, x.text);
-        }
-    }
-    for w in &a.warnings {
-        println!("warning: {w}");
-    }
-    Ok(())
-}
-
-/// The pieces of a claim on one line: "DDH ⇒ ElGamal encryption: IND-CPA".
-fn read_as(pieces: &[kurt_paper::Piece]) -> String {
-    let mut out = String::new();
-    for p in pieces {
-        if !out.is_empty() && !matches!(p.text.as_str(), "," | ":") {
-            out.push(' ');
-        }
-        out.push_str(&if p.tag { format!("[{}]", p.text) } else { p.text.clone() });
-    }
-    out
-}
-
-fn heading_of(a: &kurt_paper::PaperAnalysis, id: &str) -> String {
-    a.elements.iter().find(|e| e.element.id == id).map_or_else(|| id.to_string(), |e| e.heading.clone())
-}
-
-/// One statement: what it rests on, and its proof sentence by sentence.
-fn read_closely(a: &kurt_paper::PaperAnalysis, name: &str, json: bool) -> anyhow::Result<()> {
-    let id = name.trim().to_lowercase().replace(' ', "-");
-    let Some((e, x)) = a.elements.iter().find(|e| e.element.id == id).zip(a.reading.statements.get(&id)) else {
-        let known: Vec<&str> = a.reading.statements.keys().map(String::as_str).collect();
-        bail!("no statement `{name}`; the paper has {}", known.join(", "));
-    };
-    if json {
-        println!("{}", serde_json::to_string_pretty(x)?);
-        return Ok(());
-    }
-    println!("{}\n{}\n\n{}", e.heading, e.element.statement, x.standing);
-    if !x.rests_on.is_empty() {
-        println!("\nRests on:");
-        for s in &x.rests_on {
-            let how = serde_json::to_value(s.footing)?;
-            let via = if s.direct { "" } else { ", through another statement" };
-            println!("  {}: {}{via}", s.heading, how.as_str().unwrap_or_default());
-        }
-    }
-    for h in &x.hypotheses {
-        let places: Vec<String> = h.steps.iter().map(|i| (i + 1).to_string()).collect();
-        let through: Vec<String> = h.through.iter().map(|id| heading_of(a, id)).collect();
-        let place = match (places.is_empty(), through.is_empty()) {
-            (true, true) => "not named by the proof".to_string(),
-            (false, _) => format!("enters in step {}", places.join(", ")),
-            (true, false) => format!("enters through {}", through.join(", ")),
-        };
-        println!("\n{}: {place}", h.name);
-    }
-    if !x.steps.is_empty() {
-        println!("\nThe proof:");
-    }
-    for (i, s) in x.steps.iter().enumerate() {
-        if let Some(part) = &s.part {
-            println!("  {part}");
-        }
-        let role = s.role.map(|r| format!("[{r}] ")).unwrap_or_default();
-        println!("  {:>2}. {role}{}", i + 1, s.text);
-    }
-    if !x.notes.is_empty() {
-        println!("\nFor a careful reader:");
-        for n in &x.notes {
-            println!("  {}{}", n.text, n.step.map(|i| format!(" (step {})", i + 1)).unwrap_or_default());
-        }
-    }
-    Ok(())
+    o.print();
+    done
 }
 
 fn games(file: &Path, json: bool, easycrypt: bool, smt: bool) -> anyhow::Result<()> {
@@ -851,7 +468,7 @@ fn tools(json: bool) -> anyhow::Result<()> {
 fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let path = data_dir(cli).join("corpus.json");
-    let mut c = library(cli, &kb);
+    let mut c = show::library(&path, &kb);
     match cmd {
         CorpusCommand::Sync { url, enrich, api } => {
             let f = kurt_corpus::default_fetcher(Duration::from_secs(30));
@@ -898,53 +515,30 @@ fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
                 limit: Some(*limit),
                 ..Default::default()
             };
-            let r = c.search(Some(&kb), &q);
-            println!("{} results", r.total);
-            for h in &r.hits {
-                print_paper(&h.paper);
-            }
+            let mut o = Page::default();
+            show::found(&mut o, &c.search(Some(&kb), &q), 0);
+            o.print();
         }
         CorpusCommand::Show { paper, comments } => {
             let p = c.resolve(paper).with_context(|| format!("no paper `{paper}` in the corpus"))?;
-            print_paper(p);
-            for r in &p.relations {
-                let evidence = r.evidence.as_deref().map(|e| format!(" ({e})")).unwrap_or_default();
-                println!("    {}{evidence}", r.describe());
-            }
-            for x in c.concerns.iter().filter(|x| Some(x.paper) == p.snark_express_id) {
-                println!("    open {} at {}: {}", x.kind, x.anchor.as_deref().unwrap_or("no place given"), x.text);
-            }
-            if !p.tags.is_empty() {
-                println!("    tags: {}", p.tags.join(", "));
-            }
-            if !p.summary.is_empty() {
-                println!("\n{}", p.summary);
-            }
+            let mut o = Page::default();
+            show::paper_page(&mut o, &c, p);
             if let (true, Some(n)) = (*comments, p.snark_express_id) {
                 let f = kurt_corpus::default_fetcher(Duration::from_secs(20));
                 let api = kurt_corpus::snarkexpress::api_from_env();
-                println!();
-                print_comments(&kurt_corpus::snarkexpress::discussion(f.as_ref(), api.as_deref(), n)?, "");
+                say!(o);
+                show::comments(&mut o, &kurt_corpus::snarkexpress::discussion(f.as_ref(), api.as_deref(), n)?, "");
             }
+            o.print();
         }
         CorpusCommand::Cite { paper } => {
             let p = c.resolve(paper).with_context(|| format!("no paper `{paper}` in the corpus"))?;
             println!("{}", kurt_corpus::bibtex::entry(p, &kurt_corpus::bibtex::suggest_key(p, |_| false)));
         }
         CorpusCommand::Open { tag } => {
-            let o = c.open_problems(tag.as_deref());
-            println!("{} papers broken and not repaired", o.broken.len());
-            for p in &o.broken {
-                print_paper(p);
-                for r in p.relations.iter().filter(|r| r.direction == "in" && r.kind == "breaks") {
-                    println!("    {}", r.describe());
-                }
-            }
-            println!("\n{} questions without an answer", o.concerns.len());
-            for x in &o.concerns {
-                let place = x.concern.anchor.as_deref().map(|a| format!(", {a}")).unwrap_or_default();
-                println!("{}{place}\n    {}: {}", x.paper.title, x.concern.kind, x.concern.text);
-            }
+            let mut o = Page::default();
+            show::open_problems(&mut o, &c, tag.as_deref());
+            o.print();
         }
         CorpusCommand::Import { file } => {
             let text = std::fs::read_to_string(file)?;
@@ -964,36 +558,6 @@ fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn print_paper(p: &kurt_corpus::Paper) {
-    let mut facts: Vec<String> = Vec::new();
-    facts.extend(p.venue.clone().or_else(|| p.date.clone()));
-    facts.extend(p.votes.filter(|v| *v != 0).map(|v| format!("{v} votes")));
-    facts.extend(p.comments.filter(|n| *n > 0).map(|n| format!("{n} comments")));
-    facts.extend(p.standing.map(|s| {
-        match s {
-            kurt_corpus::Standing::Broken => "BROKEN, not repaired",
-            kurt_corpus::Standing::Repaired => "broken, then repaired",
-            kurt_corpus::Standing::Superseded => "superseded",
-        }
-        .to_string()
-    }));
-    println!("{}\n    {}\n    {}", p.title, p.authors.join(", "), facts.join(" | "));
-    println!("    {}", p.url.as_deref().unwrap_or(&p.id));
-}
-
-fn print_comments(list: &[kurt_corpus::Comment], indent: &str) {
-    for c in list {
-        let about = [c.kind.as_deref(), c.anchor.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(", ");
-        let about = if about.is_empty() { about } else { format!(" [{about}]") };
-        println!("{indent}{} on {}{about}", c.by, c.at.get(..10).unwrap_or(&c.at));
-        let text = if c.deleted { "(deleted)" } else { &c.text };
-        for l in text.lines() {
-            println!("{indent}  {l}");
-        }
-        print_comments(&c.replies, &format!("{indent}    "));
-    }
-}
-
 fn kb(cli: &Cli, cmd: &KbCommand) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     match cmd {
@@ -1006,28 +570,10 @@ fn kb(cli: &Cli, cmd: &KbCommand) -> anyhow::Result<()> {
             println!("{} issues", issues.len());
         }
         KbCommand::Concept { id } => {
-            let card = kurt_kb::card::card(&kb, id).with_context(|| format!("no concept `{id}`"))?;
-            println!("{} ({})\n{}", card.concept.name, card.concept.kind.as_str(), card.concept.summary);
-            if !card.traits.is_empty() {
-                println!("It is: {}", card.traits.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(", "));
-            }
-            let with = |text: &str, cite: &[String]| match cite {
-                [] => text.to_string(),
-                _ => format!("{text} [{}]", cite.join(", ")),
-            };
-            for a in &card.aspects {
-                println!("\n{}", a.heading);
-                for l in &a.lines {
-                    println!("  {}", with(&l.text, &l.cite));
-                }
-                if !a.items.is_empty() {
-                    let items: Vec<String> = a.items.iter().map(|i| with(&i.name, &i.cite)).collect();
-                    println!("  {}", items.join("; "));
-                }
-                if let Some(q) = &a.question {
-                    println!("  and {} more: kurt ask \"{q}\"", a.more);
-                }
-            }
+            let mut o = Page::default();
+            let done = show::concept(&mut o, &kb, id);
+            o.print();
+            done?;
         }
     }
     Ok(())

@@ -79,45 +79,12 @@ pub async fn search(State(s): State<Shared>, Query(q): Query<SearchQuery>) -> Ap
     if needle.is_empty() {
         return Ok(Json(json!({ "concepts": [], "papers": [] })));
     }
-    // Concepts: exact id or acronym first, then prefixes, then substrings.
-    let mut concepts: Vec<(u32, &kurt_kb::Concept)> =
-        s.kb.concepts()
-            .iter()
-            .filter_map(|c| {
-                let name = c.name.to_lowercase();
-                let forms = c.aliases.iter().chain(c.acronyms.iter()).map(|a| a.to_lowercase());
-                let mut score = if c.id == needle || name == needle {
-                    100
-                } else if name.starts_with(&needle) {
-                    70
-                } else if name.split([' ', '-', '(']).any(|w| w.starts_with(&needle)) {
-                    50
-                } else if name.contains(&needle) {
-                    30
-                } else {
-                    0
-                };
-                for f in forms {
-                    let sc = if f == needle {
-                        95
-                    } else if f.starts_with(&needle) {
-                        60
-                    } else if needle.len() >= 3 && f.contains(&needle) {
-                        25
-                    } else {
-                        0
-                    };
-                    score = score.max(sc);
-                }
-                (score > 0).then_some((score, c))
-            })
+    let concepts: Vec<Value> =
+        s.kb.search_concepts(&needle)
+            .into_iter()
+            .take(7)
+            .map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "summary": c.summary }))
             .collect();
-    concepts.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.len().cmp(&b.1.name.len())));
-    let concepts: Vec<Value> = concepts
-        .into_iter()
-        .take(7)
-        .map(|(_, c)| json!({ "id": c.id, "name": c.name, "kind": c.kind, "summary": c.summary }))
-        .collect();
     let papers = if needle.len() >= 3 {
         let c = s.corpus.read().map_err(ApiError::internal)?;
         let query = kurt_corpus::SearchQuery { q: q.q.clone(), limit: Some(6), ..Default::default() };

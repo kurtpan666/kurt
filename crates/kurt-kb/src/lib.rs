@@ -218,6 +218,49 @@ impl KnowledgeBase {
         self.concept_index.get(id).map(|&i| &self.concepts[i])
     }
 
+    /// Concepts whose id, name, alias or acronym fits what was typed, best
+    /// first: the id or name itself, then an alias or acronym, then names
+    /// and words that begin with it, then names that contain it.
+    pub fn search_concepts(&self, typed: &str) -> Vec<&Concept> {
+        let needle = typed.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let mut found: Vec<(u32, &Concept)> = self
+            .concepts
+            .iter()
+            .filter_map(|c| {
+                let name = c.name.to_lowercase();
+                let mut score = if c.id == needle || name == needle {
+                    100
+                } else if name.starts_with(&needle) {
+                    70
+                } else if name.split([' ', '-', '(']).any(|w| w.starts_with(&needle)) {
+                    50
+                } else if name.contains(&needle) {
+                    30
+                } else {
+                    0
+                };
+                for form in c.aliases.iter().chain(c.acronyms.iter()).map(|a| a.to_lowercase()) {
+                    let s = if form == needle {
+                        95
+                    } else if form.starts_with(&needle) {
+                        60
+                    } else if needle.len() >= 3 && form.contains(&needle) {
+                        25
+                    } else {
+                        0
+                    };
+                    score = score.max(s);
+                }
+                (score > 0).then_some((score, c))
+            })
+            .collect();
+        found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.len().cmp(&b.1.name.len())));
+        found.into_iter().map(|(_, c)| c).collect()
+    }
+
     /// The display name of a term: the concept name for concept symbols, the
     /// string for string literals, the pretty-printed term otherwise.
     pub fn display(&self, t: &Term) -> String {

@@ -46,6 +46,8 @@ What you type is saved as you go, in the encoding the file has. When another pro
 
 **Formal tools.** Files for EasyCrypt, CryptoVerif, ProVerif, Tamarin, Verifpal, Squirrel, Coq, Lean, Isabelle, F*, Z3 and cvc5 are checked by the installed tool, with findings on the lines they concern. Protocols written in Alice-and-Bob notation (`.anb`) are drawn as a message chart and compiled to ProVerif, Tamarin and Verifpal models with dishonest participants. Game-hopping proofs export an EasyCrypt skeleton and an SMT-LIB check of the bound.
 
+**Your own agent.** `kurt mcp` lends Kurt to an AI agent you already use, such as Claude Code or Claude Desktop, over the Model Context Protocol. The agent can then ask the knowledge base, check a theorem as a paper states it, look up a concept, read a paper on your computer and one of its statements closely, and search the library; it gets the answers the command line gives, with their derivations checked by the kernel and their sources. Every tool only reads. Kurt runs no model of its own for this and needs no key: the model and its account stay with your agent. Text that an agent reads out of papers, abstracts and comments was written by others, and could carry instructions; Kurt tells the agent to take such text as data.
+
 ## Getting started
 
 Download Kurt.dmg from [kurt.expert](https://kurt.expert), drag Kurt to Applications, and open a folder of papers (File › Open, ⌘O). Without a folder, Kurt opens its own desk, where "Open the example" puts a short paper with a true theorem, a false one and a proof by games.
@@ -103,6 +105,14 @@ cargo build --release
 ```bash
 ./target/release/kurt explain examples/desk/paper.pdf --level undergraduate
 ```
+
+To give Claude Code the tools of Kurt in every project (`claude mcp list` shows them, `claude mcp remove kurt` takes them away):
+
+```bash
+claude mcp add --scope user kurt -- "$PWD/target/release/kurt" mcp
+```
+
+Claude Desktop and other agents take the same program in their list of MCP servers, e.g. in `claude_desktop_config.json`: `"mcpServers": { "kurt": { "command": "/path/to/kurt", "args": ["mcp"] } }`. The tools are `kurt_ask`, `kurt_check_statement`, `kurt_get_concept`, `kurt_analyze_paper`, `kurt_read_statement`, `kurt_search_papers` and `kurt_get_paper`.
 
 Kurt works on an ordinary folder and writes only the files you edit; builds, caches, the library of papers and a trash for removed files live in `~/Library/Application Support/kurt` on a Mac (`~/.local/share/kurt` elsewhere, or `--data-dir`, `KURT_DATA`), shared by the application and the command line. Formal tools and TeX engines are found on the PATH or through `KURT_TOOL_<ID>`, e.g. `KURT_TOOL_COQ=/opt/coq/bin/coqc`.
 
@@ -165,6 +175,8 @@ Kurt 能說明一個證明是怎麼搭起來的；它為什麼行得通，可以
 撰寫 LaTeX 時，左邊是原始碼，右邊是每次按鍵都會重新排版的頁面，含文件自己的巨集、定理編號、交叉引用，以及和印刷時一樣的引文與參考文獻。裝有 TeX 引擎時才會出現編譯按鈕，編譯出的 PDF 可與原始碼雙向定位。
 
 每個定理的主張都會拿去對照知識庫：已知結果、被黑箱分離排除，或是知識庫無法判定。每個判定都附有一份由小型可信核心重新檢查過的推導，可以一鍵匯出到 Coq、Lean 4 或 Isabelle/HOL 再驗一次。也可以直接用英文提問：「Does OWF imply PKE?」得到的是「黑箱構造做不到」，「Is P = NP?」得到的是「未知」，以及擋在前面的障礙和什麼事實能了結它；「What if P = NP?」則列出一切會隨之改變的東西。答案上方會寫出 Kurt 把問題讀成了什麼，下方有推導、出處，以及少了就不成立的事實。答案出自知識庫而不是語言模型；讀不懂的問題會換成論文庫裡的相關論文，而不是瞎猜。你若允許，Claude 會把這類問題改寫成 Kurt 看得懂的查詢，答案仍由 Kurt 自己推導並檢查。
+
+`kurt mcp` 讓你已經在用的 AI 代理（例如 Claude Code 或 Claude Desktop）透過 Model Context Protocol 使用 Kurt：向知識庫提問、檢查一條照論文寫法寫成的定理、查概念、讀你電腦上的論文並細讀其中一條定理，以及搜尋論文庫。代理拿到的答案和命令列給的一樣，附有核心檢查過的推導與出處。所有工具都只讀不寫；Kurt 不為此執行任何模型，也不需要金鑰，模型和帳號都留在你的代理那邊。代理從論文、摘要和評論裡讀到的文字是別人寫的，可能夾帶指令，Kurt 會提醒代理把這些文字只當資料看待。在 Claude Code 裡加入它，只要執行 `claude mcp add --scope user kurt -- /path/to/kurt mcp`。
 
 以 game 序列寫成的證明會被讀成 `.hop` 檔。Kurt 精確加總各步的界，告訴你是否被定理宣稱的界涵蓋；寫明各假設的工作量與代價之後，還會算出安全強度有多少位元、由哪一項決定、要怎麼調整才達得到目標。它會列出仍須親手證明的部分，並在證明裡故意埋進錯誤，確認檢查真的抓得出來。
 
