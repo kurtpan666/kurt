@@ -179,7 +179,6 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
     let mut out = Vec::new();
     let base = kb.base();
     let name = |x: &str| noun(kb, &Term::sym(x)).0;
-    let one = |x: &str| one_of(kb, &Term::sym(x));
     for c in &claim.subjects {
         let bases = facts_about(kb, "based_on", c);
         if bases.is_empty() {
@@ -193,17 +192,20 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
             if !kb.holds(&atom("achieves", &[c, p])) {
                 continue;
             }
-            // Every assumption of the known proof must follow from one the
-            // statement makes.
-            let witness: Vec<Option<&String>> = bases
-                .iter()
-                .map(|b| claim.assumptions.iter().find(|a| *a == b || kb.holds(&atom("implies", &[a, b]))))
-                .collect();
-            let known_in = |m: &String| claim.models.contains(m);
+            // The assumption of one of the known proofs must follow from one
+            // that the statement makes.
+            let met = bases.iter().find_map(|b| {
+                let gives = |a: &&String| *a == b || kb.holds(&atom("implies", &[a, b]));
+                claim.assumptions.iter().find(gives).map(|a| (a, b))
+            });
+            // The standard model goes without saying.
+            let known_in = |m: &String| m == "standard_model" || claim.models.contains(m);
             let in_model = models.is_empty() || models.iter().any(known_in);
             let models_text = models.iter().map(|m| name(m)).collect::<Vec<_>>().join(" or ");
-            let check = if let Some(Some(a)) = witness.first().copied().filter(|_| witness.iter().all(Option::is_some))
-            {
+            // "BLS signatures are digital signatures", "Groth16 is a zkSNARK".
+            let (it, many) = noun(kb, &Term::sym(c));
+            let (is, what) = if many { ("are", name(p)) } else { ("is", one_of(kb, &Term::sym(p))) };
+            let check = if let Some((a, b)) = met {
                 let d = decide(kb, base, &atom("construction_from", &[c, p, a]));
                 if !d.holds {
                     continue;
@@ -216,10 +218,8 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
                         status: CheckStatus::Known,
                         severity: Severity::Info,
                         note: format!(
-                            "Consistent with known results: {} is {} whose proof reduces to {}{model}.",
-                            name(c),
-                            one(p),
-                            bases.iter().map(|b| name(b)).collect::<Vec<_>>().join(" and ")
+                            "Consistent with known results: {it} {is} {what} whose proof reduces to {}{model}.",
+                            name(b)
                         ),
                         proof: d.proof,
                     }
@@ -230,26 +230,22 @@ fn construction_checks(kb: &KnowledgeBase, claim: &Claim) -> Vec<ClaimCheck> {
                         status: CheckStatus::Open,
                         severity: Severity::Warning,
                         note: format!(
-                            "The known proof that {} is {} lives in {models_text}, which the statement does not name: a proof without it would be a new result, or the model is implicit.",
-                            name(c),
-                            one(p)
+                            "The known proof that {it} {is} {what} lives in {models_text}, which the statement does not name: a proof without it would be a new result, or the model is implicit."
                         ),
                         proof: d.proof,
                     }
                 }
             } else {
-                let missing: Vec<String> =
-                    bases.iter().zip(&witness).filter(|(_, w)| w.is_none()).map(|(b, _)| name(b)).collect();
+                let known: Vec<String> = bases.iter().map(|b| name(b)).collect();
                 ClaimCheck {
                     source: c.clone(),
                     target: p.clone(),
                     status: CheckStatus::Open,
                     severity: Severity::Suggestion,
                     note: format!(
-                        "{} is known to be {} under {}, which the statement's assumptions do not imply: a weaker assumption than the known proof, or an assumption left implicit.",
-                        name(c),
-                        one(p),
-                        missing.join(" and ")
+                        "{} {is} known to be {what} under {}, which the statement's assumptions do not imply: a weaker assumption than the known proof, or an assumption left implicit.",
+                        sentence(&it),
+                        known.join(" or ")
                     ),
                     proof: None,
                 }
@@ -478,5 +474,20 @@ mod tests {
         assert_eq!((s.status, s.severity), (CheckStatus::Open, Severity::Suggestion), "{}", s.note);
         let c = check("The ElGamal encryption scheme is IND-CPA secure under the DDH assumption.");
         assert!(c.iter().any(|x| x.source == "elgamal" && x.status == CheckStatus::Known));
+
+        // One of two known proofs is enough.
+        let c = check("In the CRS model, Groth-Sahai proofs are NIZKs under the SXDH assumption.");
+        let s = c.iter().find(|x| x.source == "groth_sahai").expect("a check of Groth-Sahai");
+        assert_eq!(s.status, CheckStatus::Known, "{}", s.note);
+        let c = check("In the CRS model, Groth-Sahai proofs are NIZKs under the DDH assumption.");
+        let s = c.iter().find(|x| x.source == "groth_sahai").expect("a check of Groth-Sahai");
+        assert_eq!((s.status, s.severity), (CheckStatus::Open, Severity::Suggestion), "{}", s.note);
+        assert!(
+            s.note.starts_with(
+                "Groth-Sahai proofs are known to be NIZKs for NP under symmetric external Diffie-Hellman or decision linear,"
+            ),
+            "{}",
+            s.note
+        );
     }
 }

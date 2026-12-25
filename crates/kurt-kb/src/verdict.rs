@@ -66,7 +66,8 @@ pub struct OpenQuestion {
     pub barriers: Vec<Named>,
 }
 
-/// What is known around a statement that has no derivation.
+/// What is known around a statement that has no derivation, or, for a
+/// construction that is said to be secure, by what and where.
 #[derive(Clone, Debug, Serialize)]
 pub struct Around {
     pub goal: Term,
@@ -108,6 +109,27 @@ pub fn around(kb: &KnowledgeBase, model: &Model, goals: &[Term]) -> Option<(Deci
     Some((decision, around))
 }
 
+/// What the security of a construction rests on, where `goals` say that it
+/// has some: it is that of a proof, which assumes something and may be in an
+/// idealised model.
+pub fn behind(kb: &KnowledgeBase, model: &Model, goals: &[Term]) -> Option<Around> {
+    const SECURE: [&str; 4] = ["achieves", "grounded", "relies_on", "proved_in"];
+    let goal = goals.iter().find(|g| SECURE.contains(&parts(g).0))?;
+    let construction = &goal.args()[0];
+    // That is no news which the question names.
+    let named = |i: &Named| goals.iter().any(|g| g.args().iter().any(|a| a.pretty() == i.id));
+    let sides: Vec<Side> =
+        proof_of(kb, model, construction).into_iter().filter(|s| !s.items.iter().all(named)).collect();
+    (!sides.is_empty()).then(|| Around {
+        goal: goal.clone(),
+        text: render_fact(kb, goal),
+        against: Vec::new(),
+        together: Vec::new(),
+        sides,
+        open: Vec::new(),
+    })
+}
+
 fn parts(goal: &Term) -> (&str, &[Term]) {
     (goal.functor().map_or("", |(n, _)| n), goal.args())
 }
@@ -132,6 +154,8 @@ fn opposites(model: &Model, goal: &Term) -> Vec<Term> {
         }
         ("quantum_vulnerable" | "broken_by_quantum", [x]) => vec![of("pq_plausible", &[x])],
         ("falsifiable", [x]) => vec![of("non_falsifiable", &[x])],
+        ("grounded", [c]) => vec![of("undermined", &[c])],
+        ("undermined", [c]) => vec![of("grounded", &[c])],
         // A construction has one kind of setup.
         ("setup", [c, _]) => model.facts_of("setup", 2).filter(|f| f.args()[0] == *c).cloned().collect(),
         _ => Vec::new(),
@@ -241,43 +265,67 @@ fn forms<'a>(kb: &'a KnowledgeBase, t: &Term, end: usize) -> Vec<&'a Term> {
 /// How many of a list are shown.
 const SHOWN: usize = 10;
 
+/// What a construction is said to be built from, or to assume.
+const PARTS: [&str; 3] = ["based_on", "relies_on", "uses"];
+
+/// "One-way functions are …", at the start of a line.
+fn known(kb: &KnowledgeBase, t: &Term, what: &str) -> String {
+    let (name, many) = noun(kb, t);
+    sentence(&format!("{name} {} {what}", if many { "are" } else { "is" }))
+}
+
+/// The other end of the facts with `end` at position `at`: those that the
+/// knowledge base states, or else those that are derived.
+fn list(
+    kb: &KnowledgeBase,
+    model: &Model,
+    heading: String,
+    predicates: &[&str],
+    (at, end): (usize, &Term),
+    wanted: &dyn Fn(&Term) -> bool,
+) -> Side {
+    let fits = |t: &Term| {
+        t.functor().is_some_and(|(p, k)| k == 2 && predicates.contains(&p))
+            && t.args()[at] == *end
+            && t.args()[1 - at] != *end
+            && wanted(&t.args()[1 - at])
+    };
+    let mut items: Vec<Named> = Vec::new();
+    for f in kb.theory().facts().iter().filter(|f| fits(&f.atom)) {
+        let it = named(kb, &f.atom.args()[1 - at], &f.meta.cite);
+        match items.iter_mut().find(|o| o.id == it.id) {
+            Some(o) => o.cite.extend(it.cite.into_iter().filter(|c| !o.cite.contains(c)).collect::<Vec<_>>()),
+            None => items.push(it),
+        }
+    }
+    if items.is_empty() {
+        let derived = model.entries().iter().map(|e| &e.atom).filter(|t| fits(t)).map(|t| &t.args()[1 - at]);
+        items = derived.collect::<BTreeSet<_>>().into_iter().map(|t| named(kb, t, &[])).collect();
+    }
+    let more = items.len().saturating_sub(SHOWN);
+    items.truncate(SHOWN);
+    Side { heading, items, more }
+}
+
+/// What the proof of a construction assumes, and the model it is in.
+fn proof_of(kb: &KnowledgeBase, model: &Model, construction: &Term) -> Vec<Side> {
+    let side = |what: &str, predicates: &[&str]| {
+        list(kb, model, known(kb, construction, what), predicates, (0, construction), &|_| true)
+    };
+    let sides = [side("stated to rest on", &PARTS), side("proven secure in", &["proved_in"])];
+    sides.into_iter().filter(|s| !s.items.is_empty()).collect()
+}
+
 /// What the knowledge base states about either side of the goal.
 fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
     let n = |t: &Term| noun(kb, t).0;
-    // "One-way functions are …", at the start of a line.
-    let known = |t: &Term, what: &str| {
-        let (name, many) = noun(kb, t);
-        sentence(&format!("{name} {} {what}", if many { "are" } else { "is" }))
-    };
+    let known = |t: &Term, what: &str| known(kb, t, what);
     // Where something is to exist, what does not exist is no source of it.
     let source = |t: &Term| parts(goal).0 != "holds" || !gone(model, t);
-    // The other end of the facts with `end` at position `at`: those the
-    // knowledge base states, or else those that are derived.
     let list = |heading: String, predicates: &[&str], at: usize, end: &Term| {
-        let fits = |t: &Term| {
-            t.functor().is_some_and(|(p, k)| k == 2 && predicates.contains(&p))
-                && t.args()[at] == *end
-                && t.args()[1 - at] != *end
-                && source(&t.args()[1 - at])
-        };
-        let mut items: Vec<Named> = Vec::new();
-        for f in kb.theory().facts().iter().filter(|f| fits(&f.atom)) {
-            let it = named(kb, &f.atom.args()[1 - at], &f.meta.cite);
-            match items.iter_mut().find(|o| o.id == it.id) {
-                Some(o) => o.cite.extend(it.cite.into_iter().filter(|c| !o.cite.contains(c)).collect::<Vec<_>>()),
-                None => items.push(it),
-            }
-        }
-        if items.is_empty() {
-            let derived = model.entries().iter().map(|e| &e.atom).filter(|t| fits(t)).map(|t| &t.args()[1 - at]);
-            items = derived.collect::<BTreeSet<_>>().into_iter().map(|t| named(kb, t, &[])).collect();
-        }
-        let more = items.len().saturating_sub(SHOWN);
-        items.truncate(SHOWN);
-        Side { heading, items, more }
+        list(kb, model, heading, predicates, (at, end), &source)
     };
     const GIVES: [&str; 2] = ["implies_bb", "implies"];
-    const PARTS: [&str; 2] = ["based_on", "uses"];
     // Those of a kind with `t` that do what is asked, with what shows it.
     let alike = |heading: String, forms: Vec<&Term>, does: &dyn Fn(&Term) -> Option<Term>| {
         let cite = |t: &Term| kb.theory().facts().iter().find(|f| f.atom == *t).map(|f| f.meta.cite.clone());
@@ -332,9 +380,8 @@ fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
             list(known(c, "proven secure in"), &["proved_in"], 0, c),
             list(format!("Proven secure in {}", n(m)), &["proved_in"], 1, m),
         ],
-        ("pq_plausible" | "quantum_vulnerable" | "undermined", [c]) => {
-            vec![list(known(c, "stated to rest on"), &PARTS, 0, c)]
-        }
+        ("grounded" | "undermined", [c]) => proof_of(kb, model, c),
+        ("pq_plausible" | "quantum_vulnerable", [c]) => vec![list(known(c, "stated to rest on"), &PARTS, 0, c)],
         ("setup", [c, _]) => vec![list(known(c, "stated to rest on"), &PARTS, 0, c)],
         ("formalized", [c, t]) => vec![
             list(known(c, "formalised in"), &["formalized"], 0, c),
@@ -384,9 +431,11 @@ pub struct Scenario {
     /// Primitives that exist and assumptions that hold, other than those
     /// that were assumed.
     pub stand: Vec<Named>,
-    /// Those that do not.
+    /// Constructions whose proof of security takes no more than that.
+    pub secure: Vec<Named>,
+    /// Primitives that do not exist and assumptions that fail.
     pub fall: Vec<Named>,
-    /// Constructions whose proof of security assumes what does not.
+    /// Constructions whose proof of security takes one of these.
     pub lose: Vec<Named>,
     /// Impagliazzo's worlds, and what excludes them.
     pub worlds: Vec<WorldStatus>,
@@ -416,6 +465,7 @@ pub fn scenario(kb: &KnowledgeBase, model: &Model) -> Scenario {
             })
             .collect(),
         stand: all("holds", [Kind::Primitive, Kind::Assumption]),
+        secure: all("grounded", [Kind::Construction, Kind::Protocol]),
         fall: all("fails", [Kind::Primitive, Kind::Assumption]),
         lose: all("undermined", [Kind::Construction, Kind::Protocol]),
         worlds: worlds(kb, model),
@@ -701,6 +751,72 @@ mod tests {
         // What the scheme rests on, if nothing says that it falls.
         let (d, a) = ask(&kb, "undermined(schnorr)", &["fails(ddh)"]);
         assert_eq!((d, a.sides[0].items[0].id.as_str()), (Decision::Open, "dl"));
+    }
+
+    /// The other way round: what is proven secure from an assumption.
+    #[test]
+    fn what_has_its_proof() {
+        let kb = kb();
+        let given = |h: &str| kb.model_with(&parse_hypotheses(&[h.into()]).unwrap()).unwrap();
+        let secure = |h: &str| scenario(&kb, &given(h)).secure.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
+        let has = |h: &str, c: &str| secure(h).iter().any(|i| i == c);
+        assert_eq!(secure("holds(ddh)")[..4], ["ggm_construction", "elgamal", "cramer_shoup", "schnorr"]);
+        assert!(!has("holds(cdh)", "elgamal") && has("holds(cdh)", "schnorr") && has("holds(cdh)", "bls_signature"));
+        // Either assumption is enough for Groth-Sahai proofs.
+        assert!(has("holds(sxdh)", "groth_sahai") && has("holds(dlin)", "groth_sahai"));
+        assert!(has("holds(rlwe)", "ml_dsa") && !has("holds(sis)", "ml_dsa"));
+        assert!(secure("fails(lwe)").is_empty());
+
+        // Whatever else a proof relies on must hold as well: no assumption of
+        // a component or of a second step is forgotten.
+        let of = |p: &str| {
+            let pair = |t: &Term| (t.args()[0].clone(), t.args()[1].clone());
+            kb.base().facts_of(p, 2).map(pair).collect::<Vec<_>>()
+        };
+        let (based, relies) = (of("based_on"), of("relies_on"));
+        let assumed: BTreeSet<Term> = based.iter().map(|(_, a)| a.clone()).collect();
+        for a in &assumed {
+            let model = given(&format!("holds({})", a.pretty()));
+            let holds = |p: &str, x: &Term| model.holds(&Term::app(p, vec![x.clone()]));
+            for (c, b) in relies.iter().filter(|(c, _)| *c != Term::sym("groth_sahai")) {
+                assert!(
+                    !holds("grounded", c) || holds("holds", b),
+                    "{} under {}: {}",
+                    c.pretty(),
+                    a.pretty(),
+                    b.pretty()
+                );
+            }
+            for (c, _) in based.iter().filter(|(_, b)| b == a) {
+                assert!(holds("grounded", c), "{} under {}", c.pretty(), a.pretty());
+            }
+        }
+    }
+
+    /// That a construction is secure is told with what for.
+    #[test]
+    fn what_is_behind_a_yes() {
+        let kb = kb();
+        let sides = |goal: &str, hyps: &[&str]| {
+            let hyps: Vec<String> = hyps.iter().map(|h| h.to_string()).collect();
+            let r = crate::reason::ask(&kb, goal, &hyps, 10).unwrap();
+            assert_eq!(r.decision, Some(Decision::Yes), "{goal}");
+            let ids = |s: &Side| s.items.iter().map(|n| n.id.clone()).collect::<Vec<_>>().join(", ");
+            let around = r.around.map(|a| a.sides).unwrap_or_default();
+            around.iter().map(|s| format!("{}: {}", s.heading, ids(s))).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            sides("achieves(elgamal, pke)", &[]),
+            ["ElGamal encryption is stated to rest on: ddh", "ElGamal encryption is proven secure in: standard_model"]
+        );
+        assert_eq!(
+            sides("achieves(rsa_oaep, pke_cca), grounded(rsa_oaep)", &["holds(rsa)"]),
+            ["RSA-OAEP is stated to rest on: rsa", "RSA-OAEP is proven secure in: rom"]
+        );
+        // What the question names is no news.
+        assert_eq!(sides("relies_on(elgamal, ddh)", &[]), ["ElGamal encryption is proven secure in: standard_model"]);
+        assert_eq!(sides("proved_in(rsa_oaep, rom)", &[]), ["RSA-OAEP is stated to rest on: rsa"]);
+        assert_eq!(sides("implies(owf, prg)", &[]), [""; 0]);
     }
 
     #[test]

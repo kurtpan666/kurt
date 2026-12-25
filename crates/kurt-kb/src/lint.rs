@@ -40,6 +40,7 @@ const CONCEPT_ARGS: &[(&str, &[usize])] = &[
     ("closed_under_reductions", &[0]),
     ("achieves", &[0, 1]),
     ("based_on", &[0, 1]),
+    ("relies_on", &[0, 1]),
     ("uses", &[0, 1]),
     ("proved_in", &[0, 1]),
     ("setup", &[0]),

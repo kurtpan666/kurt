@@ -454,9 +454,10 @@ struct ScenarioView: View {
         let equal = scenario["equal"].array
         let apart = scenario["apart"].array
         let stand = scenario["stand"].array
+        let secure = scenario["secure"].array
         let fall = scenario["fall"].array
         let lose = scenario["lose"].array
-        let nothing = [equal, apart, stand, fall, lose].allSatisfy { $0.isEmpty }
+        let nothing = [equal, apart, stand, secure, fall, lose].allSatisfy { $0.isEmpty }
         if nothing && !decided {
             Text("Nothing that Kurt can derive.").foregroundStyle(.secondary)
         }
@@ -484,6 +485,12 @@ struct ScenarioView: View {
             VStack(alignment: .leading, spacing: 8) {
                 NamedHeading("Then these exist or hold")
                 NamedChips(items: Array(stand.prefix(Self.shown)), more: max(0, stand.count - Self.shown))
+            }
+        }
+        if !secure.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("Then these are proven secure")
+                NamedChips(items: Array(secure.prefix(Self.shown)), more: max(0, secure.count - Self.shown))
             }
         }
         if !fall.isEmpty {

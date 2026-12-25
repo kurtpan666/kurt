@@ -145,10 +145,13 @@ inconsistent_notion(A, B) :- notion_implies(A, B), notion_separated(A, B).
 @id(uses_trans) @status(definition)
 depends_on(C, D) :- uses(C, D).
 
+@id(built_from_what_it_assumes) @status(definition)
+depends_on(C, P) :- based_on(C, P), kind(P, primitive).
+
 @id(depends_trans) @status(definition)
 depends_on(C, E) :- depends_on(C, D), uses(D, E), neq(C, E).
 
-@id(assumption_via_component) @status(definition)
+@id(stated_assumption) @status(definition)
 relies_on(C, A) :- based_on(C, A).
 
 @id(assumption_via_dependency) @status(definition)

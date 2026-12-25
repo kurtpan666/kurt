@@ -84,6 +84,13 @@ async fn answers_are_checked() {
     let (s, settle) = call(&app, "POST", "/api/ask/settle", Some(goal)).await;
     assert_eq!(s, StatusCode::OK, "{settle}");
     assert!(settle["settles"].as_array().unwrap().iter().any(|s| s["atom"] == "holds(owf)"), "{settle}");
+    // Yes, and by which assumption; from a weaker one it is not known.
+    let (_, yes) = call(&app, "POST", "/api/ask", Some(ask("Assuming DDH, is ElGamal IND-CPA secure?"))).await;
+    assert_eq!(yes["response"]["decision"], "yes", "{yes}");
+    assert_eq!(yes["response"]["around"]["sides"][0]["items"][0]["id"], "ddh", "{yes}");
+    let (_, less) = call(&app, "POST", "/api/ask", Some(ask("Assuming CDH, is ElGamal IND-CPA secure?"))).await;
+    assert_eq!(less["response"]["decision"], "open", "{less}");
+    assert_eq!(less["response"]["around"]["sides"][0]["items"][0]["id"], "ddh", "{less}");
     let (_, what_if) = call(&app, "POST", "/api/ask", Some(ask("What if P = NP?"))).await;
     assert!(what_if["response"].is_null());
     assert_eq!(what_if["assumed"][0]["text"], "NP ⊆ P");

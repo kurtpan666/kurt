@@ -325,7 +325,7 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
         print_proof(c, "  ");
     }
     println!();
-    if let (Some(decision), Some(around)) = (r.decision, &r.around) {
+    if let (Some(decision), Some(around), true) = (r.decision, &r.around, r.answers.is_empty()) {
         return print_around(&kb, decision, around, &hyps, evidence);
     }
     if r.answers.is_empty() {
@@ -348,6 +348,8 @@ fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: boo
     if r.truncated {
         println!("(more answers exist; raise --limit)");
     }
+    // What a construction rests on that is secure.
+    print_sides(r.around.iter().flat_map(|a| &a.sides));
     Ok(())
 }
 
@@ -394,6 +396,13 @@ fn named(items: &[Named]) -> String {
     items.iter().map(one).collect::<Vec<_>>().join("; ")
 }
 
+fn print_sides<'a>(sides: impl IntoIterator<Item = &'a verdict::Side>) {
+    for s in sides {
+        let more = if s.more > 0 { format!("; and {} more", s.more) } else { String::new() };
+        println!("\n{}: {}{more}", s.heading, named(&s.items));
+    }
+}
+
 /// No, or not known: what speaks against it, what is known around it, and
 /// what would settle it.
 fn print_around(
@@ -425,10 +434,7 @@ fn print_around(
     for t in &around.together {
         println!("\nTogether with {}: {} [{}]", named(&t.with), t.text, t.cite.join(", "));
     }
-    for s in &around.sides {
-        let more = if s.more > 0 { format!("; and {} more", s.more) } else { String::new() };
-        println!("\n{}: {}{more}", s.heading, named(&s.items));
-    }
+    print_sides(&around.sides);
     for q in &around.open {
         println!("\nOpen question: {}. {}", q.name, q.summary);
         if !q.barriers.is_empty() {
@@ -458,7 +464,8 @@ fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
     };
     let decided = s.worlds.iter().any(|w| w.excluded.is_some() || w.at_least.is_some());
     if !about_worlds {
-        let nothing = [&s.apart, &s.stand, &s.fall, &s.lose].iter().all(|l| l.is_empty()) && s.equal.is_empty();
+        let lists = [&s.apart, &s.stand, &s.secure, &s.fall, &s.lose];
+        let nothing = lists.iter().all(|l| l.is_empty()) && s.equal.is_empty();
         if nothing && !decided {
             println!("\nNothing that Kurt can derive.");
         }
@@ -470,6 +477,7 @@ fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
         }
         list("Different classes", &s.apart);
         list("These exist or hold", &s.stand);
+        list("These are proven secure", &s.secure);
         list("These do not exist or hold", &s.fall);
         list("These lose their proof of security", &s.lose);
     }

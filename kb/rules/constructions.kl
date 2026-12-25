@@ -3,9 +3,13 @@
 % security is proven in, setup requirements and post-quantum alternatives.
 %
 %   achieves(C, P)        C is an instance of primitive P
-%   based_on(C, A)        C's security proof reduces to assumption A
+%   based_on(C, A)        C's security proof reduces to assumption A; of
+%                         several, each is enough by itself
+%   relies_on(C, A)       the proof takes A besides, which follows from what
+%                         C is based on (derived for all the others)
 %   uses(C, D)            C is built from component construction D
-%   proved_in(C, M)       the security proof lives in model M
+%   proved_in(C, M)       the security proof lives in model M, which goes
+%                         without saying if it is the standard model
 %   setup(C, S)           S ∈ {transparent, universal, circuit_specific}
 %   pq_plausible(C)       built only from hashing or lattices
 %   pq_alternative(X, Y)  Y is a post-quantum replacement for X
@@ -32,14 +36,20 @@ achieves(C, pke) :- achieves(C, pke_cca).
 
 % ------------------------------------------------------------ classic schemes
 @cite("GGM86") achieves(ggm_construction, prf).
+@cite("GGM86") based_on(ggm_construction, prg).
+@cite("GGM86") proved_in(ggm_construction, standard_model).
 @cite("GM84") achieves(goldwasser_micali, pke).
 @cite("GM84") based_on(goldwasser_micali, qr).
+@cite("GM84") proved_in(goldwasser_micali, standard_model).
 @cite("Elg85") achieves(elgamal, pke).
 @cite("Elg85") based_on(elgamal, ddh).
+@cite("BS23") proved_in(elgamal, standard_model).
 @cite("CS98") achieves(cramer_shoup, pke_cca).
 @cite("CS98") based_on(cramer_shoup, ddh).
+@cite("CS98") proved_in(cramer_shoup, standard_model).
 @cite("Pai99") achieves(paillier, pke).
 @cite("Pai99") based_on(paillier, dcr).
+@cite("Pai99") proved_in(paillier, standard_model).
 @cite("FOPS01") achieves(rsa_oaep, pke_cca).
 @cite("FOPS01") based_on(rsa_oaep, rsa).
 @cite("BR94", "FOPS01") proved_in(rsa_oaep, rom).
@@ -49,23 +59,27 @@ achieves(C, pke) :- achieves(C, pke_cca).
 @cite("FO99", "HHK17") proved_in(fujisaki_okamoto, rom).
 @cite("HHK17") proved_in(fujisaki_okamoto, qrom).
 @cite("NY90", "DDN00") uses(naor_yung, nizk_np).
+@cite("NY90", "DDN00") proved_in(naor_yung, standard_model).
 @cite("CHK04") uses(chk, ibe).
+@cite("CHK04") proved_in(chk, standard_model).
 @cite("Sch91", "PS00") achieves(schnorr, signature).
 @cite("Sch91", "PS00") based_on(schnorr, dl).
 @cite("PS00") proved_in(schnorr, rom).
 @cite("FS86") uses(schnorr, fiat_shamir).
 @cite("Lam79") achieves(lamport, ots).
 @cite("Lam79") based_on(lamport, owf).
+@cite("KL20") proved_in(lamport, standard_model).
 @cite("Lam79") pq_plausible(lamport).
 @cite("Reg05") achieves(regev_pke, pke).
 @cite("Reg05") based_on(regev_pke, lwe).
+@cite("Reg05") proved_in(regev_pke, standard_model).
 @cite("Reg05") pq_plausible(regev_pke).
 @cite("ABBGLOPS24") achieves(ml_kem, pke_cca).
 @cite("ABBGLOPS24") based_on(ml_kem, rlwe).
 @cite("HHK17") uses(ml_kem, fujisaki_okamoto).
 @cite("BS23") achieves(ml_dsa, signature).
 @cite("BS23") based_on(ml_dsa, rlwe).
-@cite("BS23") based_on(ml_dsa, sis).
+@cite("BS23") relies_on(ml_dsa, sis).
 @cite("BS23") proved_in(ml_dsa, qrom).
 @cite("BS23") achieves(bls_signature, signature).
 @cite("BS23") based_on(bls_signature, cdh).
@@ -86,6 +100,8 @@ achieves(C, pke) :- achieves(C, pke_cca).
 % ------------------------------------------------------- pairing-based SNARKs
 @cite("KZG10") achieves(kzg, pcs).
 @cite("KZG10") based_on(kzg, q_sdh).
+@cite("KZG10") @note("That an opening binds; that the prover knows the polynomial takes the algebraic group model.")
+proved_in(kzg, standard_model).
 @cite("CHMMVW20", "GWC19") proved_in(kzg, agm).
 @cite("KZG10") setup(kzg, universal).
 
@@ -103,6 +119,7 @@ achieves(C, pke) :- achieves(C, pke_cca).
 @cite("GS08") achieves(groth_sahai, nizk_np).
 @cite("GS08") based_on(groth_sahai, sxdh).
 @cite("GS08") based_on(groth_sahai, dlin).
+@cite("GS08") proved_in(groth_sahai, crs_model).
 
 @cite("GWC19") achieves(plonk, zk_snark).
 @cite("GWC19") uses(plonk, kzg).

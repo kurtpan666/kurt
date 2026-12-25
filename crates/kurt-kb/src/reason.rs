@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::KnowledgeBase;
 use crate::card::list;
 use crate::maps::noun;
-use crate::verdict::{Around, Decision, around};
+use crate::verdict::{Around, Decision, around, behind};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Proof {
@@ -108,7 +108,8 @@ pub struct AskResponse {
     /// How a question without variables was decided.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision: Option<Decision>,
-    /// What is known around one that has no derivation.
+    /// What is known around one that has no derivation, and what a
+    /// construction rests on that is secure.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub around: Option<Around>,
     pub contradictions: Vec<Proof>,
@@ -167,7 +168,7 @@ pub fn ask(kb: &KnowledgeBase, query: &str, hyps: &[String], limit: usize) -> Re
         .collect();
     let (decision, around) = match () {
         () if !goals.iter().all(Term::is_ground) => (None, None),
-        () if !answers.is_empty() => (Some(Decision::Yes), None),
+        () if !answers.is_empty() => (Some(Decision::Yes), behind(kb, &model, &goals)),
         () => around(kb, &model, &goals).map(|(d, a)| (Some(d), Some(a))).unwrap_or_default(),
     };
     answers.extend(jointly(kb, &model, &goals, answers.is_empty()));

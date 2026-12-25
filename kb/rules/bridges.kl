@@ -61,6 +61,13 @@ undermined(C) :- based_on(C, A), fails(A), neq(C, groth_sahai).
 @id(component_undermined) @status(definition)
 undermined(C) :- uses(C, D), undermined(D).
 
+% The other way round: what the proof assumes holds, by what is supposed.
+@id(proof_assumes_what_holds) @status(definition)
+grounded(C) :- based_on(C, A), holds(A).
+
+@id(component_grounded) @status(definition)
+grounded(C) :- uses(C, D), grounded(D).
+
 % Two instantiations, each under an assumption of its own.
 @id(both_instantiations_undermined) @status(definition) @cite("GS08")
 undermined(groth_sahai) :- fails(sxdh), fails(dlin).

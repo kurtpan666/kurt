@@ -99,7 +99,7 @@ const fn plain(heading: &'static str, name: &'static [&'static str], at: usize) 
 }
 
 const GIVES: &[&str] = &["implies_bb", "implies"];
-const PARTS: &[&str] = &["based_on", "uses"];
+const PARTS: &[&str] = &["based_on", "relies_on", "uses"];
 const RESTS: &[&str] = &["relies_on", "depends_on"];
 
 /// In the order of the card.
@@ -150,6 +150,7 @@ fn quality(predicate: &str) -> Option<(&'static str, &'static str)> {
         "broken_by_quantum" => ("broken by quantum algorithms", "bad"),
         "broken_classically" => ("broken", "bad"),
         "undermined" => ("rests on an assumption that fails", "bad"),
+        "grounded" => ("rests on an assumption that holds", "ok"),
         "falsifiable" => ("falsifiable", "none"),
         "non_falsifiable" => ("not falsifiable", "none"),
         "q_type" => ("q-type", "none"),

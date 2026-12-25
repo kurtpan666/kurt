@@ -598,8 +598,8 @@ fn state(kb: &KnowledgeBase, base: &AtlasBase, model: &Model, plain: bool) -> Va
     if !plain {
         for n in &base.nodes {
             let is = |p: &str| model.holds(&Term::app(p, vec![Term::sym(&n.id)]));
-            let holds = is("holds");
-            // A construction falls with what it rests on.
+            // A construction stands and falls with what it rests on.
+            let holds = is("holds") || is("grounded");
             let fails = is("fails") || is("undermined");
             let st = match (holds, fails) {
                 (true, true) => "conflict",
