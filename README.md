@@ -42,6 +42,8 @@ What you type is saved as you go, in the encoding the file has. When another pro
 
 ![The atlas, focused on public-key encryption](docs/atlas.jpg)
 
+**Concept IDs.** Every concept has an ID of six characters that is never changed and never given to another: one-way functions are `7VZBEH`, learning with errors is `895FM5`. Cite a concept by it in notes and papers, or link to it as `kurt://concept/7VZBEH`; such a link opens the concept's page in Kurt, from a document, a PDF or another program. The last character is a check on the others, so a mistyped ID is refused rather than taken for another concept: every slip of one character and every swap of two neighbouring ones is caught, and the few IDs whose swaps the check could not see are never given. An ID reads the same however it is written: in small letters, with a hyphen or a space in the middle, with O for 0 and I or L for 1. Names change and symbols are renamed, but the ID stays, and the symbol a concept went by still finds it. Kurt's own IDs begin with a digit from 1 to 9; those that begin with 0 are for concepts of your own (`kurt kb mint` makes one), so the two never meet. The register `kb/ids.toml` lists every ID that was ever given and only grows. An ID no longer needed, because its concept was a duplicate, was merged into another or was found to be false, is retired with the reason and its successors, and wherever it is looked up Kurt says what became of it. Each concept also records where it is found in [Math 2.0](https://math2.tamnd.com), Wikidata and Wikipedia: the same concept, or an entry near it with a note on how the two differ. An entry of those systems can therefore be typed in its place: a Math 2.0 tag such as `RA37YDW2TY`, a Wikidata item such as `Q720931`, or an address on Wikipedia. The scheme follows Math 2.0, whose permanent tags carry a check character in the same way; what Kurt takes from it are the tags and links of its entries, which it gives under CC0.
+
 **Links to formal sources.** Select a sentence, an equation or a proof step in a PDF and link it to the lines of a Lean, Coq, EasyCrypt or other file that formalize it, with a status (formalized, partly, statement only, not formalized) and how closely the two match. Linked passages are underlined on the page; a click shows the formal source beside the text, and a counter says how much of the paper is covered. Links are kept next to the PDF in `paper.pdf.links.json`, and bundles in the formal-companion overlay format are read as well.
 
 **Formal tools.** Files for EasyCrypt, CryptoVerif, ProVerif, Tamarin, Verifpal, Squirrel, Coq, Lean, Isabelle, F*, Z3 and cvc5 are checked by the installed tool, with findings on the lines they concern. Protocols written in Alice-and-Bob notation (`.anb`) are drawn as a message chart and compiled to ProVerif, Tamarin and Verifpal models with dishonest participants. Game-hopping proofs export an EasyCrypt skeleton and an SMT-LIB check of the bound.
@@ -88,6 +90,10 @@ cargo build --release
 
 ```bash
 ./target/release/kurt corpus search "folding schemes" --sort newest
+```
+
+```bash
+./target/release/kurt kb concept 7VZBEH
 ```
 
 ```bash
@@ -181,6 +187,8 @@ Kurt 能說明一個證明是怎麼搭起來的；它為什麼行得通，可以
 以 game 序列寫成的證明會被讀成 `.hop` 檔。Kurt 精確加總各步的界，告訴你是否被定理宣稱的界涵蓋；寫明各假設的工作量與代價之後，還會算出安全強度有多少位元、由哪一項決定、要怎麼調整才達得到目標。它會列出仍須親手證明的部分，並在證明裡故意埋進錯誤，確認檢查真的抓得出來。
 
 圖譜把整個知識庫畫成一張圖，高度有意義：上方的對象可以推出下方的對象。點一個概念，就能看到它能推出什麼、由什麼推出、倚賴什麼、與什麼有分離結果，各附出處；按住 Shift 再點另一個，會顯示兩者之間已知的關係與推導路徑。加入假設（例如「P = NP」、「LWE is easy」）後，可以看到哪些東西隨之成立、哪些複雜性類崩塌、Impagliazzo 的哪些世界還留著；對於原語，Kurt 也會列出知識庫無法判定的問題，作為研究線索。知識庫也記下哪些結果已經在哪個證明助理裡被機器驗證過，從 EasyCrypt 裡的 ElGamal，到 ACL2、Coq、Isabelle 與 Lean 裡的 Cook-Levin 定理，以及 Isabelle 裡精確 CVP 的 NP 困難性，並註明哪些只驗證了歸約的正確性、沒有驗證它在多項式時間內跑完。EasyCrypt、ProVerif、Tamarin、Coq、Lean、Isabelle、Z3 等工具的檔案會交給本機已安裝的工具檢查，結果標在對應的行上；Alice-Bob 協議描述會畫成訊息圖並編譯成 ProVerif、Tamarin 與 Verifpal 模型。
+
+每個概念都有一個六個字元的 ID，一經給出就不再更改，也不會轉給別的概念：單向函數是 `7VZBEH`，LWE 是 `895FM5`。在筆記與論文裡可以用它引用概念，也可以寫成 `kurt://concept/7VZBEH` 這樣的連結，不論從文件、PDF 還是別的程式點下去，都會在 Kurt 裡打開該概念的頁面。最後一個字元是前五個字元的檢查碼，所以打錯的 ID 會被拒絕，而不會被當成另一個概念：任何一個字元打錯、任何相鄰兩個字元對調都抓得到，少數對調後檢查碼分辨不出來的 ID 則根本不會發出。大小寫、中間的連字號或空格都不影響，O 當作 0，I 與 L 當作 1。名稱會變、符號會改名，ID 不變，舊符號也仍然找得到它。Kurt 自己的 ID 以 1 到 9 開頭，以 0 開頭的留給你自己的概念（`kurt kb mint` 會產生一個），兩者永遠不會撞在一起。登記簿 `kb/ids.toml` 列出所有發出過的 ID，只增不減；不再需要的 ID（概念重複、併入別的概念或被證明為假）會連同理由與後繼一起退役，之後無論在哪裡查到它，Kurt 都會說明它後來怎麼了。每個概念也記下它在 [Math 2.0](https://math2.tamnd.com)、Wikidata 與維基百科裡的對應條目：是同一個概念，或只是相近，並附註兩者差在哪裡；因此也可以直接輸入那些系統的條目來查，例如 Math 2.0 的標籤 `RA37YDW2TY`、Wikidata 的 `Q720931` 或維基百科的網址。這套做法借鑑自 Math 2.0 帶檢查碼的永久標籤；從它那裡取用的只有條目的標籤與連結，這些資料它以 CC0 釋出。
 
 下載後把 Kurt 拖進「應用程式」，用「檔案 › 打開」選一個放論文的資料夾即可，讀論文、提問與即時排版都不需要另外安裝東西。要自己建置，執行 `macos/scripts/build-app.sh`。Kurt 只會寫入你編輯的檔案，編譯產物、快取、論文庫與回收桶都放在自己的資料目錄。
 

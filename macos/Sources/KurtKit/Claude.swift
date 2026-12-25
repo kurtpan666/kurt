@@ -174,6 +174,21 @@ public enum Address {
     public static func web(_ text: String?) -> URL? {
         web(text.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) })
     }
+
+    /// What a link to a concept names: `kurt://concept/7VZBEH` gives
+    /// `7VZBEH`, an ID, or a symbol or a name as written. Nil for any other
+    /// address.
+    public static func concept(_ url: URL?) -> String? {
+        guard let url, url.scheme?.lowercased() == "kurt" else { return nil }
+        var rest = Substring(url.absoluteString.dropFirst("kurt:".count))
+        if rest.hasPrefix("//") { rest = rest.dropFirst(2) }
+        guard rest.lowercased().hasPrefix("concept/") else { return nil }
+        rest = rest.dropFirst("concept/".count)
+        if let end = rest.firstIndex(where: { $0 == "?" || $0 == "#" }) { rest = rest[..<end] }
+        while rest.hasSuffix("/") { rest = rest.dropLast() }
+        let name = (String(rest).removingPercentEncoding ?? String(rest)).trimmingCharacters(in: .whitespaces)
+        return name.isEmpty || name.contains("/") ? nil : name
+    }
 }
 
 /// A secret in the login keychain, where other programs cannot read it

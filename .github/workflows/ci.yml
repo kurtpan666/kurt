@@ -22,6 +22,20 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # The register of concept IDs only grows: what the commit before gave
+      # is still given to the same concept, and what it retired stays retired.
+      - name: Concept IDs given before are kept
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" =~ ^0+$ ]] || ! git fetch --quiet --depth=1 origin "$BASE"; then
+            echo "No commit before this one to compare with."
+          elif git cat-file -e "$BASE:kb/ids.toml" 2>/dev/null; then
+            git show "$BASE:kb/ids.toml" > "$RUNNER_TEMP/ids-before.toml"
+            cargo run -q -p kurt -- kb ids --kept "$RUNNER_TEMP/ids-before.toml"
+          else
+            echo "There was no register of concept IDs at $BASE."
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 22

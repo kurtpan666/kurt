@@ -142,43 +142,54 @@ struct ConceptPage: View {
 
     var body: some View {
         AsyncPage(load: { try await workspace.engine!.get("/api/kb/concept/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)") }) { r in
-            let c = r["card"]["concept"]
-            VStack(alignment: .leading, spacing: 12) {
-                PageTitle(text: c["name"].str, subtitle: (kindWords[c["kind"].str] ?? c["kind"].str) + (c["world"].string.map { " · \($0.capitalized)" } ?? ""))
-                scripted(c["summary"].str, size: 15.5, prose: true).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                let others = otherNames(c)
-                if !others.isEmpty { Text(others.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
-                if !r["card"]["traits"].array.isEmpty { TraitRow(traits: r["card"]["traits"].array) }
-                HStack(spacing: 10) {
-                    Button { workspace.showAtlas(focus: c["id"].str) } label: { Label("Show in Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
-                    if ["primitive", "assumption"].contains(c["kind"].str) {
-                        Button { Task { await openQuestions(c) } } label: { Label("What Is Not Known", systemImage: "questionmark.circle") }
-                    }
+            if r["retired"].isNull { page(r) } else { RetiredConcept(answer: r) }
+        }
+    }
+
+    @ViewBuilder private func page(_ r: JSON) -> some View {
+        let c = r["card"]["concept"]
+        VStack(alignment: .leading, spacing: 12) {
+            // How it was found, when that is worth saying: by a symbol it
+            // went by, or by an entry elsewhere that is near it.
+            if let note = r["note"].string {
+                coded(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            PageTitle(text: c["name"].str, subtitle: (kindWords[c["kind"].str] ?? c["kind"].str) + (c["world"].string.map { " · \($0.capitalized)" } ?? ""))
+            scripted(c["summary"].str, size: 15.5, prose: true).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            let others = otherNames(c)
+            if !others.isEmpty { Text(others.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
+            if !r["card"]["traits"].array.isEmpty { TraitRow(traits: r["card"]["traits"].array) }
+            HStack(spacing: 10) {
+                Button { workspace.showAtlas(focus: c["id"].str) } label: { Label("Show in Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
+                if ["primitive", "assumption"].contains(c["kind"].str) {
+                    Button { Task { await openQuestions(c) } } label: { Label("What Is Not Known", systemImage: "questionmark.circle") }
                 }
-                .controlSize(.small)
-                ForEach(Array(r["card"]["aspects"].array.enumerated()), id: \.offset) { _, a in AspectView(aspect: a) }
-                if !r["references"].array.isEmpty {
-                    SectionTitle("Sources")
-                    ForEach(Array(r["references"].array.prefix(6).enumerated()), id: \.offset) { _, x in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            RefLink(key: x["reference"]["key"].str)
-                            Text(x["citation"].str).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                let papers = Array(r["corpus"]["papers"].array.prefix(5))
-                if !papers.isEmpty {
-                    SectionTitle("In the library")
-                    ForEach(papers.map { PaperHit(paper: $0) }) { PaperRow(hit: $0) }
-                    let total = r["corpus"]["total"].int ?? papers.count
-                    if total > papers.count {
-                        Button("All \(total) papers") {
-                            workspace.showPapers(narrowed: PaperFilter(topic: PaperFilter.Topic(id: c["id"].str, name: c["name"].str)))
-                        }
-                        .buttonStyle(.link)
+            }
+            .controlSize(.small)
+            ForEach(Array(r["card"]["aspects"].array.enumerated()), id: \.offset) { _, a in AspectView(aspect: a) }
+            if !r["references"].array.isEmpty {
+                SectionTitle("Sources")
+                ForEach(Array(r["references"].array.prefix(6).enumerated()), id: \.offset) { _, x in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        RefLink(key: x["reference"]["key"].str)
+                        Text(x["citation"].str).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
+            let papers = Array(r["corpus"]["papers"].array.prefix(5))
+            if !papers.isEmpty {
+                SectionTitle("In the library")
+                ForEach(papers.map { PaperHit(paper: $0) }) { PaperRow(hit: $0) }
+                let total = r["corpus"]["total"].int ?? papers.count
+                if total > papers.count {
+                    Button("All \(total) papers") {
+                        workspace.showPapers(narrowed: PaperFilter(topic: PaperFilter.Topic(id: c["id"].str, name: c["name"].str)))
+                    }
+                    .buttonStyle(.link)
+                }
+            }
+            ElsewhereView(places: r["card"]["elsewhere"])
+            ConceptIdentity(concept: c, link: r["card"]["uri"].string)
         }
     }
 
@@ -194,6 +205,108 @@ struct ConceptPage: View {
         var seen: Set<String> = [c["name"].str.lowercased()]
         let new = { (name: String) in seen.insert(name.lowercased()).inserted }
         return c["acronyms"].strings.filter(new) + c["aliases"].strings.filter(new).prefix(3)
+    }
+}
+
+/// A sentence of the engine, with what it sets in `backticks` (IDs,
+/// symbols) in a fixed-width face.
+private func coded(_ sentence: String) -> Text {
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    return Text((try? AttributedString(markdown: sentence, options: options)) ?? AttributedString(sentence))
+}
+
+/// A concept's permanent ID, to cite it by and to link to it, and its
+/// symbol in Kurt Logic.
+struct ConceptIdentity: View {
+    let concept: JSON
+    let link: String?
+    @Environment(Workspace.self) private var workspace
+
+    var body: some View {
+        if let uid = concept["uid"].string {
+            SectionTitle("Citing this concept")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    (Text("ID ").foregroundStyle(.secondary) + Text(uid).font(.system(.body, design: .monospaced)).fontWeight(.medium))
+                        .textSelection(.enabled)
+                    Button("Copy ID") { workspace.copy(uid, saying: "ID \(uid) copied") }
+                    if let link { Button("Copy Link") { workspace.copy(link, saying: "Link to \(concept["name"].str) copied") } }
+                }
+                .buttonStyle(.link)
+                (Text("Symbol in Kurt Logic: ") + Text(concept["id"].str).font(.system(.caption, design: .monospaced)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                Text("Permanent: never changed, and never given to another concept.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .help(link ?? uid)
+        }
+    }
+}
+
+/// Where a concept is found in other systems: the same concept, and entries
+/// near it, each with how it differs.
+struct ElsewhereView: View {
+    let places: JSON
+
+    var body: some View {
+        let same = places["same"].array, near = places["near"].array
+        if !same.isEmpty || !near.isEmpty {
+            SectionTitle("Elsewhere")
+            if !same.isEmpty {
+                FlowLayout(spacing: 4) {
+                    Text("The same in").font(.callout).foregroundStyle(.secondary)
+                    ForEach(Array(same.enumerated()), id: \.offset) { i, p in
+                        place(p, last: i == same.count - 1)
+                    }
+                }
+            }
+            ForEach(Array(near.enumerated()), id: \.offset) { _, n in
+                let list = n["places"].array
+                VStack(alignment: .leading, spacing: 2) {
+                    FlowLayout(spacing: 4) {
+                        Text("Near, not the same:").font(.callout).foregroundStyle(.secondary)
+                        ForEach(Array(list.enumerated()), id: \.offset) { i, p in place(p, last: i == list.count - 1) }
+                    }
+                    Text(n["note"].str).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func place(_ p: JSON, last: Bool) -> some View {
+        if let u = Address.web(p["url"].string) {
+            let id = p["id"].str
+            let label = p["system"].str == "wikipedia" ? "Wikipedia \u{201C}\(id)\u{201D}" : "\(p["name"].str) \(id)"
+            Link(label + (last ? "" : ","), destination: u).font(.callout).help(u.absoluteString)
+        }
+    }
+}
+
+/// What became of a concept whose ID was retired: it was the same as
+/// another, merged into one, found to be false.
+struct RetiredConcept: View {
+    let answer: JSON
+
+    var body: some View {
+        let r = answer["retired"]
+        VStack(alignment: .leading, spacing: 12) {
+            PageTitle(text: r["name"].str, subtitle: "Retired ID \(r["id"].str)")
+            coded(answer["said"].str).font(.callout).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            let after = answer["successors"].array
+            if !after.isEmpty {
+                SectionTitle(after.count == 1 ? "Now" : "Now one of")
+                ForEach(Array(after.enumerated()), id: \.offset) { _, c in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        ConceptLink(id: c["id"].str, name: c["name"].str)
+                        if let uid = c["uid"].string { Text(uid).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use std::path::Path;
 use anyhow::{Context, bail};
 use kurt_kb::nl::Intent;
 use kurt_kb::verdict::{self, Decision, Named};
-use kurt_kb::{KnowledgeBase, reason};
+use kurt_kb::{KnowledgeBase, Resolution, reason};
 
 /// Text for a person at a terminal, or for an agent.
 #[derive(Debug, Default)]
@@ -124,11 +124,44 @@ pub fn answer(o: &mut Page, kb: &KnowledgeBase, library_at: &Path, q: &Question)
     Ok(())
 }
 
+/// The concept that `typed` names, as [`concept`] shows it; or the concepts
+/// it may name; or what became of a retired one. An error if there is none,
+/// saying why.
+pub fn find_concept(o: &mut Page, kb: &KnowledgeBase, typed: &str) -> anyhow::Result<()> {
+    let found = kb.resolve(typed);
+    match &found {
+        Resolution::Found { concept: c, by } => {
+            if let Some(note) = by.note(c) {
+                say!(o, "{note}\n");
+            }
+            concept(o, kb, &c.id)
+        }
+        Resolution::Several(cs) => {
+            say!(o, "Several concepts fit `{}`; ask again with one of these:", typed.trim());
+            for c in cs.iter().take(12) {
+                let uid = c.uid.as_deref().map(|u| format!("{u} ")).unwrap_or_default();
+                say!(o, "  {uid}{} ({}, {}): {}", c.id, c.name, c.kind.as_str(), c.summary);
+            }
+            Ok(())
+        }
+        Resolution::Retired { entry, successors } => {
+            say!(o, "{}", kurt_kb::resolve::retired_sentence(entry, successors));
+            Ok(())
+        }
+        other => bail!("{}", other.failure(typed).unwrap_or_default()),
+    }
+}
+
 /// All that the knowledge base says of a concept, in groups that read like
-/// answers, and the works it cites.
+/// answers, the works it cites, and where it is found in other systems.
 pub fn concept(o: &mut Page, kb: &KnowledgeBase, id: &str) -> anyhow::Result<()> {
     let card = kurt_kb::card::card(kb, id).with_context(|| format!("no concept `{id}`"))?;
-    say!(o, "{} ({})\n{}", card.concept.name, card.concept.kind.as_str(), card.concept.summary);
+    say!(o, "{} ({})", card.concept.name, card.concept.kind.as_str());
+    match (&card.concept.uid, &card.uri) {
+        (Some(uid), Some(uri)) => say!(o, "ID {uid} · {uri} · symbol {}", card.concept.id),
+        _ => say!(o, "symbol {}", card.concept.id),
+    }
+    say!(o, "{}", card.concept.summary);
     let mut cited: Vec<String> = card.references.iter().map(|r| r.key.clone()).collect();
     let mut cite = |keys: &[String]| {
         for k in keys {
@@ -164,12 +197,60 @@ pub fn concept(o: &mut Page, kb: &KnowledgeBase, id: &str) -> anyhow::Result<()>
             say!(o, "  and {} more: kurt ask \"{q}\"", a.more);
         }
     }
+    if !card.elsewhere.is_empty() {
+        say!(o, "\nElsewhere");
+    }
+    let places = |ps: &[kurt_kb::card::Place]| {
+        ps.iter().map(|p| format!("{} <{}>", p.system.label(&p.id), p.url)).collect::<Vec<_>>().join(", ")
+    };
+    if !card.elsewhere.same.is_empty() {
+        say!(o, "  The same: {}", places(&card.elsewhere.same));
+    }
+    for n in &card.elsewhere.near {
+        say!(o, "  Near: {}. {}", places(&n.places), n.note);
+    }
     let works: Vec<_> = cited.iter().filter_map(|k| kb.reference(k)).collect();
     if !works.is_empty() {
         say!(o, "\nReferences");
     }
     for r in works {
         say!(o, "  [{}] {}", r.key, r.citation());
+    }
+    Ok(())
+}
+
+/// The ID of every concept, with its symbol, name and entries in other
+/// systems, then the retired IDs; or all that as JSON.
+pub fn ids(o: &mut Page, kb: &KnowledgeBase, json: bool) -> anyhow::Result<()> {
+    let mut concepts: Vec<_> = kb.concepts().iter().collect();
+    concepts.sort_by(|a, b| a.uid.cmp(&b.uid).then(a.id.cmp(&b.id)));
+    if json {
+        let list: Vec<serde_json::Value> = concepts
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "uid": c.uid,
+                    "uri": c.uri(),
+                    "id": c.id,
+                    "name": c.name,
+                    "kind": c.kind,
+                    "was": c.was,
+                    "same_as": c.same_as,
+                    "close_to": c.close_to,
+                })
+            })
+            .collect();
+        let all = serde_json::json!({ "concepts": list, "retired": kb.register().retired });
+        say!(o, "{}", serde_json::to_string_pretty(&all)?);
+        return Ok(());
+    }
+    for c in &concepts {
+        let elsewhere: Vec<String> = c.same_as.iter().map(|(s, id)| format!("{} {id}", s.as_str())).collect();
+        let elsewhere = if elsewhere.is_empty() { String::new() } else { format!("  [{}]", elsewhere.join(", ")) };
+        say!(o, "{:6}  {:24}  {}{elsewhere}", c.uid.as_deref().unwrap_or("-"), c.id, c.name);
+    }
+    for r in &kb.register().retired {
+        say!(o, "{:6}  {:24}  {} (retired on {})", r.id, r.symbol, r.name, r.date);
     }
     Ok(())
 }

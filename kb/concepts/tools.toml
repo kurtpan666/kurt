@@ -4,6 +4,7 @@
 
 [[concept]]
 id = "easycrypt"
+uid = "1G7JN3"
 name = "EasyCrypt"
 kind = "tool"
 aliases = ["EasyCrypt", "pRHL", "probabilistic relational Hoare logic"]
@@ -13,6 +14,7 @@ tags = ["computational", "games"]
 
 [[concept]]
 id = "cryptoverif"
+uid = "57XFF7"
 name = "CryptoVerif"
 kind = "tool"
 aliases = ["CryptoVerif"]
@@ -22,6 +24,7 @@ tags = ["computational", "protocols"]
 
 [[concept]]
 id = "proverif"
+uid = "2NTFNR"
 name = "ProVerif"
 kind = "tool"
 aliases = ["ProVerif"]
@@ -31,6 +34,7 @@ tags = ["symbolic", "protocols"]
 
 [[concept]]
 id = "tamarin"
+uid = "7WZEVJ"
 name = "Tamarin prover"
 kind = "tool"
 aliases = ["Tamarin", "Tamarin prover", "tamarin-prover"]
@@ -40,6 +44,7 @@ tags = ["symbolic", "protocols"]
 
 [[concept]]
 id = "squirrel"
+uid = "4GFH5F"
 name = "Squirrel prover"
 kind = "tool"
 aliases = ["Squirrel", "Squirrel prover"]
@@ -49,6 +54,7 @@ tags = ["computational", "protocols"]
 
 [[concept]]
 id = "deepsec"
+uid = "32DKH8"
 name = "DEEPSEC"
 kind = "tool"
 aliases = ["DEEPSEC", "DeepSec"]
@@ -58,6 +64,7 @@ tags = ["symbolic", "protocols"]
 
 [[concept]]
 id = "verifpal"
+uid = "331PQG"
 name = "Verifpal"
 kind = "tool"
 aliases = ["Verifpal"]
@@ -67,6 +74,7 @@ tags = ["symbolic", "protocols"]
 
 [[concept]]
 id = "ssprove"
+uid = "4N96GA"
 name = "SSProve"
 kind = "tool"
 aliases = ["SSProve", "state-separating proofs", "state separating proofs"]
@@ -76,6 +84,7 @@ tags = ["computational", "proof-assistant"]
 
 [[concept]]
 id = "cryptohol"
+uid = "6BY88M"
 name = "CryptHOL"
 kind = "tool"
 aliases = ["CryptHOL"]
@@ -85,6 +94,7 @@ tags = ["computational", "proof-assistant"]
 
 [[concept]]
 id = "fcf"
+uid = "4S95SN"
 name = "Foundational Cryptography Framework"
 kind = "tool"
 aliases = ["Foundational Cryptography Framework"]
@@ -95,6 +105,7 @@ tags = ["computational", "proof-assistant"]
 
 [[concept]]
 id = "certicrypt"
+uid = "78EJ6G"
 name = "CertiCrypt"
 kind = "tool"
 aliases = ["CertiCrypt"]
@@ -104,6 +115,7 @@ tags = ["computational", "proof-assistant"]
 
 [[concept]]
 id = "coq"
+uid = "8KZB83"
 name = "Coq / Rocq"
 kind = "tool"
 aliases = ["Coq", "Rocq", "Coq proof assistant", "Rocq prover"]
@@ -113,6 +125,7 @@ tags = ["proof-assistant"]
 
 [[concept]]
 id = "lean"
+uid = "4B4QN3"
 name = "Lean 4"
 kind = "tool"
 aliases = ["Lean", "Lean 4", "Lean4", "Mathlib"]
@@ -122,6 +135,7 @@ tags = ["proof-assistant"]
 
 [[concept]]
 id = "isabelle"
+uid = "5CYG7F"
 name = "Isabelle/HOL"
 kind = "tool"
 aliases = ["Isabelle", "Isabelle/HOL", "Archive of Formal Proofs"]
@@ -132,6 +146,7 @@ tags = ["proof-assistant"]
 
 [[concept]]
 id = "acl2"
+uid = "2AHB3Y"
 name = "ACL2"
 kind = "tool"
 aliases = ["ACL2", "A Computational Logic for Applicative Common Lisp"]
@@ -141,6 +156,7 @@ tags = ["proof-assistant"]
 
 [[concept]]
 id = "fstar"
+uid = "6CDQFS"
 name = "F*"
 kind = "tool"
 aliases = ["F*", "FStar", "HACL*", "EverCrypt"]
@@ -150,6 +166,7 @@ tags = ["implementation", "proof-assistant"]
 
 [[concept]]
 id = "smt"
+uid = "28WC71"
 name = "SMT solvers"
 kind = "tool"
 aliases = ["SMT solver", "SMT solvers", "Z3", "cvc5", "CVC5"]

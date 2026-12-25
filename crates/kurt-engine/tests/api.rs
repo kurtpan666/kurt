@@ -481,6 +481,36 @@ async fn the_atlas_and_the_tools() {
     assert_eq!(rests["items"][0]["name"], "PLONK", "{rests}");
     assert_eq!(v["card"]["traits"][0]["text"], "not post-quantum secure");
 
+    // The same concept by its ID and as linked to; a mistyped ID is refused,
+    // never taken for another.
+    let uid = v["card"]["concept"]["uid"].as_str().unwrap().to_string();
+    assert_eq!(v["card"]["uri"], format!("kurt://concept/{uid}"));
+    let (s, w) = call(&app, "GET", &format!("/api/kb/concept/{}", uid.to_lowercase()), None).await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["card"]["concept"]["id"], "kzg");
+    let slip = format!("{}{}", &uid[..5], if uid.ends_with('A') { 'B' } else { 'A' });
+    let (s, w) = call(&app, "GET", &format!("/api/kb/concept/{slip}"), None).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{w}");
+    assert!(w["error"].as_str().unwrap().contains("check character does not match"), "{w}");
+    // By its entry in another system: the same concept, or the near one
+    // with how it differs.
+    let (s, w) = call(&app, "GET", "/api/kb/concept/Q720931", None).await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["card"]["concept"]["id"], "owf");
+    assert_eq!(w["card"]["elsewhere"]["same"][0]["url"], "https://math2.tamnd.com/node/RA37YDW2TY/");
+    let (_, w) = call(&app, "GET", "/api/kb/concept/TAKWH3D7R6", None).await;
+    assert_eq!(w["card"]["concept"]["id"], "lwe");
+    assert!(w["note"].as_str().unwrap().contains("near this concept but not the same"), "{w}");
+    let (s, w) = call(&app, "GET", "/api/kb/concept/zzzz", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{w}");
+    assert_eq!(w["error"], "no concept `zzzz`");
+    // Search puts what an ID names first, and says what is wrong with one.
+    let (_, w) = call(&app, "GET", &format!("/api/search?q={uid}"), None).await;
+    assert_eq!(w["concepts"][0]["id"], "kzg");
+    assert_eq!(w["concepts"][0]["uid"], uid.as_str());
+    let (_, w) = call(&app, "GET", &format!("/api/search?q={slip}"), None).await;
+    assert!(w["note"].as_str().unwrap().contains("mistyped"), "{w}");
+
     // A file is checked by the tool for its extension, when installed.
     let (s, v) = call(&app, "GET", "/api/tools", None).await;
     assert_eq!(s, StatusCode::OK);

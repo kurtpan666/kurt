@@ -2,6 +2,7 @@
 
 [[concept]]
 id = "hybrid_argument"
+uid = "8A6T8G"
 name = "Hybrid argument"
 kind = "technique"
 aliases = ["hybrid argument", "hybrid arguments", "sequence of hybrids", "hybrid experiment", "hybrid experiments", "hybrid distribution", "hybrid distributions"]
@@ -12,6 +13,7 @@ loss = "factor k for k hybrids when a single reduction embeds its challenge at a
 
 [[concept]]
 id = "game_hopping"
+uid = "9GXEYR"
 name = "Game hopping"
 kind = "technique"
 aliases = ["game hopping", "game-hopping", "sequence of games", "game-based proof", "game-playing proof", "code-based game-playing"]
@@ -21,6 +23,7 @@ tags = ["games"]
 
 [[concept]]
 id = "identical_until_bad"
+uid = "77DSJK"
 name = "Identical-until-bad"
 kind = "technique"
 aliases = ["identical until bad", "identical-until-bad", "fundamental lemma of game playing", "bad event", "bad flag"]
@@ -30,6 +33,7 @@ tags = ["games"]
 
 [[concept]]
 id = "reduction"
+uid = "9G0Y00"
 name = "Security reduction"
 kind = "technique"
 aliases = ["security reduction", "reduction to", "we construct an adversary", "we build an adversary", "black-box reduction", "black box reduction"]
@@ -39,6 +43,7 @@ tags = ["games"]
 
 [[concept]]
 id = "rewinding"
+uid = "7QNBSJ"
 name = "Rewinding"
 kind = "technique"
 aliases = ["rewinding", "rewind", "rewinds the adversary", "rewinding the prover"]
@@ -49,6 +54,7 @@ loss = "polynomial, often quadratic, in success probability"
 
 [[concept]]
 id = "forking_lemma"
+uid = "6MR1VQ"
 name = "Forking lemma"
 kind = "technique"
 aliases = ["forking lemma", "general forking lemma", "forking argument", "fork the adversary"]
@@ -59,6 +65,7 @@ loss = "ε to ε²/q, i.e. quadratic and query-dependent"
 
 [[concept]]
 id = "ro_programming"
+uid = "516MS2"
 name = "Random-oracle programming"
 kind = "technique"
 aliases = ["program the random oracle", "programs the random oracle", "programming the random oracle", "reprogram the random oracle", "observe the random oracle queries", "random oracle programming"]
@@ -68,6 +75,7 @@ tags = ["rom", "quantum-sensitive"]
 
 [[concept]]
 id = "simulation"
+uid = "8AWHFY"
 name = "Simulation"
 kind = "technique"
 aliases = ["simulator", "simulation-based", "ideal-world simulator", "simulation paradigm", "simulate the view"]
@@ -77,6 +85,7 @@ tags = ["zk"]
 
 [[concept]]
 id = "extraction"
+uid = "4H0FWZ"
 name = "Knowledge extraction"
 kind = "technique"
 aliases = ["knowledge extractor", "extractor", "straight-line extraction", "straight-line extractor", "online extraction", "online extractor"]
@@ -86,6 +95,7 @@ tags = ["extraction"]
 
 [[concept]]
 id = "guessing"
+uid = "4D2K3E"
 name = "Guessing argument"
 kind = "technique"
 aliases = ["guessing argument", "guesses the index", "guess the index", "guesses in advance", "guess the target"]
@@ -96,15 +106,18 @@ loss = "factor q (number of queries or sessions)"
 
 [[concept]]
 id = "union_bound"
+uid = "8605KY"
 name = "Union bound"
 kind = "technique"
 aliases = ["union bound", "Boole's inequality"]
 summary = "Pr[∪ E_i] ≤ Σ Pr[E_i]."
 refs = ["BS23"]
 tags = ["probability"]
+same_as = { math2 = "0EGSEE9J9R", wikidata = "Q517378", wikipedia = "Boole's inequality" }
 
 [[concept]]
 id = "birthday_bound"
+uid = "9C5VZY"
 name = "Birthday bound"
 kind = "technique"
 aliases = ["birthday bound", "birthday paradox", "birthday attack", "birthday problem"]
@@ -112,9 +125,11 @@ summary = "Among q uniform samples from a set of size N a collision occurs with 
 refs = ["BS23", "BR06"]
 tags = ["probability"]
 loss = "q²/2^n terms in symmetric-key bounds"
+close_to = [{ math2 = "R2PT2RBFBF", note = "A lower bound on the chance of a collision and the attack on hash functions it gives; this bounds that chance from both sides." }]
 
 [[concept]]
 id = "schwartz_zippel"
+uid = "5MQXT1"
 name = "Schwartz-Zippel lemma"
 kind = "technique"
 aliases = ["Schwartz-Zippel", "Schwartz–Zippel", "Schwartz-Zippel lemma", "DeMillo-Lipton-Schwartz-Zippel", "polynomial identity testing"]
@@ -124,6 +139,7 @@ tags = ["probability", "algebraic"]
 
 [[concept]]
 id = "leftover_hash_lemma"
+uid = "2WXAQC"
 name = "Leftover hash lemma"
 kind = "technique"
 aliases = ["leftover hash lemma", "leftover hash", "randomness extractor", "randomness extraction"]
@@ -134,6 +150,7 @@ tags = ["probability"]
 
 [[concept]]
 id = "goldreich_levin"
+uid = "6NA803"
 name = "Goldreich-Levin theorem"
 kind = "technique"
 aliases = ["Goldreich-Levin", "Goldreich–Levin", "Goldreich-Levin theorem", "list decoding the Hadamard code"]
@@ -143,6 +160,7 @@ tags = ["minicrypt"]
 
 [[concept]]
 id = "complexity_leveraging"
+uid = "1DNHR4"
 name = "Complexity leveraging"
 kind = "technique"
 aliases = ["complexity leveraging", "complexity-leveraging", "guess the challenge in advance"]
@@ -153,6 +171,7 @@ loss = "factor 2^n, requires sub-exponential hardness"
 
 [[concept]]
 id = "lossy_mode"
+uid = "7XT6V3"
 name = "Lossy / dual-mode argument"
 kind = "technique"
 aliases = ["lossy mode", "lossy keys", "lossy key", "dual-mode", "dual mode", "injective mode"]
@@ -162,6 +181,7 @@ tags = ["games"]
 
 [[concept]]
 id = "random_self_reducibility"
+uid = "5J95XJ"
 name = "Random self-reducibility"
 kind = "technique"
 aliases = ["random self-reducibility", "random self-reducible", "random self-reduction", "rerandomization", "re-randomization"]
@@ -171,6 +191,7 @@ tags = ["games", "tightness"]
 
 [[concept]]
 id = "punctured_programming"
+uid = "7EJ77A"
 name = "Punctured programming"
 kind = "technique"
 aliases = ["punctured programming", "puncturing argument", "puncture the key"]
@@ -180,6 +201,7 @@ tags = ["obfuscation"]
 
 [[concept]]
 id = "compressed_oracle"
+uid = "1FWSQE"
 name = "Compressed oracle"
 kind = "technique"
 aliases = ["compressed oracle", "compressed random oracle", "record quantum queries", "recording quantum queries", "measure-and-reprogram"]
@@ -189,15 +211,18 @@ tags = ["quantum", "rom"]
 
 [[concept]]
 id = "diagonalization"
+uid = "676HRZ"
 name = "Diagonalization"
 kind = "technique"
 aliases = ["diagonalization", "diagonal argument", "diagonalisation", "Gödel's diagonal lemma", "self-reference"]
 summary = "Construct an object that differs from every member of an enumerated family; behind Gödel's incompleteness, Turing's halting problem and the hierarchy theorems. Relativizes, hence cannot settle P vs NP alone (Baker-Gill-Solovay)."
 refs = ["HS65", "BGS75"]
 tags = ["complexity", "barrier"]
+same_as = { math2 = "V2H30SA654" }
 
 [[concept]]
 id = "arithmetization"
+uid = "2RD0BM"
 name = "Arithmetization"
 kind = "technique"
 aliases = ["arithmetization", "arithmetisation", "low-degree extension", "low degree extension", "multilinear extension", "multilinear extensions"]
@@ -207,6 +232,7 @@ tags = ["complexity", "algebraic"]
 
 [[concept]]
 id = "low_degree_testing"
+uid = "2EF0HD"
 name = "Low-degree / proximity testing"
 kind = "technique"
 aliases = ["low-degree test", "low-degree testing", "low degree test", "proximity test", "proximity testing", "IOP of proximity", "IOPP", "IOPPs"]
@@ -216,6 +242,7 @@ tags = ["algebraic", "coding"]
 
 [[concept]]
 id = "proximity_gaps"
+uid = "2WB5MW"
 name = "Proximity gaps"
 kind = "technique"
 aliases = ["proximity gap", "proximity gaps", "correlated agreement", "mutual correlated agreement"]
@@ -225,15 +252,18 @@ tags = ["coding", "snark"]
 
 [[concept]]
 id = "list_decoding"
+uid = "5A69NC"
 name = "List decoding"
 kind = "technique"
 aliases = ["list decoding", "list-decoding", "Johnson bound", "list-decodable"]
 summary = "Output all codewords within a radius beyond half the minimum distance; Reed-Solomon codes are list decodable up to the Johnson bound, which governs provable FRI soundness."
 refs = ["BCIKS20", "GL89"]
 tags = ["coding"]
+same_as = { math2 = "T88M6XTTRP", wikidata = "Q4437907", wikipedia = "List decoding" }
 
 [[concept]]
 id = "concentration"
+uid = "5ZEEHA"
 name = "Concentration bounds"
 kind = "technique"
 aliases = ["Chernoff bound", "Chernoff bounds", "Hoeffding bound", "Hoeffding's inequality", "Markov's inequality", "Chebyshev's inequality", "averaging argument"]

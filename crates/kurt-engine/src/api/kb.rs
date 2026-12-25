@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use kurt_formal::Target;
 use kurt_kb::nl::{self, Intent};
-use kurt_kb::{Kind, KnowledgeBase, maps, reason, verdict};
+use kurt_kb::{Concept, Kind, KnowledgeBase, Resolution, maps, reason, verdict};
 use kurt_kernel::{Certificate, Term};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -74,17 +74,33 @@ pub struct SearchQuery {
 }
 
 /// One search over concepts, references and corpus papers, for the omnibox.
+/// What names a concept exactly (its ID, a link to it, its entry in another
+/// system) comes first; a mistyped ID, or one no concept has, is said in
+/// `note`.
 pub async fn search(State(s): State<Shared>, Query(q): Query<SearchQuery>) -> ApiResult<Value> {
     let needle = q.q.trim().to_lowercase();
     if needle.is_empty() {
         return Ok(Json(json!({ "concepts": [], "papers": [] })));
     }
-    let concepts: Vec<Value> =
-        s.kb.search_concepts(&needle)
-            .into_iter()
-            .take(7)
-            .map(|c| json!({ "id": c.id, "name": c.name, "kind": c.kind, "summary": c.summary }))
-            .collect();
+    let resolved = s.kb.resolve(&q.q);
+    let (first, note): (Vec<&Concept>, Option<String>) = match &resolved {
+        Resolution::Found { concept, by } => (vec![concept], by.note(concept)),
+        Resolution::Retired { entry, successors } => {
+            (successors.clone(), Some(kurt_kb::resolve::retired_sentence(entry, successors)))
+        }
+        Resolution::BadId { .. } | Resolution::NotGiven { .. } | Resolution::NotHeld { .. } => {
+            (Vec::new(), resolved.failure(&q.q))
+        }
+        Resolution::Several(_) | Resolution::Unknown => (Vec::new(), None),
+    };
+    let rest = s.kb.search_concepts(&needle).into_iter().filter(|c| !first.contains(c));
+    let concepts: Vec<Value> = first
+        .iter()
+        .copied()
+        .chain(rest)
+        .take(7)
+        .map(|c| json!({ "id": c.id, "uid": c.uid, "name": c.name, "kind": c.kind, "summary": c.summary }))
+        .collect();
     let papers = if needle.len() >= 3 {
         let c = s.corpus.read().map_err(ApiError::internal)?;
         let query = kurt_corpus::SearchQuery { q: q.q.clone(), limit: Some(6), ..Default::default() };
@@ -93,7 +109,11 @@ pub async fn search(State(s): State<Shared>, Query(q): Query<SearchQuery>) -> Ap
     } else {
         json!([])
     };
-    Ok(Json(json!({ "concepts": concepts, "papers": papers })))
+    let mut out = json!({ "concepts": concepts, "papers": papers });
+    if let Some(note) = note {
+        out["note"] = json!(note);
+    }
+    Ok(Json(out))
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,6 +125,8 @@ pub struct ConceptQuery {
 #[derive(Debug, Serialize)]
 pub struct ConceptBrief {
     id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uid: Option<String>,
     name: String,
     kind: Kind,
     tags: Vec<String>,
@@ -123,11 +145,13 @@ pub async fn concepts(State(s): State<Shared>, Query(q): Query<ConceptQuery>) ->
             .filter(|c| {
                 needle.is_empty()
                     || c.id.contains(&needle)
+                    || c.uid.as_deref().is_some_and(|u| u.eq_ignore_ascii_case(&needle))
                     || c.name.to_lowercase().contains(&needle)
                     || c.aliases.iter().chain(c.acronyms.iter()).any(|a| a.to_lowercase().contains(&needle))
             })
             .map(|c| ConceptBrief {
                 id: c.id.clone(),
+                uid: c.uid.clone(),
                 name: c.name.clone(),
                 kind: c.kind,
                 tags: c.tags.clone(),
@@ -139,7 +163,28 @@ pub async fn concepts(State(s): State<Shared>, Query(q): Query<ConceptQuery>) ->
     Ok(Json(out))
 }
 
-pub async fn concept(State(s): State<Shared>, Path(id): Path<String>) -> ApiResult<Value> {
+/// A concept, named by its symbol, its ID, a link to it, a symbol it went
+/// by, its entry in another system, or its name. A retired ID answers what
+/// became of its concept; a mistyped ID is a bad request, never taken for
+/// another.
+pub async fn concept(State(s): State<Shared>, Path(typed): Path<String>) -> ApiResult<Value> {
+    let (c, note) = match s.kb.resolve(&typed) {
+        Resolution::Found { concept, by } if by.is_exact() => (concept, by.note(concept)),
+        Resolution::Retired { entry, successors } => {
+            let after: Vec<Value> = successors
+                .iter()
+                .map(|c| json!({ "id": c.id, "uid": c.uid, "name": c.name, "kind": c.kind }))
+                .collect();
+            let said = kurt_kb::resolve::retired_sentence(entry, &successors);
+            return Ok(Json(json!({ "retired": entry, "said": said, "successors": after })));
+        }
+        r @ Resolution::BadId { .. } => return Err(ApiError::BadRequest(r.failure(&typed).unwrap_or_default())),
+        Resolution::Found { .. } | Resolution::Unknown => {
+            return Err(ApiError::NotFound(format!("no concept `{}`", typed.trim())));
+        }
+        r => return Err(ApiError::NotFound(r.failure(&typed).unwrap_or_default())),
+    };
+    let id = c.id.clone();
     let card = kurt_kb::card::card(&s.kb, &id).ok_or_else(|| ApiError::NotFound(format!("no concept `{id}`")))?;
     let mut report = s.corpus.read().map_err(ApiError::internal)?.topic_report(&s.kb, &id, 30);
     for p in report.iter_mut().flat_map(|r| &mut r.papers) {
@@ -151,7 +196,11 @@ pub async fn concept(State(s): State<Shared>, Path(id): Path<String>) -> ApiResu
         .iter()
         .map(|r| json!({ "reference": r, "citation": r.citation(), "links": r.links() }))
         .collect();
-    Ok(Json(json!({ "card": card, "references": refs, "areas": areas, "corpus": report })))
+    let mut out = json!({ "card": card, "references": refs, "areas": areas, "corpus": report });
+    if let Some(note) = note {
+        out["note"] = json!(note);
+    }
+    Ok(Json(out))
 }
 
 pub async fn reference(State(s): State<Shared>, Path(key): Path<String>) -> ApiResult<Value> {

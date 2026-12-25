@@ -91,4 +91,15 @@ final class ClaudeTests: XCTestCase {
         }
         XCTAssertNil(Address.web(nil as String?))
     }
+
+    func testLinksToConcepts() {
+        XCTAssertEqual(Address.concept(URL(string: "kurt://concept/7VZBEH")), "7VZBEH")
+        XCTAssertEqual(Address.concept(URL(string: "KURT://Concept/7vzbeh/")), "7vzbeh")
+        XCTAssertEqual(Address.concept(URL(string: "kurt://concept/7VZBEH?from=paper#top")), "7VZBEH")
+        XCTAssertEqual(Address.concept(URL(string: "kurt:concept/one-way%20function")), "one-way function")
+        for bad in ["https://kurt.expert/concept/7VZBEH", "kurt://paper/2020/1", "kurt://concept/", "kurt://concept/a/b", "kurt:"] {
+            XCTAssertNil(Address.concept(URL(string: bad)), bad)
+        }
+        XCTAssertNil(Address.concept(nil))
+    }
 }

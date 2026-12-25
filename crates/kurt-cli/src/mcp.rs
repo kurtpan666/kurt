@@ -36,6 +36,8 @@ security notions, constructions, models, classes, barriers) and results about th
 Answers are derived from those results by rules, and every derivation is checked by Kurt's proof kernel: \
 a Yes or No comes with its derivation and the works it rests on, cited by keys in square brackets. \
 'Not known' means that neither the statement nor its opposite can be derived, which is not the same as false. \
+Every concept has a permanent ID of six characters, such as 7VZBEH, to cite and to link to (kurt://concept/7VZBEH); \
+a mistyped ID is refused, never taken for another. \
 Use kurt_ask for questions, kurt_check_statement for a theorem as a paper states it, kurt_get_concept for one \
 concept, kurt_analyze_paper and kurt_read_statement for a paper on this computer, and kurt_search_papers and \
 kurt_get_paper for the library of papers kept on this computer. \
@@ -276,28 +278,14 @@ impl Server {
     fn get_concept(&mut self, a: ConceptArgs) -> anyhow::Result<String> {
         let kb = self.kb()?;
         let typed = a.concept.trim();
-        let found = kb.search_concepts(typed);
-        let id = match (kb.concept(typed), found.as_slice()) {
-            (Some(c), _) => c.id.clone(),
-            (None, []) => anyhow::bail!(
-                "no concept fits `{typed}`; try a name, an acronym or an id, such as \"learning with errors\", \"LWE\" or `lwe`"
-            ),
-            (None, [one, ..]) if found.len() == 1 || exactly(one, typed) => one.id.clone(),
-            (None, many) => {
-                let mut o = Page::default();
-                say!(o, "Several concepts fit `{typed}`; ask again with one of these ids:");
-                for c in many.iter().take(12) {
-                    say!(o, "  {} ({}, {}): {}", c.id, c.name, c.kind.as_str(), c.summary);
-                }
-                return Ok(o.into_text());
-            }
-        };
-        if a.response_format == Format::Json {
-            let card = kurt_kb::card::card(&kb, &id).ok_or_else(|| anyhow::anyhow!("no concept `{id}`"))?;
+        if a.response_format == Format::Json
+            && let Some(c) = kb.resolve(typed).concept()
+        {
+            let card = kurt_kb::card::card(&kb, &c.id).ok_or_else(|| anyhow::anyhow!("no concept `{}`", c.id))?;
             return Ok(serde_json::to_string_pretty(&card)?);
         }
         let mut o = Page::default();
-        show::concept(&mut o, &kb, &id)?;
+        show::find_concept(&mut o, &kb, typed)?;
         Ok(o.into_text())
     }
 
@@ -382,11 +370,6 @@ impl Server {
         }
         Ok(o.into_text())
     }
-}
-
-fn exactly(c: &kurt_kb::Concept, typed: &str) -> bool {
-    let typed = typed.to_lowercase();
-    c.name.to_lowercase() == typed || c.aliases.iter().chain(&c.acronyms).any(|a| a.to_lowercase() == typed)
 }
 
 fn empty_library(at: &Path) -> String {
@@ -566,10 +549,17 @@ fn tools() -> Value {
             "Describe one concept of the knowledge base: a primitive, assumption, security notion, construction, \
              model, complexity class, problem, technique, proof tool or barrier. Gives what it is, what it implies \
              and what implies it, how it is built, what is separated from it, open questions, where it is formalised, \
-             and the works cited. Takes a name, an acronym or an id ('learning with errors', 'LWE', 'lwe'); when \
-             several concepts fit, lists them with their ids.",
+             and the works cited, with the concept's permanent ID (six characters, such as 7VZBEH, also written \
+             kurt://concept/7VZBEH) and where it is found in Math 2.0, Wikidata and Wikipedia. Takes a name, an \
+             acronym, a symbol or an ID ('learning with errors', 'LWE', 'lwe', '895FM5'), or an entry of Math 2.0, \
+             Wikidata or the English Wikipedia (a tag, an item, an address). When several concepts fit, lists them \
+             with their IDs and symbols; a mistyped ID is refused rather than taken for another.",
             json!({
-                "concept": { "type": "string", "minLength": 1, "description": "A name, acronym or id." },
+                "concept": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A name, acronym, symbol or ID, or an entry of Math 2.0, Wikidata or Wikipedia."
+                },
             }),
             &["concept"],
         ),
@@ -738,7 +728,18 @@ mod tests {
         let (failed, text) = call(&mut s, 6, "kurt_get_concept", json!({ "concept": "encryption" }));
         assert!(!failed && text.starts_with("Several concepts fit"), "{text}");
         let (failed, text) = call(&mut s, 7, "kurt_get_concept", json!({ "concept": "zzzz" }));
-        assert!(failed && text.contains("no concept fits"), "{text}");
+        assert!(failed && text.contains("No concept fits"), "{text}");
+        // By the concept's ID, as linked to, and by its entry in Math 2.0.
+        let kb = KnowledgeBase::load().unwrap();
+        let uid = kb.concept("lwe").and_then(|c| c.uid.clone()).unwrap();
+        for typed in [uid.clone(), format!("kurt://concept/{}", uid.to_lowercase()), "m2://TAKWH3D7R6".into()] {
+            let (failed, text) = call(&mut s, 12, "kurt_get_concept", json!({ "concept": typed }));
+            assert!(!failed && text.contains(&format!("ID {uid} · kurt://concept/{uid} · symbol lwe")), "{text}");
+        }
+        // A mistyped ID is refused, not taken for another.
+        let slip = format!("{}{}", &uid[..5], if uid.ends_with('A') { 'B' } else { 'A' });
+        let (failed, text) = call(&mut s, 13, "kurt_get_concept", json!({ "concept": slip }));
+        assert!(failed && text.contains("check character does not match"), "{text}");
         let (failed, text) = call(&mut s, 8, "kurt_ask", json!({ "question": 3 }));
         assert!(failed && text.contains("schema"), "{text}");
         // Before the first sync, the library holds the papers Kurt comes with.

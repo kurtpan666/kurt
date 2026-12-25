@@ -3,6 +3,7 @@
 
 [[concept]]
 id = "ind_cpa"
+uid = "4N602K"
 name = "IND-CPA"
 kind = "notion"
 aliases = ["indistinguishability under chosen-plaintext attack", "chosen-plaintext attack", "chosen-plaintext attacks", "chosen plaintext attack", "chosen plaintext attacks", "chosen-plaintext secure", "chosen-plaintext security", "chosen plaintext security", "semantic security", "semantically secure", "CPA-secure", "CPA secure", "CPA security"]
@@ -10,9 +11,11 @@ acronyms = ["IND-CPA"]
 summary = "No PPT adversary with an encryption oracle (implicit for PKE) distinguishes encryptions of two chosen messages. Equivalent to semantic security (Goldwasser-Micali)."
 refs = ["GM84", "BDPR98"]
 tags = ["encryption"]
+close_to = [{ math2 = "ZH3TM0EVWQ", wikidata = "Q840661", wikipedia = "Ciphertext indistinguishability", note = "The notion with all its variants, chosen-ciphertext attacks included; this is the one under chosen-plaintext attack." }]
 
 [[concept]]
 id = "ind_cca1"
+uid = "2G66S7"
 name = "IND-CCA1"
 kind = "notion"
 aliases = ["non-adaptive chosen-ciphertext attack", "non-adaptive chosen-ciphertext attacks", "lunchtime attack", "lunchtime attacks", "CCA1-secure", "CCA1 secure", "CCA1 security"]
@@ -23,6 +26,7 @@ tags = ["encryption"]
 
 [[concept]]
 id = "ind_cca2"
+uid = "3425GC"
 name = "IND-CCA2"
 kind = "notion"
 aliases = ["adaptive chosen-ciphertext attack", "adaptive chosen-ciphertext attacks", "chosen-ciphertext attack", "chosen-ciphertext attacks", "chosen ciphertext attack", "chosen ciphertext attacks", "chosen-ciphertext secure", "chosen ciphertext secure", "chosen ciphertext security", "CCA-secure", "CCA secure", "CCA2-secure", "CCA2 secure", "CCA security", "CCA2 security", "chosen-ciphertext security"]
@@ -33,6 +37,7 @@ tags = ["encryption"]
 
 [[concept]]
 id = "nm_cpa"
+uid = "640BVE"
 name = "NM-CPA"
 kind = "notion"
 aliases = ["non-malleability", "non-malleable encryption", "non-malleable"]
@@ -43,6 +48,7 @@ tags = ["encryption"]
 
 [[concept]]
 id = "nm_cca2"
+uid = "481RB0"
 name = "NM-CCA2"
 kind = "notion"
 acronyms = ["NM-CCA2"]
@@ -53,6 +59,7 @@ tags = ["encryption"]
 
 [[concept]]
 id = "int_ctxt"
+uid = "9QB35M"
 name = "INT-CTXT"
 kind = "notion"
 aliases = ["ciphertext integrity", "integrity of ciphertexts"]
@@ -63,6 +70,7 @@ tags = ["encryption", "symmetric"]
 
 [[concept]]
 id = "euf_cma"
+uid = "6MFJYK"
 name = "EUF-CMA"
 kind = "notion"
 aliases = ["existential unforgeability", "existentially unforgeable", "unforgeability under chosen-message attack", "chosen-message attack", "chosen-message attacks", "chosen message attack", "chosen message attacks"]
@@ -73,6 +81,7 @@ tags = ["signature"]
 
 [[concept]]
 id = "suf_cma"
+uid = "6ZW6S3"
 name = "SUF-CMA"
 kind = "notion"
 aliases = ["strong unforgeability", "strongly unforgeable", "strong existential unforgeability", "strongly existentially unforgeable"]
@@ -83,6 +92,7 @@ tags = ["signature"]
 
 [[concept]]
 id = "soundness"
+uid = "485Q0F"
 name = "Soundness"
 kind = "notion"
 aliases = ["soundness", "soundness error", "computational soundness", "statistical soundness"]
@@ -92,6 +102,7 @@ tags = ["proof-system"]
 
 [[concept]]
 id = "adaptive_soundness"
+uid = "4GJEHJ"
 name = "Adaptive soundness"
 kind = "notion"
 aliases = ["adaptive soundness", "adaptively sound"]
@@ -101,6 +112,7 @@ tags = ["proof-system", "snark"]
 
 [[concept]]
 id = "knowledge_soundness"
+uid = "5MEPFJ"
 name = "Knowledge soundness"
 kind = "notion"
 aliases = ["knowledge soundness", "knowledge-soundness", "knowledge sound", "knowledge-sound", "proof of knowledge", "proofs of knowledge", "argument of knowledge", "arguments of knowledge", "witness extraction", "knowledge error"]
@@ -110,6 +122,7 @@ tags = ["proof-system", "snark"]
 
 [[concept]]
 id = "special_soundness"
+uid = "5QCDKK"
 name = "Special soundness"
 kind = "notion"
 aliases = ["special soundness", "special-soundness", "k-special soundness", "(k1,...,kμ)-special soundness"]
@@ -119,6 +132,7 @@ tags = ["proof-system", "zk"]
 
 [[concept]]
 id = "rbr_soundness"
+uid = "7CHWEB"
 name = "Round-by-round soundness"
 kind = "notion"
 aliases = ["round-by-round soundness", "round by round soundness", "round-by-round sound", "state-restoration soundness", "state restoration soundness"]
@@ -128,6 +142,7 @@ tags = ["proof-system", "fiat-shamir"]
 
 [[concept]]
 id = "zero_knowledge"
+uid = "9X69W3"
 name = "Zero knowledge"
 kind = "notion"
 aliases = ["zero knowledge", "zero-knowledge", "perfect zero knowledge", "statistical zero knowledge", "computational zero knowledge", "zero-knowledge property"]
@@ -135,9 +150,11 @@ acronyms = ["ZK"]
 summary = "Every (efficient) verifier's view can be simulated without the witness; perfect, statistical or computational according to the closeness of the simulation."
 refs = ["GMR89", "GMW91", "Gol01"]
 tags = ["zk"]
+same_as = { math2 = "8JGQQCPNQT", wikidata = "Q191943", wikipedia = "Zero-knowledge proof" }
 
 [[concept]]
 id = "hvzk"
+uid = "7R0NZ6"
 name = "Honest-verifier zero knowledge"
 kind = "notion"
 aliases = ["honest-verifier zero knowledge", "honest verifier zero knowledge", "special honest-verifier zero knowledge"]
@@ -148,6 +165,7 @@ tags = ["zk"]
 
 [[concept]]
 id = "witness_indistinguishability"
+uid = "74EW86"
 name = "Witness indistinguishability"
 kind = "notion"
 aliases = ["witness indistinguishability", "witness-indistinguishable", "witness indistinguishable"]
@@ -158,6 +176,7 @@ tags = ["zk"]
 
 [[concept]]
 id = "simulation_extractability"
+uid = "30K6J8"
 name = "Simulation extractability"
 kind = "notion"
 aliases = ["simulation extractability", "simulation-extractability", "simulation-extractable", "simulation extractable", "simulation soundness", "non-malleable proofs"]
@@ -168,6 +187,7 @@ tags = ["zk", "snark"]
 
 [[concept]]
 id = "succinctness"
+uid = "68RXKQ"
 name = "Succinctness"
 kind = "notion"
 aliases = ["succinctness", "succinct proof", "succinct proofs", "polylogarithmic proof size", "constant-size proofs"]
@@ -177,6 +197,7 @@ tags = ["snark"]
 
 [[concept]]
 id = "binding"
+uid = "8EC56S"
 name = "Binding"
 kind = "notion"
 aliases = ["binding", "computationally binding", "evaluation binding", "position binding"]
@@ -186,6 +207,7 @@ tags = ["commitment"]
 
 [[concept]]
 id = "hiding"
+uid = "34VDWS"
 name = "Hiding"
 kind = "notion"
 aliases = ["hiding", "computationally hiding", "hiding property"]
@@ -195,6 +217,7 @@ tags = ["commitment"]
 
 [[concept]]
 id = "correlation_intractability"
+uid = "3Z6R6B"
 name = "Correlation intractability"
 kind = "notion"
 aliases = ["correlation intractability", "correlation-intractable", "correlation intractable hash", "correlation-intractable hash functions"]
@@ -205,6 +228,7 @@ tags = ["fiat-shamir", "hash"]
 
 [[concept]]
 id = "collision_resistance"
+uid = "1E0ESF"
 name = "Collision resistance"
 kind = "notion"
 aliases = ["collision resistance", "collision-resistance", "collision resistant", "collision-resistant"]
@@ -214,6 +238,7 @@ tags = ["hash"]
 
 [[concept]]
 id = "pseudorandomness"
+uid = "8GCET5"
 name = "Pseudorandomness"
 kind = "notion"
 aliases = ["pseudorandomness", "pseudorandom", "computationally indistinguishable from uniform"]
@@ -223,6 +248,7 @@ tags = ["symmetric"]
 
 [[concept]]
 id = "adaptive_security"
+uid = "9C2C1G"
 name = "Adaptive versus selective security"
 kind = "notion"
 aliases = ["adaptive security", "adaptively secure", "selective security", "selectively secure", "selective-id", "selective-ID"]
@@ -232,6 +258,7 @@ tags = []
 
 [[concept]]
 id = "tightness"
+uid = "8HY2JV"
 name = "Tight security reduction"
 kind = "notion"
 aliases = ["tight reduction", "tightly secure", "tight security", "security loss", "non-tight", "tightness"]
@@ -241,6 +268,7 @@ tags = ["concrete-security"]
 
 [[concept]]
 id = "post_quantum_security"
+uid = "987SQG"
 name = "Post-quantum security"
 kind = "notion"
 aliases = ["post-quantum security", "post-quantum secure", "quantum-secure", "quantum adversaries", "quantum adversary", "post-quantum"]
@@ -250,6 +278,7 @@ tags = ["quantum"]
 
 [[concept]]
 id = "falsifiability"
+uid = "3H30CB"
 name = "Falsifiable assumption"
 kind = "notion"
 aliases = ["falsifiable assumption", "falsifiable assumptions", "non-falsifiable", "non-falsifiable assumption", "knowledge assumption", "knowledge assumptions"]

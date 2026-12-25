@@ -184,8 +184,31 @@ enum KbCommand {
     Stats,
     /// Consistency and hygiene checks.
     Lint,
-    /// Everything known about a concept.
+    /// Everything known about a concept. Give its name, acronym, symbol or
+    /// ID (`895FM5`, `kurt://concept/895FM5`), or its entry in Math 2.0,
+    /// Wikidata or the English Wikipedia.
     Concept { id: String },
+    /// Fresh concept IDs, never given before.
+    Mint {
+        /// How many.
+        #[arg(default_value_t = 1)]
+        count: usize,
+        /// For concepts of Kurt's own knowledge base (kb/) rather than of
+        /// yours (those begin with 0).
+        #[arg(long)]
+        kurt: bool,
+    },
+    /// The ID of every concept, with its symbol, name and entries in other
+    /// systems.
+    Ids {
+        /// As JSON.
+        #[arg(long)]
+        json: bool,
+        /// Instead, check that nothing given in this earlier register
+        /// (`kb/ids.toml`) is taken away or moved; fail if something is.
+        #[arg(long, value_name = "FILE")]
+        kept: Option<PathBuf>,
+    },
 }
 
 /// Reads the name of a variant as the API spells it.
@@ -571,9 +594,42 @@ fn kb(cli: &Cli, cmd: &KbCommand) -> anyhow::Result<()> {
         }
         KbCommand::Concept { id } => {
             let mut o = Page::default();
-            let done = show::concept(&mut o, &kb, id);
+            let done = show::find_concept(&mut o, &kb, id);
             o.print();
             done?;
+        }
+        KbCommand::Mint { count, kurt } => {
+            let mut minted: Vec<String> = Vec::new();
+            for _ in 0..*count {
+                let id = kurt_kb::ids::mint(!kurt, |id| kb.uid_taken(id) || minted.iter().any(|m| m == id));
+                println!("{id}");
+                minted.push(id);
+            }
+        }
+        KbCommand::Ids { kept: Some(file), .. } => {
+            let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+            let before = kurt_kb::Register::from_toml(&text).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
+            let taken = kb.register().taken_away(&before);
+            for t in &taken {
+                eprintln!("{t}");
+            }
+            if !taken.is_empty() {
+                bail!(
+                    "{} of what the register gave before is taken away or moved: an ID is given once, never \
+                     changed and never given again; retire a concept's ID under [[retired]] instead",
+                    taken.len()
+                );
+            }
+            println!(
+                "All {} IDs given before are still given to the same concepts, and the {} retired are still retired.",
+                before.given.len(),
+                before.retired.len()
+            );
+        }
+        KbCommand::Ids { json, kept: None } => {
+            let mut o = Page::default();
+            show::ids(&mut o, &kb, *json)?;
+            o.print();
         }
     }
     Ok(())

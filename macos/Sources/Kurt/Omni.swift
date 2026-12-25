@@ -128,14 +128,19 @@ final class OmniModel {
         let found = items
         Task {
             guard let r = try? await engine.get("/api/search", ["q": q]), mine == seq else { return }
-            let concepts = r["concepts"].array.map { c in
-                OmniItem(group: "Concept", label: c["name"].str, detail: c["kind"].str, symbol: "circle.hexagongrid") {
+            var concepts = r["concepts"].array.map { c in
+                OmniItem(group: "Concept", label: c["name"].str, detail: c["uid"].string.map { "\(c["kind"].str) · \($0)" } ?? c["kind"].str, symbol: "circle.hexagongrid") {
                     switch w.route {
                     case .desk: w.showAtlas(focus: c["id"].str)
                     case .atlas: w.atlasFocus = c["id"].str
                     default: w.showConcept(c["id"].str)
                     }
                 }
+            }
+            // What is wrong with an ID that was typed, or what became of it.
+            if let note = r["note"].string {
+                let symbol = concepts.isEmpty ? "exclamationmark.circle" : "info.circle"
+                concepts.insert(OmniItem(group: "Concept", label: note.replacingOccurrences(of: "`", with: ""), symbol: symbol) {}, at: 0)
             }
             let papers = r["papers"].array.map { PaperHit($0) }.map { hit in
                 paperItem(hit, group: "Paper") { w.showPaper(hit.id) }

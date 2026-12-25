@@ -90,6 +90,8 @@ private final class LinkFollower: NSObject, PDFViewDelegate {
         if url.isFileURL || url.scheme == nil {
             let page = url.fragment.flatMap { $0.hasPrefix("page=") ? Int($0.dropFirst(5)) : nil }
             view?.onFile?(url, PaperPlace(name: view?.clicked ?? "", page: page))
+        } else if let c = Address.concept(url) {
+            Launcher.shared.openConcept(c)
         } else if let url = Address.web(url) {
             NSWorkspace.shared.open(url)
         }

@@ -361,6 +361,8 @@ mod tests {
     fn concept(id: &str, aliases: &[&str], acronyms: &[&str]) -> Concept {
         Concept {
             id: id.into(),
+            uid: None,
+            was: vec![],
             name: id.into(),
             kind: Kind::Primitive,
             world: None,
@@ -371,6 +373,8 @@ mod tests {
             tags: vec![],
             loss: None,
             refines: None,
+            same_as: Default::default(),
+            close_to: vec![],
             source: String::new(),
         }
     }

@@ -814,6 +814,23 @@ enum Snapshots {
         await pause(1)
         shoot("08a-concept", out)
 
+        // A link to a concept shows its page in the window in front, and
+        // Kurt tells the system that it opens such links.
+        let schemes = (Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? [])
+            .flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        check("Kurt opens kurt:// links", schemes.contains("kurt"))
+        if let engine = w.engine, let r = try? await engine.get("/api/kb/concept/owf"), let uid = r["card"]["concept"]["uid"].string,
+           let link = URL(string: "kurt://concept/\(uid.lowercased())") {
+            Launcher.shared.open(link)
+            check("a link to a concept shows its page", await wait(3, until: { w.inspectorShown && w.inspector.last?.id == "concept:\(uid.lowercased())" }))
+            await pause(2)
+            scroll(to: 1, inspector: true)
+            await pause(1)
+            shoot("08a2-concept-id", out)
+        } else {
+            check("concepts have IDs", false)
+        }
+
         w.home()
         w.hypotheses = ["holds(io)", "holds(owf)"]
         await pause(1)

@@ -82,10 +82,15 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
         onMessage?(m)
     }
 
-    /// Links in the page open in the browser, not in the pane.
+    /// Links in the page open in the browser, not in the pane; links to
+    /// concepts open their pages here.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard navigationAction.navigationType == .linkActivated else { return .allow }
-        if let url = Address.web(navigationAction.request.url) { NSWorkspace.shared.open(url) }
+        if let c = Address.concept(navigationAction.request.url) {
+            Launcher.shared.openConcept(c)
+        } else if let url = Address.web(navigationAction.request.url) {
+            NSWorkspace.shared.open(url)
+        }
         return .cancel
     }
 

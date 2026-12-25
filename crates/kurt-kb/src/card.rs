@@ -9,15 +9,65 @@ use kurt_logic::Origin;
 use serde::Serialize;
 
 use crate::maps::{homomorphic, noun, render_fact, sentence};
-use crate::{Concept, Kind, KnowledgeBase, Reference, nl};
+use crate::{Concept, Kind, KnowledgeBase, Reference, System, nl};
 
 /// The card of a concept.
 #[derive(Clone, Debug, Serialize)]
 pub struct Card {
     pub concept: Concept,
+    /// `kurt://concept/<ID>`, if it has an ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
+    /// Where it is found in other systems.
+    pub elsewhere: Elsewhere,
     pub references: Vec<Reference>,
     pub traits: Vec<Trait>,
     pub aspects: Vec<Aspect>,
+}
+
+/// Where a concept is found in other systems.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Elsewhere {
+    /// The same concept.
+    pub same: Vec<Place>,
+    /// Entries near it but not the same, each group with how it differs.
+    pub near: Vec<NearPlaces>,
+}
+
+impl Elsewhere {
+    pub fn is_empty(&self) -> bool {
+        self.same.is_empty() && self.near.is_empty()
+    }
+}
+
+/// An entry of another system.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Place {
+    pub system: System,
+    /// The system's name: "Math 2.0".
+    pub name: &'static str,
+    pub id: String,
+    pub url: String,
+}
+
+/// The entries of one thing near a concept, and how it differs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct NearPlaces {
+    pub places: Vec<Place>,
+    pub note: String,
+}
+
+/// Where `c` is found in other systems.
+pub fn elsewhere(c: &Concept) -> Elsewhere {
+    let places = |ids: &std::collections::BTreeMap<System, String>| {
+        ids.iter()
+            .map(|(&system, id)| Place { system, name: system.name(), id: id.clone(), url: system.url(id) })
+            .collect::<Vec<_>>()
+    };
+    Elsewhere {
+        same: places(&c.same_as),
+        near: c.close_to.iter().map(|n| NearPlaces { places: places(&n.ids), note: n.note.clone() }).collect(),
+    }
 }
 
 /// What a concept is like, in a word or two: "falsifiable".
@@ -173,7 +223,8 @@ pub fn card(kb: &KnowledgeBase, id: &str) -> Option<Card> {
     let references = concept.refs.iter().filter_map(|r| kb.reference(r).cloned()).collect();
     let me = Term::sym(id);
     let aspects = CARD.iter().filter_map(|p| aspect(kb, &me, p)).collect();
-    Some(Card { concept, references, traits: traits(kb, &me), aspects })
+    let (uri, elsewhere) = (concept.uri(), elsewhere(&concept));
+    Some(Card { concept, uri, elsewhere, references, traits: traits(kb, &me), aspects })
 }
 
 fn traits(kb: &KnowledgeBase, me: &Term) -> Vec<Trait> {

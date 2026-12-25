@@ -46,7 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateNow
     }
 
-    /// Files and folders opened from the Finder or dropped on the icon.
+    /// Files and folders opened from the Finder or dropped on the icon, and
+    /// links to concepts (`kurt://concept/7VZBEH`).
     func application(_ application: NSApplication, open urls: [URL]) {
         for u in urls { Launcher.shared.open(u) }
     }
@@ -93,6 +94,10 @@ final class Launcher {
         let queued = pending
         pending = []
         for u in queued { open(u) }
+        if let c = pendingConcept {
+            pendingConcept = nil
+            w.showConcept(c)
+        }
     }
 
     /// The window that shows a folder.
@@ -102,9 +107,29 @@ final class Launcher {
         if workspaces[w.folder.standardizedFileURL] === w { workspaces[w.folder.standardizedFileURL] = nil }
     }
 
-    /// Opens a folder in its window, or a file in the window of the folder
-    /// that holds it.
+    /// A concept that a link named before a window was there to show it.
+    @ObservationIgnored private var pendingConcept: String?
+
+    /// Shows the concept that a link names (`kurt://concept/7VZBEH`), in the
+    /// window in front.
+    func openConcept(_ typed: String) {
+        let all = Array(workspaces.values)
+        guard let w = all.first(where: { $0.window?.isKeyWindow == true }) ?? all.first(where: { $0.window?.isVisible == true }) ?? all.first else {
+            pendingConcept = typed
+            // While Kurt starts, the first window comes by itself.
+            openWindow?(id: "workspace", value: initialFolder())
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        w.window?.makeKeyAndOrderFront(nil)
+        w.showConcept(typed)
+    }
+
+    /// Opens a folder in its window, a file in the window of the folder that
+    /// holds it, or the concept a `kurt://` link names.
     func open(_ url: URL) {
+        if let c = Address.concept(url) { return openConcept(c) }
+        guard url.isFileURL else { return }
         let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
         let target = url.standardizedFileURL
         func show(_ w: Workspace) {
