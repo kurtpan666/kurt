@@ -188,6 +188,23 @@ static ROLES: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     .collect()
 });
 
+/// A proof that builds one algorithm out of another: a reduction, a
+/// simulator, an extractor. The name it is given, if any.
+static BUILDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\bwe (?:now |first )?(?:construct|build|describe|define|give|design|exhibit|present) (?:an? |the |our )?(?:(?:new|ppt|efficient|polynomial[- ]time|black[- ]box) )?(?:adversary|algorithm|reduction|distinguisher|simulator|extractor|inverter|solver|forger|attacker|predictor)(?:\s+(?-i:(?P<name>[A-Z][A-Za-z]?(?:'|_\{?[A-Za-z0-9]+\}?|[0-9])?))(?:[^\w']|$))?|\b(?:adversary|algorithm|reduction|distinguisher|simulator|extractor|inverter|solver|forger) (?-i:(?P<named>[A-Z][A-Za-z]?(?:'|_\{?[A-Za-z0-9]+\}?|[0-9])?)) (?:works|proceeds|operates|behaves) as follows",
+    )
+    .expect("valid regex")
+});
+
+/// Words that say how long an algorithm runs.
+static TIMED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\brunning[- ]?times?\b|\bruns? in (?:(?:expected |strict(?:ly)? )?(?:polynomial|poly|linear|quadratic|quasi[- ]?polynomial|sub[- ]?exponential|constant) )?time\b|\bin (?:expected )?(?:polynomial )?time\b|\btime (?:complexity|bound|overhead)\b|\bpoly(?:nomial)?[- ]time\b|\bPPT\b|\bp\.p\.t\.|\befficient(?:ly)?\b|\bruntime\b|\b(?:same|similar|comparable) (?:running )?time\b|\boverhead\b|\btakes? (?:at most )?time\b|(?-i:\b[tT]|τ)(?:_\{?[A-Za-z0-9]+\}?|')\s*(?:≈|=|≤|<=|<)",
+    )
+    .expect("valid regex")
+});
+
 static ADV_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"Adv(?:\[(?P<a>[A-Za-z][A-Za-z0-9-]*)\]|(?:_\{?[^()\s^{}]*\}?)?\^\{?(?P<b>[A-Za-z][A-Za-z0-9-]*)\}?)")
         .expect("valid regex")
@@ -493,6 +510,26 @@ impl Reader<'_> {
             }
         }
         let long_enough = e.proof.as_ref().is_some_and(|p| !p.sketch && words(&p.text) >= POINTER_WORDS);
+        // A reduction that is right but slow proves nothing: how long it runs
+        // has to be shown too, and it enters every concrete bound.
+        let built = steps.iter().enumerate().find_map(|(i, s)| BUILDS.captures(&s.text).map(|c| (i, c)));
+        if let (Some((i, c)), true) = (built, long_enough) {
+            let timed = e.proof.as_ref().is_some_and(|p| TIMED.is_match(&p.text));
+            if !timed {
+                let name = c.name("name").or_else(|| c.name("named")).map(|m| m.as_str());
+                let what = name.map_or_else(|| "a reduction".to_string(), |n| n.to_string());
+                note(
+                    "running_time",
+                    Weight::Look,
+                    format!(
+                        "The proof builds {what} but never says how long it runs: a reduction must run in polynomial \
+                         time, and its running time enters any concrete bound."
+                    ),
+                    Some(steps[i].text.clone()),
+                    Some(i),
+                );
+            }
+        }
         for h in hyps.iter().filter(|h| long_enough && h.steps.is_empty() && h.through.is_empty()) {
             note(
                 "unused",
@@ -797,7 +834,10 @@ mod tests {
         assert_eq!(t.hypotheses[0].through, ["lemma-2"]);
 
         let kinds: Vec<&str> = t.notes.iter().map(|n| n.kind).collect();
-        assert_eq!(kinds, ["asserted", "weak_support"]);
+        assert_eq!(kinds, ["asserted", "running_time", "weak_support"]);
+        let slow = &t.notes[1];
+        assert_eq!(slow.step, Some(2));
+        assert!(slow.text.starts_with("The proof builds a reduction but never says how long it runs"), "{}", slow.text);
         assert_eq!(r.statements["lemma-3"].notes[0].kind, "no_proof");
         assert_eq!(r.footing, BTreeMap::from([("cited".into(), 1), ("proved".into(), 1), ("unproved".into(), 1)]));
         assert_eq!(r.notes[0].weight, Weight::Gap);
@@ -814,6 +854,50 @@ mod tests {
         assert!(kinds("lemma-1").contains(&"circular") && kinds("theorem-2").contains(&"circular"));
         let unused = r.statements["lemma-1"].notes.iter().find(|n| n.kind == "unused").unwrap();
         assert!(unused.text.to_lowercase().contains("collision"), "{}", unused.text);
+    }
+
+    #[test]
+    fn a_reduction_says_how_long_it_runs() {
+        let body = "Let A be an adversary against the scheme that wins with advantage ε. {build} It gives A the public key g^x and the challenge (g^y, Z), answers its queries with the secret it chose itself, and outputs 1 exactly when A guesses the hidden bit. When Z = g^{xy} the view of A is that of the real game, and otherwise it is independent of the bit. {time} Hence B distinguishes with advantage ε, and the theorem follows.";
+        let proofs = [
+            ("We construct an adversary B against the DDH assumption.", "", Some("B")),
+            ("Adversary B' works as follows.", "", Some("B'")),
+            ("We now build a distinguisher D_1 for the two games.", "", Some("D_1")),
+            (
+                "We construct an adversary B against the DDH assumption.",
+                "B runs in polynomial time, since A does.",
+                None,
+            ),
+            ("We construct an adversary B against the DDH assumption.", "Clearly B is efficient.", None),
+            (
+                "We construct an adversary B against the DDH assumption.",
+                "Its running time is that of A plus q exponentiations.",
+                None,
+            ),
+            ("We construct an adversary B against the DDH assumption.", "Then t' ≤ t + q·t_exp.", None),
+            ("Consider the following game.", "", None),
+        ];
+        for (build, time, expected) in proofs {
+            let text = body.replace("{build}", build).replace("{time}", time);
+            let r = read_text(&format!(
+                "Theorem 1. If the DDH assumption holds, then the scheme is IND-CPA secure.\n\nProof. {text} □\n"
+            ));
+            let slow: Vec<&Note> =
+                r.statements["theorem-1"].notes.iter().filter(|n| n.kind == "running_time").collect();
+            match expected {
+                Some(name) => {
+                    assert_eq!(slow.len(), 1, "{build} {time}");
+                    assert!(slow[0].text.starts_with(&format!("The proof builds {name} but")), "{}", slow[0].text);
+                    assert_eq!(slow[0].quote.as_deref().map(|q| q.starts_with(&build[..10])), Some(true));
+                }
+                None => assert!(slow.is_empty(), "{build} {time}: {:?}", slow[0].text),
+            }
+        }
+        // A proof too short to say much is a pointer, and not held to it.
+        let r = read_text(
+            "Theorem 1. If the DDH assumption holds, then the scheme is IND-CPA secure.\n\nProof. We construct an adversary B against DDH from A. □\n",
+        );
+        assert!(r.statements["theorem-1"].notes.iter().all(|n| n.kind != "running_time"));
     }
 
     #[test]
