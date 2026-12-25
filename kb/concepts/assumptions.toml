@@ -73,6 +73,16 @@ refs = ["DH76", "CS98", "BS23"]
 tags = ["group", "pre-quantum"]
 
 [[concept]]
+id = "bdh"
+name = "Bilinear Diffie-Hellman"
+kind = "assumption"
+aliases = ["bilinear Diffie-Hellman", "bilinear Diffie–Hellman", "BDH assumption", "bilinear Diffie-Hellman assumption"]
+acronyms = ["BDH"]
+summary = "With a pairing e, given g, g^a, g^b and g^c, computing e(g, g)^(abc) is hard. What the identity-based encryption of Boneh and Franklin rests on."
+refs = ["BF01"]
+tags = ["pairing", "pre-quantum"]
+
+[[concept]]
 id = "dlin"
 name = "Decision linear"
 kind = "assumption"
@@ -180,6 +190,15 @@ aliases = ["learning parity with noise", "learning parities with noise", "LPN as
 acronyms = ["LPN"]
 summary = "Like LWE over F_2 with Bernoulli noise. Over large fields (LPN over F_p) it is one of the Jain-Lin-Sahai iO assumptions."
 refs = ["JLS21", "BS23"]
+tags = ["code", "post-quantum"]
+
+[[concept]]
+id = "lpn_low_noise"
+name = "Low-noise LPN"
+kind = "assumption"
+aliases = ["low-noise LPN", "LPN with low noise", "low-noise learning parity with noise", "Alekhnovich's assumption"]
+summary = "LPN whose noise rate falls with the dimension n, to about 1/√n. It is easier to break than with a constant rate, and gives public-key encryption and oblivious transfer."
+refs = ["Ale03", "DGHMW20"]
 tags = ["code", "post-quantum"]
 
 [[concept]]

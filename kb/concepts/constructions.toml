@@ -11,12 +11,85 @@ refs = ["GGM86"]
 tags = ["minicrypt"]
 
 [[concept]]
+id = "one_time_pad"
+name = "One-time pad"
+kind = "construction"
+aliases = ["one-time pad", "one time pad", "one-time pads", "Vernam cipher"]
+summary = "Adds to the message a random key that is as long. Perfectly secret if the key is used once; to encrypt more than the key is long takes one-way functions. Whoever flips a bit of the ciphertext flips that of the message."
+refs = ["Sha49", "KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "ecb_mode"
+name = "ECB mode"
+kind = "construction"
+aliases = ["ECB mode", "electronic codebook", "electronic codebook mode"]
+summary = "Applies the block cipher to every block by itself. Equal blocks have equal ciphertexts, so it hides less than a single encryption should."
+refs = ["KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "cbc_mode"
+name = "CBC mode"
+kind = "construction"
+aliases = ["CBC mode", "CBC encryption", "CBC-mode encryption", "cipher block chaining"]
+summary = "Adds each block to the ciphertext of the last one before the block cipher is applied. IND-CPA with a random initial vector. It says nothing of who wrote the ciphertext: whether its padding is right is enough of an oracle to decrypt it (Vaudenay)."
+refs = ["BDJR97", "Vau02", "KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "ctr_mode"
+name = "CTR mode"
+kind = "construction"
+aliases = ["CTR mode", "counter mode", "CTR encryption", "counter-mode encryption"]
+summary = "Adds the PRF of a counter to each block, as a pad. IND-CPA if no counter comes twice; whoever flips a bit of the ciphertext flips that of the message."
+refs = ["BDJR97", "KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "gcm"
+name = "GCM"
+kind = "construction"
+aliases = ["Galois/Counter Mode", "Galois/counter mode", "AES-GCM", "GCM mode"]
+acronyms = ["GCM"]
+summary = "Counter mode with a tag from universal hashing. Authenticated encryption as long as no nonce comes twice; Iwata, Ohashi and Minematsu repaired the first proof, with a larger bound."
+refs = ["MV04", "IOM12"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "encrypt_then_mac"
+name = "Encrypt-then-MAC"
+kind = "construction"
+aliases = ["encrypt-then-MAC", "encrypt then MAC", "encrypt-then-authenticate"]
+summary = "Encrypts, and authenticates the ciphertext under a key of its own. From an IND-CPA scheme and a strongly unforgeable MAC it is authenticated encryption, which neither MAC-then-encrypt nor encrypt-and-MAC is in general."
+refs = ["BN00", "KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "hmac"
+name = "HMAC"
+kind = "construction"
+acronyms = ["HMAC"]
+summary = "Hashes the message with a key in front, twice. A PRF if the compression function of the hash is one, whether or not collisions can be found."
+refs = ["Bel06"]
+tags = ["symmetric", "hash"]
+
+[[concept]]
 id = "goldwasser_micali"
 name = "Goldwasser-Micali encryption"
 kind = "construction"
 aliases = ["Goldwasser-Micali", "Goldwasser–Micali", "Goldwasser-Micali cryptosystem", "GM encryption"]
 summary = "Encrypts a bit as a random square modulo N or as a random non-square with Jacobi symbol 1. The first scheme that was proven semantically secure, under quadratic residuosity; ciphertexts multiply to one of the exclusive or."
 refs = ["GM84"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
+id = "textbook_rsa"
+name = "Textbook RSA"
+kind = "construction"
+aliases = ["textbook RSA", "textbook RSA encryption", "plain RSA", "raw RSA", "unpadded RSA", "RSA without padding"]
+summary = "Enc(m) = m^e mod N. Nothing about it is random and ciphertexts multiply to one of the product, so it is not semantically secure and easily altered. What is used pads the message with randomness first, as RSA-OAEP does. Signatures m^d mod N are no better: s signs s^e. RSA-FDH hashes the message first."
+refs = ["RSA78", "GM84", "KL20"]
 tags = ["number-theory", "encryption"]
 
 [[concept]]
@@ -38,6 +111,15 @@ refs = ["BR94", "FOPS01"]
 tags = ["number-theory", "encryption", "rom"]
 
 [[concept]]
+id = "rsa_pkcs1"
+name = "RSA PKCS#1 v1.5 encryption"
+kind = "construction"
+aliases = ["PKCS#1 v1.5", "PKCS #1 v1.5", "PKCS#1 v1.5 encryption", "PKCS #1 v1.5 encryption", "RSA PKCS#1 v1.5", "RSA PKCS#1 v1.5 encryption", "RSAES-PKCS1-v1_5"]
+summary = "RSA applied to a message padded with random bytes. Whoever learns of ciphertexts of their choice whether they decrypt to something of the right form can decrypt every other one (Bleichenbacher's attack), so it is not IND-CCA2. RSA-OAEP took its place."
+refs = ["Ble98"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
 id = "rsa_fdh"
 name = "RSA full-domain hash"
 kind = "construction"
@@ -45,6 +127,34 @@ aliases = ["RSA-FDH", "RSA full-domain hash", "FDH signature", "FDH signatures",
 summary = "Signs m as H(m)^d mod N, with a hash onto the whole of Z_N. EUF-CMA in the ROM under the RSA assumption; the reduction loses a factor of the number of signatures or hash queries, which PSS avoids with a salt."
 refs = ["BR93", "BR96"]
 tags = ["number-theory", "signature", "rom"]
+
+[[concept]]
+id = "ecdsa"
+name = "ECDSA"
+kind = "construction"
+aliases = ["elliptic curve digital signature algorithm"]
+acronyms = ["ECDSA"]
+summary = "The signature standard on elliptic curves. It rests on the discrete logarithm, but its proofs are in the generic group model; and with (r, s) the pair (r, −s) is a signature of the same message, so it is not strongly unforgeable."
+refs = ["GS22", "SPMS02"]
+tags = ["group", "signature"]
+
+[[concept]]
+id = "pedersen"
+name = "Pedersen commitment"
+kind = "construction"
+aliases = ["Pedersen commitment", "Pedersen commitments", "Pedersen vector commitment", "Pedersen vector commitments"]
+summary = "Com(m; r) = g^m · h^r, where nobody knows the discrete logarithm of h to the base g. Perfectly hiding, binding under DL, and additively homomorphic; with more generators it commits to vectors."
+refs = ["Ped91"]
+tags = ["group", "commitment"]
+
+[[concept]]
+id = "naor_commitment"
+name = "Naor's commitment"
+kind = "construction"
+aliases = ["Naor's commitment", "Naor's bit commitment", "Naor commitment", "Naor commitments", "Naor bit commitment"]
+summary = "The receiver sends a random string; the sender answers with the output of a pseudorandom generator, masked with that string to commit to a one. Statistically binding, hiding as far as the generator is pseudorandom, so that one-way functions are enough for commitments."
+refs = ["Nao91"]
+tags = ["commitment"]
 
 [[concept]]
 id = "elgamal"
@@ -79,8 +189,26 @@ name = "Naor-Yung double encryption"
 kind = "construction"
 aliases = ["Naor-Yung", "Naor–Yung", "double encryption", "Dolev-Dwork-Naor"]
 summary = "Encrypt twice under independent keys and prove consistency with a NIZK; gives CCA1 (Naor-Yung) and, with simulation-sound NIZK, CCA2 security."
-refs = ["NY90", "DDN00"]
+refs = ["NY90", "DDN00", "Sah99"]
 tags = ["encryption", "zk"]
+
+[[concept]]
+id = "boneh_franklin"
+name = "Boneh-Franklin identity-based encryption"
+kind = "construction"
+aliases = ["Boneh-Franklin", "Boneh–Franklin", "Boneh-Franklin IBE", "Boneh-Franklin encryption", "Boneh-Franklin scheme"]
+summary = "The first practical identity-based encryption: the secret key of an identity is H(id)^s, and a pairing takes the place of the Diffie-Hellman key exchange. Secure in the ROM under bilinear Diffie-Hellman."
+refs = ["BF01"]
+tags = ["pairing", "encryption", "rom"]
+
+[[concept]]
+id = "gpv_ibe"
+name = "GPV identity-based encryption"
+kind = "construction"
+aliases = ["GPV IBE", "GPV encryption", "GPV identity-based encryption", "Gentry-Peikert-Vaikuntanathan", "dual Regev encryption"]
+summary = "Dual Regev encryption whose secret keys are short preimages of H(id), sampled with a lattice trapdoor. Secure in the ROM under LWE."
+refs = ["GPV08"]
+tags = ["lattice", "encryption", "rom"]
 
 [[concept]]
 id = "chk"
@@ -135,6 +263,24 @@ aliases = ["ML-DSA", "CRYSTALS-Dilithium", "Dilithium", "Fiat-Shamir with aborts
 summary = "The NIST-standardised module-lattice signature: Fiat-Shamir with aborts over MLWE/MSIS."
 refs = ["BS23"]
 tags = ["lattice", "signature", "post-quantum", "standard"]
+
+[[concept]]
+id = "slh_dsa"
+name = "SLH-DSA (SPHINCS+)"
+kind = "construction"
+aliases = ["SLH-DSA", "SPHINCS+", "SPHINCS", "stateless hash-based signature", "stateless hash-based signatures"]
+summary = "The NIST-standardised stateless hash-based signature: trees of one-time signatures, with few-time signatures at the leaves. Its proof takes only properties of the hash function, such as pseudorandomness and resistance to second preimages."
+refs = ["BHKNRS19", "FIPS205"]
+tags = ["hash", "signature", "post-quantum", "standard"]
+
+[[concept]]
+id = "boneh_boyen_signature"
+name = "Boneh-Boyen signatures"
+kind = "construction"
+aliases = ["Boneh-Boyen signature", "Boneh-Boyen signatures", "Boneh–Boyen signature", "Boneh–Boyen signatures", "Boneh-Boyen signature scheme"]
+summary = "Short signatures (r, g^(1/(x + m + yr))) that a pairing verifies. Strongly unforgeable under q-SDH, without random oracles."
+refs = ["BB04", "BB08"]
+tags = ["pairing", "signature"]
 
 [[concept]]
 id = "bls_signature"

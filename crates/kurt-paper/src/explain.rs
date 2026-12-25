@@ -196,7 +196,7 @@ static ADV_NAME: LazyLock<Regex> = LazyLock::new(|| {
 static BRACKET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\[\]\n]{1,120})\]").expect("valid regex"));
 
 /// Words after which a full stop does not end a sentence.
-const ABBREVIATIONS: [&str; 24] = [
+pub(crate) const ABBREVIATIONS: [&str; 24] = [
     "e.g", "i.e", "cf", "vs", "eq", "eqs", "fig", "figs", "sec", "thm", "lem", "def", "prop", "cor", "resp", "w.r.t",
     "al", "a.k.a", "approx", "no", "ref", "refs", "etc", "st",
 ];
@@ -438,15 +438,15 @@ impl Reader<'_> {
     /// Assumptions known results do without: for some proper subset of the
     /// assumptions, everything the claim achieves already follows.
     fn spare_assumptions(&self, claim: &Claim) -> Vec<(String, Option<Proof>)> {
-        if claim.assumptions.len() < 2 || claim.achieves.is_empty() {
+        if claim.assumptions.len() < 2 || claim.achieves.is_empty() || claim.negative || claim.open {
             return Vec::new();
         }
         let base = self.kb.base();
         let mut out = Vec::new();
         for a in &claim.assumptions {
-            let rest: Vec<String> = claim.assumptions.iter().filter(|x| *x != a).cloned().collect();
+            let rest: Vec<String> = claim.given(self.kb).into_iter().filter(|x| x != a).collect();
             // A result that one of the others implies is no additional demand.
-            let proof = claim_sources(self.kb, &rest, &claim.models).into_iter().find_map(|z| {
+            let proof = claim_sources(self.kb, &rest).into_iter().find_map(|z| {
                 let atoms: Vec<Term> =
                     claim.achieves.iter().map(|p| Term::app("implies", vec![Term::sym(&z), Term::sym(p)])).collect();
                 atoms.iter().all(|t| base.holds(t)).then(|| decide(self.kb, base, &atoms[0]).proof)

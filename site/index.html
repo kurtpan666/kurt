@@ -439,9 +439,9 @@
         <li data-pane="3">Ask in plain English, or in Kurt Logic.
           <div class="code"><span class="k">implies_bb</span>(<span class="v">owf</span>, <span class="v">X</span>) <span class="g">· 17 answers</span></div></li>
         <li data-pane="4">Assume something, and see what follows.
-          <div class="code"><span class="g">assume</span> <span class="k">holds</span>(<span class="v">lwe</span>) <span class="g">→ 36 concepts hold</span></div></li>
+          <div class="code"><span class="g">assume</span> <span class="k">holds</span>(<span class="v">lwe</span>) <span class="g">→ 39 concepts follow</span></div></li>
       </ul>
-      <p class="after">About 300 concepts, 1,500 facts and 260 references, and a kernel small enough to read.</p>
+      <p class="after">About 330 concepts, 1,750 facts and 300 references, and a kernel small enough to read.</p>
       <div class="ctas">
         <a class="pill soft" href="#write">Proofs by games →</a>
         <a class="pill soft" href="#atlas">The atlas →</a>
@@ -666,7 +666,7 @@ brew install z3</pre></div>
         b: ["lean", [["dim", "$ lean Kurt/Certificate.lean"], ["ok", "✓ Lean accepted the proof · 412 ms"], ["dim", "$ coqc Certificate.v"], ["ok", "✓ Coq accepted the proof · 238 ms"]]] },
       { a: ["Question", [["q", "Does iO plus one-way functions give public-key encryption?"], ["", ""], ["dim", "query  holds(pke)   assuming holds(io), holds(owf)"], ["ok", "Yes"], ["", " 1  iO + OWF ⇒ PKE                          SW14"], ["hyp", " 2  holds(io)                            assumed"], ["hyp", " 3  holds(owf)                           assumed"]]],
         b: ["implies_bb(owf, X)", [["", "prg   prf   commitment   signature"], ["", "mac   ske   ow-hash   uowhf   zk-np"], ["dim", "… 17 answers, each with its derivation"]]] },
-      { a: ["Atlas · assuming holds(lwe)", [["ok", "holds  pke, leveled fhe, signature, ot, prf, owf …"], ["dim", "36 concepts follow from the assumption"], ["", ""], ["", "worlds  Cryptomania  ✓ at least"], ["dim", "        Minicrypt    excluded"]]],
+      { a: ["Atlas · assuming holds(lwe)", [["ok", "holds  pke, leveled fhe, signature, ot, prf, owf …"], ["dim", "39 concepts follow from the assumption"], ["", ""], ["", "worlds  Cryptomania  ✓ at least"], ["dim", "        Minicrypt    excluded"]]],
         b: ["What breaks if LWE is easy?", [["bad", "lose their proof of security"], ["", "  Regev   ML-KEM   ML-DSA"], ["dim", "ml-kem rests on rlwe, and rlwe ⇒ lwe    LPR10"]]] },
     ];
     const items = [...$("acc").querySelectorAll("li")];

@@ -11,7 +11,8 @@
 use kurt_kernel::Term;
 use serde::Serialize;
 
-use crate::maps::{asks_whether_it_stands, clause, noun, sentence};
+use crate::maps::{asks_whether_it_stands, both_primitives, clause, homomorphic, is_one_of, noun, one_of, sentence};
+use crate::verdict::denial;
 use crate::{Kind, KnowledgeBase, normalize};
 
 /// What sort of answer a question wants.
@@ -267,6 +268,16 @@ const QUANTUM_GOALS: [&str; 3] = ["pq_plausible(", "quantum_vulnerable(", "broke
 
 const SETUP: [&str; 4] = ["setup", "transparent", "trusted", "ceremony"];
 
+/// What is on record of a scheme besides its security, as predicates.
+const TRAITS: [&str; 4] = ["malleable(", "is_homomorphic(", "homomorphic(", "deterministic("];
+
+/// What of the messages can be computed from their ciphertexts.
+const HOMOMORPHIC: [(&[&str], &str); 3] = [
+    (&["additively", "additive", "linearly", "linear"], "additive"),
+    (&["multiplicatively", "multiplicative"], "multiplicative"),
+    (&["fully"], "full"),
+];
+
 impl<'a> Asked<'a> {
     fn new(kb: &'a KnowledgeBase, text: &str) -> Asked<'a> {
         let lower = text.to_ascii_lowercase();
@@ -315,7 +326,13 @@ impl<'a> Asked<'a> {
             "falsifiability" => is(&["falsifiable"]),
             "crs_model" => is(&["setup"]) || there("crs_model"),
             "rom" | "random_oracle" => there("rom") || there("random_oracle"),
-            "binding" => there("commitment") || there("pcs"),
+            "binding" => there("binding") || there("commitment") || there("pcs"),
+            "commitment" => ["commitment", "commitment_sh", "commitment_sb"].into_iter().any(there),
+            // Encryption is asked for by what it has to be.
+            id if s.kind == Kind::Primitive && is(&["notion_implies", "notion_separated", "has_notion", "lacks"]) => {
+                there(id) || self.notions_of(id).iter().any(|n| there(n))
+            }
+            "nm_cpa" => there("nm_cpa") || there("simulation_extractability") || is(&["malleable"]),
             // "Is factoring in P?" asks whether it is easy.
             id if EASY.contains(&id) => there(id) || is(&["holds", "fails"]),
             "bqp" => there("bqp") || is(&["pq_plausible", "broken_by_quantum"]),
@@ -349,6 +366,92 @@ impl<'a> Asked<'a> {
     }
 
     fn read(&self) -> Read {
+        if self.of_another_sort() {
+            return Read::unknown();
+        }
+        let read = self.read_all();
+        // "Which SNARKs have a linear-time prover?" is not answered by all
+        // the SNARKs there are.
+        let lists =
+            |g: &String| g.starts_with("achieves(C, ") || g == "kind(X, construction)" || g == "kind(C, construction)";
+        if read.intent == Intent::Which && read.goals.iter().any(lists) && !self.understood() {
+            return Read::unknown();
+        }
+        // What nothing on record has may be had by what is not on record:
+        // "Which signatures are homomorphic?".
+        let by_property = |g: &String| {
+            TRAITS.iter().any(|t| g.starts_with(t) && g[t.len()..].starts_with('C'))
+                || g.starts_with("has_notion(C, ")
+                || g.starts_with("lacks(C, ")
+        };
+        if read.intent == Intent::Which && read.goals.iter().any(by_property) && !self.has_answers(&read.goals) {
+            return Read::unknown();
+        }
+        // Nor "Is it statistically sound?" by its being sound.
+        const HOW_WELL: [&str; 8] = [
+            "perfect",
+            "perfectly",
+            "statistical",
+            "statistically",
+            "unconditional",
+            "unconditionally",
+            "information-theoretic",
+            "information-theoretically",
+        ];
+        let of_a_notion = |g: &String| g.starts_with("has_notion(") || g.starts_with("lacks(");
+        let told = self.spots.iter().any(|s| ["commitment_sh", "commitment_sb"].contains(&s.id.as_str()));
+        if read.goals.iter().any(of_a_notion) && self.says(&HOW_WELL) && !told {
+            return Read::unknown();
+        }
+        read
+    }
+
+    /// "Does DDH give ring signatures?" is not answered by what it gives of
+    /// the ordinary ones.
+    fn of_another_sort(&self) -> bool {
+        const SORTS: &str = "ring group blind threshold aggregate multi adaptor attribute-based functional proxy \
+            designated-verifier undeniable linkable traceable redactable sanitizable structure-preserving forward-secure \
+            deniable searchable order-preserving order-revealing witness broadcast updatable laconic registered trapdoor \
+            equivocal extractable universal lossy oblivious constrained verifiable key-homomorphic distributed \
+            time-lock timed certificateless multi-key non-interactive";
+        let plain = ["signature", "pke", "ske", "commitment", "crhf", "prf", "prg", "mac"];
+        self.spots.iter().filter(|s| plain.contains(&s.id.as_str())).any(|s| {
+            let named = |o: &Spot| o.start < s.start && self.lower[o.end.min(s.start)..s.start].trim().is_empty();
+            let sort = last_word(&self.lower[..s.start], &[]).is_some_and(|w| SORTS.split(' ').any(|k| k == w));
+            sort && !self.spots.iter().any(named)
+        })
+    }
+
+    /// Whether everything that is said of what a list is to hold is something
+    /// that Kurt has on record.
+    fn understood(&self) -> bool {
+        const PLAIN: &str = "which what what's list all the a an of for in on to with and or nor but both either \
+            neither also too as well then that these those this there there's their them they it its one ones is are \
+            be been do does did can could possible have has had we you i us me give show name tell any some every \
+            each other only just still yet today currently now exist exists existing known know kurt common standard \
+            popular cryptographic if not no without cannot from under by against given assuming supposing provided \
+            based using relying built build constructed made obtained need needs require requires rely relies rest \
+            rests depend depends use uses assume assumes avoid follow scheme schemes construction constructions \
+            primitive primitives system systems cryptosystem cryptosystems protocol protocols proof proofs argument \
+            arguments example examples instance instances candidate candidates instantiations implementations \
+            assumption assumptions model models proven proved provably achieve achieves satisfy satisfies provide \
+            provides holds hold hard easy true enough";
+        const CONDITIONS: &str = "secure security sound safe insecure broken break breaks fail fails fall falls \
+            survive survives remain remains stay stays resist resists resistant resisting withstand vulnerable attacks \
+            attack quantum post-quantum postquantum post quantum-safe quantum-secure quantum-resistant computer \
+            computers adversaries adversary algorithms algorithm shor shor's plausibly transparent trusted setup \
+            setups ceremony universal circuit-specific malleable homomorphic deterministic lattice-based lattice \
+            pairing-based pairing hash-based hash code-based code";
+        let kinds = HOMOMORPHIC.iter().flat_map(|(words, _)| *words).filter(|_| self.says(&["homomorphic"]));
+        let known: Vec<&str> =
+            PLAIN.split_whitespace().chain(CONDITIONS.split_whitespace()).chain(kinds.copied()).collect();
+        self.said
+            .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '\'')
+            .map(|w| w.trim_matches(['-', '\'']))
+            .all(|w| w.is_empty() || w.ends_with("n't") || known.contains(&w))
+    }
+
+    fn read_all(&self) -> Read {
         if self.says(&["world", "worlds", "impagliazzo", "impagliazzo's"])
             || self.spots.iter().any(|s| s.kind == Kind::World) && (self.supposed || self.says(&["we"]))
         {
@@ -368,6 +471,18 @@ impl<'a> Asked<'a> {
         // The question about classes, and not of the same name.
         let named = |s: &&Spot| s.kind != Kind::Question;
         let spots: Vec<&Spot> = self.spots.iter().filter(named).collect();
+        // "Can homomorphic encryption be CCA secure?"
+        if !spots.iter().any(|s| s.is_scheme())
+            && let Some((what, never)) = spots.windows(2).find_map(|w| never(self.kb, w[0], w[1]))
+        {
+            let is_primitive = self.kb.concept(&never).is_some_and(|c| c.kind == Kind::Primitive);
+            let predicate = match (negated(&self.said), is_primitive) {
+                (true, _) => "lacks",
+                (false, true) => "achieves",
+                (false, false) => "has_notion",
+            };
+            return Read::whether(format!("{predicate}({what}, {never})"));
+        }
         if let Some(read) = self.about_scheme(&spots) {
             return read;
         }
@@ -479,6 +594,11 @@ impl<'a> Asked<'a> {
             return Some(Read::which(vec![standing, format!("kind(X, {kind})")]));
         } else if self.says(&["falsifiable", "non-falsifiable"]) && *kind == "assumption" {
             if self.says(&["not", "non-falsifiable"]) { "non_falsifiable(X)" } else { "falsifiable(X)" }
+        } else if let Some(said) = trait_of(&self.said, "X").filter(|_| *kind != "assumption") {
+            if negated(&self.said) {
+                return Some(Read::unknown());
+            }
+            return Some(Read::which(vec![said, format!("kind(X, {kind})")]));
         } else if self.says(&SETUP) && *kind == "construction" {
             return Some(Read::which(vec![
                 format!("setup(X, {})", setup(&self.lower)),
@@ -490,10 +610,10 @@ impl<'a> Asked<'a> {
         Some(Read::which(vec![goal.into(), format!("kind(X, {kind})")]))
     }
 
-    /// What is asked of constructions C besides, each in its part of the
-    /// question: "are both transparent and post-quantum". None if they are
-    /// not to be of some family, which is not on record.
-    fn conditions(&self) -> Option<Vec<String>> {
+    /// What is asked of constructions C of `x` besides, each in its part of
+    /// the question: "are both transparent and post-quantum". None if they
+    /// are not to be of some family, which is not on record.
+    fn conditions(&self, x: &Spot) -> Option<Vec<String>> {
         const FAMILIES: [(&str, &str); 4] =
             [("lattice*", "lattice"), ("pairing*", "pairing"), ("hash-based", "hash"), ("code-based", "code")];
         // "What is a pairing?" names one, and asks for no family.
@@ -517,7 +637,39 @@ impl<'a> Asked<'a> {
                 out.push(format!("tagged(C, {tag})"));
             }
         }
+        for p in &parts {
+            match trait_of(p, "C") {
+                // "Which SNARKs are not malleable?"
+                Some(t) if negated(p) && t.starts_with("malleable") => {
+                    let proves =
+                        self.kb.concept(&x.id).is_some_and(|c| c.tags.iter().any(|t| t == "snark" || t == "zk"));
+                    let notion = if proves { "simulation_extractability" } else { "nm_cpa" };
+                    out.push(format!("has_notion(C, {notion})"));
+                }
+                Some(_) if negated(p) => return None,
+                Some(t) => out.push(t),
+                None => {}
+            }
+        }
         Some(out)
+    }
+
+    /// The constructions of `x` of which the rest is said.
+    fn constructions(&self, x: &Spot, mut said: Vec<String>) -> Read {
+        // "Which encryption schemes are deterministic?" Textbook RSA is one,
+        // but no secure one.
+        let is_trait = |g: &String| TRAITS.iter().any(|t| g.starts_with(t));
+        let secure = says(&self.lower[x.start..x.end], &["secure", "security", "cpa", "ind-cpa"]);
+        if x.id == "pke"
+            && !secure
+            && let Some(i) = said.iter().position(is_trait)
+        {
+            let first = said.remove(i);
+            said.splice(0..0, [first, "kind(C, construction)".into(), "tagged(C, encryption)".into()]);
+        } else {
+            said.insert(0, format!("achieves(C, {})", x.id));
+        }
+        Read::which(said)
     }
 
     /// "Which SNARKs break?", where something is supposed to fall, and
@@ -737,6 +889,11 @@ impl<'a> Asked<'a> {
         ];
         const COMPARED: [&str; 8] =
             ["imply", "implies", "stronger", "weaker", "equivalent", "separated", "notion", "notions"];
+        if !self.says(&COMPARED)
+            && let Some(read) = self.having(&[x])
+        {
+            return read;
+        }
         if x.kind == Kind::Notion && self.says(&BUILT) && !self.says(&COMPARED) {
             let of = self.primitive(x);
             if self.kb.concept(&of).is_some_and(|c| c.kind == Kind::Primitive) {
@@ -760,10 +917,17 @@ impl<'a> Asked<'a> {
         let instance = |t: &Term| t.args().get(1) == Some(&Term::sym(id));
         let listed = || which || self.kb.base().facts_of("achieves", 2).any(instance);
         if x.kind == Kind::Primitive && (!self.quantum || listed()) {
-            let Some(mut conditions) = self.conditions() else { return Read::unknown() };
+            // "Is FHE malleable?"
+            if let Some(said) = trait_of(&self.said, id).filter(|t| !which && self.kb_holds(t)) {
+                return Read::whether(said);
+            }
+            if let Some(read) = self.could_be(x).filter(|_| !which && !self.says(&["which", "what", "list"])) {
+                return read;
+            }
+            let Some(mut conditions) = self.conditions(x) else { return Read::unknown() };
             conditions.extend(self.standing("C").filter(|_| which));
             if !conditions.is_empty() {
-                return Read::which([format!("achieves(C, {id})")].into_iter().chain(conditions).collect());
+                return self.constructions(x, conditions);
             }
         }
         if let Some(safe) = self.quantum_safe().filter(|_| !self.quantum || x.is_scheme() || x.kind == Kind::Assumption)
@@ -835,6 +999,26 @@ impl<'a> Asked<'a> {
         let assumptions = ["assumption", "assumptions"];
 
         if x.is_scheme() {
+            // "Is ElGamal homomorphic?", "In what way is Paillier homomorphic?"
+            if let Some(said) = trait_of(&self.said, id) {
+                let way = open && said.starts_with("is_homomorphic(");
+                return if way { Read::which(vec![format!("homomorphic({id}, K)")]) } else { Read::whether(said) };
+            }
+            // "What security properties does Groth16 have?"
+            let notions = ["notion", "notions", "property", "properties", "what security", "which security"];
+            let has = says(after, &["achieve", "satisfy", "have", "provide", "offer", "guarantee"]);
+            if open && (self.says(&notions) && (has || !self.says(&["security"])) || not && has) {
+                return Read::which(vec![format!("{}({id}, N)", if not { "lacks" } else { "has_notion" })]);
+            }
+            let sound = format!("has_notion({id}, soundness)");
+            if self.says(&["sound"]) && !open && self.kb_holds(&sound) {
+                return Read::whether(sound);
+            }
+            // "Is textbook RSA secure?"
+            if self.insecure(id) && !open && self.says(&["secure", "security", "insecure", "safe", "broken"]) {
+                let fails = stands(&self.said) == Some(false);
+                return Read::whether(format!("{}({id}, ind_cpa)", if fails { "lacks" } else { "has_notion" }));
+            }
             let names_model = self.says(&["model", "models", "proven", "proved", "prove"]);
             // "What uses KZG?", not "What does KZG use?".
             let used = says(before, &takes) || says(before, &["build on", "built on", "built from", "builds on"]);
@@ -850,7 +1034,11 @@ impl<'a> Asked<'a> {
                 let mut goals = Vec::new();
                 goals.extend(self.on_record("relies_on", id).then(|| format!("relies_on({id}, A)")));
                 goals.extend(self.on_record("proved_in", id).then(|| format!("proved_in({id}, M)")));
-                return Read::which(if goals.is_empty() { vec![format!("relies_on({id}, A)")] } else { goals });
+                if goals.is_empty() {
+                    let has = self.on_record("has_notion", id);
+                    goals.push(if has { format!("has_notion({id}, N)") } else { format!("relies_on({id}, A)") });
+                }
+                return Read::which(goals);
             }
             if self.says(&[
                 "use",
@@ -878,6 +1066,10 @@ impl<'a> Asked<'a> {
             return Read::unknown();
         }
         if x.kind == Kind::Notion {
+            // "Can a CCA secure scheme be malleable?"
+            if let Some(read) = self.could_be(x).filter(|_| !open) {
+                return read;
+            }
             let implies = if not { "notion_separated" } else { "notion_implies" };
             if same {
                 return Read::which(vec![format!("notion_equivalent({id}, N)")]);
@@ -1062,6 +1254,41 @@ impl<'a> Asked<'a> {
         explain()
     }
 
+    /// "Which constructions are zero-knowledge?", "What achieves it?", "Which
+    /// schemes are IND-CPA but not IND-CCA2 secure?": those that have some
+    /// notions and lack others. None if something else is asked.
+    fn having(&self, notions: &[&Spot]) -> Option<Read> {
+        const HAS: [&str; 4] = ["achieve", "achieves", "satisfy", "satisfies"];
+        const SCHEMES: [&str; 8] =
+            ["schemes", "constructions", "systems", "cryptosystems", "protocols", "arguments", "proofs", "snarks"];
+        const OTHERS: [&str; 4] = ["assumption", "assumptions", "primitive", "primitives"];
+        let first = notions.first()?;
+        let before = &self.lower[..first.start];
+        let schemes = says(before, &SCHEMES);
+        if !self.says(&["which", "what", "list"])
+            || !notions.iter().all(|n| n.kind == Kind::Notion)
+            || !schemes && !says(before, &HAS)
+            || says(before, &OTHERS)
+        {
+            return None;
+        }
+        let mut goals = Vec::new();
+        let mut from = 0;
+        for n in notions {
+            let said = &self.lower[from..n.start];
+            let predicate = if negated(said) { "lacks" } else { "has_notion" };
+            // Of what is on record for none, nothing is known; and one or the
+            // other is no list of Kurt's.
+            if !self.recorded(predicate, &n.id) || from > 0 && says(said, &["or"]) {
+                return Some(Read::unknown());
+            }
+            goals.push(format!("{predicate}(C, {})", n.id));
+            from = n.end;
+        }
+        goals.extend(schemes.then(|| "kind(C, construction)".to_string()));
+        Some(Read::which(goals))
+    }
+
     /// "Which SNARKs …", "what polynomial commitments …": a list is wanted.
     fn asks_which(&self, x: &Spot) -> bool {
         if x.kind != Kind::Primitive {
@@ -1098,6 +1325,52 @@ impl<'a> Asked<'a> {
     /// Whether something of the kind is known of a construction.
     fn on_record(&self, predicate: &str, scheme: &str) -> bool {
         self.kb.base().facts_of(predicate, 2).any(|t| t.args().first() == Some(&Term::sym(scheme)))
+    }
+
+    /// Whether anything is known to be so with `what` at the other end.
+    fn recorded(&self, predicate: &str, what: &str) -> bool {
+        self.kb.base().facts_of(predicate, 2).any(|t| t.args().get(1) == Some(&Term::sym(what)))
+    }
+
+    fn kb_holds(&self, goal: &str) -> bool {
+        Term::parse(goal).is_ok_and(|t| self.kb.holds(&t))
+    }
+
+    /// Whether an encryption scheme does not even hide what it encrypts from
+    /// those who only encrypt.
+    fn insecure(&self, scheme: &str) -> bool {
+        self.kb.holds(&atom("lacks", &[scheme, "ind_cpa"]))
+    }
+
+    /// That a scheme is what is named, for a primitive, or has it, for a
+    /// notion of security.
+    fn attains(&self, scheme: &str, s: &Spot) -> String {
+        let (id, of) = (s.id.as_str(), self.primitive(s));
+        let proves = || ["snarg", "nizk_np"].iter().any(|p| self.kb.holds(&atom("achieves", &[scheme, p])));
+        // Of a proof, that nobody can make another one from it.
+        if id == "nm_cpa" && proves() {
+            format!("has_notion({scheme}, simulation_extractability)")
+        } else if s.kind == Kind::Notion && (of == id || self.recorded("has_notion", id)) {
+            format!("has_notion({scheme}, {id})")
+        } else if let Some(n) = self.notions_of(id).first().filter(|_| ["pke", "pke_cca"].contains(&id))
+            && self.kb.holds(&atom("tagged", &[scheme, "symmetric"]))
+            && !says(&self.lower[s.start..s.end], &["public", "public-key", "pke"])
+        {
+            // "Is GCM a CCA-secure encryption scheme?" It has no public key.
+            format!("has_notion({scheme}, {n})")
+        } else {
+            format!("achieves({scheme}, {of})")
+        }
+    }
+
+    /// The same denied: that it is known not to be so.
+    fn fails_to_attain(&self, scheme: &str, s: &Spot) -> String {
+        let goal = self.attains(scheme, s);
+        let known = Term::parse(&goal).ok().and_then(|g| denial(self.kb.base(), &g));
+        known.map_or_else(
+            || goal.replacen("has_notion(", "lacks(", 1).replacen("achieves(", "lacks(", 1),
+            |t| t.pretty(),
+        )
     }
 
     // ------------------------------------------------- one scheme, and what
@@ -1157,7 +1430,7 @@ impl<'a> Asked<'a> {
             return None;
         }
 
-        let mut achieved: Vec<String> = Vec::new();
+        let mut achieves: Vec<String> = Vec::new();
         let mut sources: Vec<&Spot> = Vec::new();
         let mut models: Vec<&str> = Vec::new();
         for (i, s) in spots.iter().enumerate() {
@@ -1173,19 +1446,33 @@ impl<'a> Asked<'a> {
                 {
                     sources.push(s);
                 }
+                // That is said of an assumption, and told to be left out.
+                Kind::Notion if s.id == "falsifiability" => {}
                 Kind::Primitive | Kind::Notion => {
-                    // A notion that makes no primitive is told to be left out,
-                    // and what binds of a polynomial commitment is that.
-                    let binds = s.id == "binding" && self.kb.holds(&atom("achieves", &[id, "pcs"]));
-                    let of = if binds { "pcs".to_string() } else { self.primitive(s) };
-                    if self.kb.concept(&of).is_some_and(|c| c.kind == Kind::Primitive) && !achieved.contains(&of) {
-                        achieved.push(of);
+                    // "Is ElGamal IND-CPA but not IND-CCA2 secure?"
+                    let goal = if negated(before) { self.fails_to_attain(id, s) } else { self.attains(id, s) };
+                    if !achieves.contains(&goal) {
+                        achieves.push(goal);
                     }
                 }
                 _ => return None,
             }
         }
-        let achieves = achieved.iter().map(|p| format!("achieves({id}, {p})"));
+        // "Is Paillier homomorphic and IND-CPA secure?"
+        achieves.extend(trait_of(&self.said, id).filter(|_| !achieves.is_empty()));
+        // What a scheme lacks it lacks whatever is assumed: "Why is ElGamal
+        // not CCA secure?"
+        let asks_whether = !self.says(&["what", "which", "who", "where", "when"]);
+        if asks_whether && achieves.iter().any(|g| g.starts_with("lacks(")) {
+            return Some(Read { intent: Intent::Whether, goals: achieves, given: Vec::new() });
+        }
+        // "Is textbook RSA secure under the RSA assumption?" Not even against
+        // those who only encrypt.
+        if asks_whether && achieves.is_empty() && self.says(&["secure"]) && self.insecure(id) {
+            achieves.push(format!("has_notion({id}, ind_cpa)"));
+        }
+        let achieved = !achieves.is_empty();
+        let achieves = achieves.into_iter();
         let within = models.iter().map(|m| format!("proved_in({id}, {m})"));
 
         // "What does the IND-CPA security of ElGamal rely on?", but not
@@ -1196,7 +1483,7 @@ impl<'a> Asked<'a> {
             let asked_for = ["assumption", "assumptions", "hypothesis", "hypotheses", "when"];
             let articles = ["the", "a", "an", "on", "upon", "from"];
             let is_used = last_word(&self.lower[..c.start], &articles).is_some_and(|w| RESTS.contains(&w));
-            let wanted = self.says(&asked_for) || rests && (secure || !achieved.is_empty());
+            let wanted = self.says(&asked_for) || rests && (secure || achieved);
             // "… and in which models are they proven secure?"
             let model = (models.is_empty() && self.says(&["model", "models"])).then(|| format!("proved_in({id}, M)"));
             return (sources.is_empty() && wanted && !is_used).then(|| {
@@ -1219,11 +1506,11 @@ impl<'a> Asked<'a> {
             return (goals.len() > 1).then(|| Read { intent: Intent::Whether, goals, given: Vec::new() });
         }
         if self.quantum {
-            let safe = self.quantum_safe().or_else(|| (!achieved.is_empty()).then_some(true))?;
+            let safe = self.quantum_safe().or_else(|| achieved.then_some(true))?;
             return Some(Read::whether(format!("{}({id})", if safe { "pq_plausible" } else { "quantum_vulnerable" })));
         }
         let standing = stands(&self.said);
-        if achieved.is_empty() && !holds && standing.is_none() && !secure && sources.is_empty() {
+        if !achieved && !holds && standing.is_none() && !secure && sources.is_empty() {
             return None;
         }
         let given: Vec<String> = sources.iter().map(|s| format!("holds({})", s.id)).collect();
@@ -1244,6 +1531,14 @@ impl<'a> Asked<'a> {
         let first = spots[0];
         let gap = |i: usize| &self.lower[spots[i - 1].end..spots[i].start];
         let tail = &self.lower[spots[spots.len() - 1].end..];
+        if let Some(read) = self.having(spots) {
+            return read;
+        }
+        if let [a, b] = spots
+            && let Some(read) = self.always(a, b)
+        {
+            return read;
+        }
         if says(tail, &["equivalent", "the same", "equal", "coincide", "related"]) && !says(tail, &["related to"]) {
             return self.same(first, spots[1]);
         }
@@ -1277,27 +1572,39 @@ impl<'a> Asked<'a> {
             let listed = says_first(gap(at), &["and", "or", ","]);
             let alike = |k: fn(&Spot) -> bool| k(a) && k(b);
             let compares = self.says(&["between", "vs", "versus", "compare", "compared", "relate", "related"]);
-            if alike(Spot::is_scheme) || !compares && (listed || alike(|s| s.kind == Kind::Notion)) {
+            // "Which commitments are both hiding and binding?" is a list.
+            let lists = self.asks_which(first)
+                && spots[1..].iter().all(|s| s.kind == Kind::Notion)
+                && !(2..spots.len()).any(|i| says(gap(i), &["or"]));
+            if alike(Spot::is_scheme) || !lists && !compares && (listed || alike(|s| s.kind == Kind::Notion)) {
                 return Read::unknown();
             }
         }
         let (left, right) = spots.split_at(at);
         // What is said last of the two: "need no setup and rely on DL".
         let link = split_conjunction(gap(at)).pop().unwrap_or_default();
-        if self.asks_which(first) && (negated(&link) || says(&link, &["avoid", "other than"]))
+        let of_notion = spots[at].kind == Kind::Notion;
+        if self.asks_which(first) && !of_notion && (negated(&link) || says(&link, &["avoid", "other than"]))
             || says(&link, &["without"])
         {
             // Those that do not are not on record.
             return Read::unknown();
         }
         if self.asks_which(first) {
-            let Some(conditions) = self.conditions() else { return Read::unknown() };
-            // "Which encryption schemes are CCA secure?"
-            let notion = spots.iter().find(|s| s.kind == Kind::Notion);
-            let Some(of) = notion.map_or(Some(first.id.clone()), |n| self.refined(first, n)) else {
-                return Read::unknown();
-            };
-            let mut goals = vec![format!("achieves(C, {of})")];
+            let Some(conditions) = self.conditions(first) else { return Read::unknown() };
+            let mut of = first.id.clone();
+            let mut goals = Vec::new();
+            for (i, n) in spots.iter().enumerate().filter(|(_, s)| s.kind == Kind::Notion) {
+                // "Which encryption schemes are not CCA secure?" Of what is
+                // on record for none, nothing is known.
+                let predicate = if i > 0 && negated(gap(i)) { "lacks" } else { "has_notion" };
+                match self.refined(first, n).filter(|_| predicate == "has_notion") {
+                    Some(refined) => of = refined,
+                    None if self.recorded(predicate, &n.id) => goals.push(format!("{predicate}(C, {})", n.id)),
+                    None => return Read::unknown(),
+                }
+            }
+            goals.insert(0, format!("achieves(C, {of})"));
             let mut given = Vec::new();
             // "Which SNARKs rely on the discrete logarithm?", and "Which
             // signature schemes are secure under DDH in the ROM?" What a
@@ -1315,6 +1622,9 @@ impl<'a> Asked<'a> {
                     Kind::Assumption => format!("relies_on(C, {})", x.id),
                     Kind::Model if x.id == "random_oracle" => "proved_in(C, rom)".into(),
                     Kind::Model => format!("proved_in(C, {})", x.id),
+                    Kind::Primitive if only(&link, "are is that which also be a an the both") => {
+                        format!("achieves(C, {})", x.id)
+                    }
                     Kind::Construction | Kind::Protocol | Kind::Primitive => format!("depends_on(C, {})", x.id),
                     _ if i == 0 => return self.gives(first, x, pivot),
                     _ => continue,
@@ -1336,6 +1646,96 @@ impl<'a> Asked<'a> {
             Pivot::From => self.sources(right, left[0], pivot),
             Pivot::Needs => self.needs(first, right[0]),
         }
+    }
+
+    /// "Are SNARKs knowledge sound?" asks whether every one is, "Is every CCA
+    /// secure scheme non-malleable?" whether the one follows from the other,
+    /// and "Is RSA with some padding CCA secure?" about a scheme that Kurt
+    /// does not know. None if the question is about something else.
+    fn always(&self, a: &Spot, b: &Spot) -> Option<Read> {
+        const ASKS: [&str; 7] = ["is", "are", "can", "could", "must", "do", "does"];
+        let (before, gap, tail) = (&self.lower[..a.start], &self.lower[a.end..b.start], &self.lower[b.end..]);
+        if b.kind != Kind::Notion || !says_first(&self.lower, &ASKS) && !says_first(&self.lower, &["why"]) {
+            return None;
+        }
+        let plain = only(gap, BETWEEN) && only(tail, AFTER);
+        match a.kind {
+            Kind::Primitive if plain => Some(self.every(a, b, negated(gap))),
+            Kind::Notion
+                if plain && (says(before, &["every", "all", "any", "each", "a", "an"]) || !gap.trim().is_empty()) =>
+            {
+                let predicate = if negated(gap) { "notion_separated" } else { "notion_implies" };
+                Some(Read::whether(format!("{predicate}({}, {})", a.id, b.id)))
+            }
+            Kind::Assumption if !only(gap, BETWEEN) && pivot(&gap.replace(" with ", " ")).is_none() => {
+                Some(Read::unknown())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether every instance of a primitive has a notion. Where it is known
+    /// that some do and others need not, the question is after those that do,
+    /// or after the notion that the primitive is defined by.
+    fn every(&self, a: &Spot, b: &Spot, denied: bool) -> Read {
+        let said = |predicate: &str, x: &str| format!("{predicate}({x}, {})", b.id);
+        let predicate = if denied { "lacks" } else { "has_notion" };
+        let settled = ["has_notion", "lacks"].iter().any(|p| self.kb_holds(&said(p, &a.id)));
+        if settled || denied {
+            return Read::whether(said(predicate, &a.id));
+        }
+        let could = says_first(&self.lower, &["can", "could"]);
+        let all = self.says(&["every", "all", "always", "necessarily", "automatically"]);
+        // Signatures are what is EUF-CMA; SNARKs are knowledge sound, and more.
+        let is_all = |n: &String| self.primitive(&Spot { id: n.clone(), kind: Kind::Notion, ..b.clone() }) == a.id;
+        let notions = self.notions_of(&a.id);
+        let apart = |n: &&String| self.kb_holds(&said("notion_separated", n));
+        if let Some(n) = notions.iter().filter(|n| !could && (all || is_all(n))).find(apart) {
+            return Read::whether(said("notion_implies", n));
+        }
+        let list = vec![format!("achieves(C, {})", a.id), said("has_notion", "C")];
+        if self.has_answers(&list) { Read::which(list) } else { Read::whether(said(predicate, &a.id)) }
+    }
+
+    /// "Can CCA-secure encryption be homomorphic?", "Can signatures be
+    /// malleable?": what the security of `x` says of a trait. None if it says
+    /// nothing.
+    fn could_be(&self, x: &Spot) -> Option<Read> {
+        let said = trait_of(&self.said, "C")?;
+        let denied = negated(&self.said);
+        let notions = if x.kind == Kind::Notion { vec![x.id.clone()] } else { self.notions_of(&x.id) };
+        if said.starts_with("malleable(") {
+            let without = ["nm_cpa", "suf_cma", "simulation_extractability"];
+            let could = says_first(&self.lower, &["can", "could"]);
+            let settled = |p: &str, n: &str, w: &str| self.kb_holds(&format!("{p}({n}, {w})"));
+            let mut pairs = notions.iter().flat_map(|n| without.iter().map(move |w| (n, *w))).filter(|(n, w)| n != w);
+            let (n, w) =
+                pairs.find(|(n, w)| settled("notion_implies", n, w) || could && settled("notion_separated", n, w))?;
+            let predicate = if denied { "notion_implies" } else { "notion_separated" };
+            return Some(Read::whether(format!("{predicate}({n}, {w})")));
+        }
+        // What has the trait, and is known not to be secure in this sense.
+        let with = if said.starts_with("deterministic(") { "det_pke" } else { "fhe" };
+        let of_the_kind = |id: &str| {
+            let tagged = |tag: &str| self.kb.holds(&atom("tagged", &[id, tag]));
+            x.kind == Kind::Notion || tagged("encryption") && !tagged("symmetric")
+        };
+        let lacks = |n: &&String| self.kb_holds(&format!("lacks({with}, {n})"));
+        let n = notions.iter().filter(|_| of_the_kind(&x.id)).find(lacks)?;
+        Some(Read::whether(format!("{}({with}, {n})", if denied { "lacks" } else { "has_notion" })))
+    }
+
+    /// The notions that a primitive has by definition.
+    fn notions_of(&self, primitive: &str) -> Vec<String> {
+        let of = Term::sym(primitive);
+        let has = self.kb.base().facts_of("has_notion", 2).filter(|t| t.args().first() == Some(&of));
+        has.map(|t| t.args()[1].pretty()).collect()
+    }
+
+    /// Whether anything answers a query.
+    fn has_answers(&self, goals: &[String]) -> bool {
+        let goals: Option<Vec<Term>> = goals.iter().map(|g| Term::parse(g).ok()).collect();
+        goals.is_some_and(|g| !self.kb.base().query(&g, 1).is_empty())
     }
 
     /// Whether what is named together gives `to`.
@@ -1367,7 +1767,7 @@ impl<'a> Asked<'a> {
             (Kind::Problem, Kind::Class) if self.says(&["complete", "hard"]) => format!("complete({x}, {y})"),
             (Kind::Problem, Kind::Class) => format!("member({x}, {y})"),
             (Kind::Construction | Kind::Protocol, Kind::Primitive | Kind::Notion) if pivot == Pivot::Gives => {
-                format!("achieves({x}, {})", self.primitive(b))
+                self.attains(x, b)
             }
             (Kind::Construction | Kind::Protocol, _) if pivot == Pivot::Gives => return self.needs(a, b),
             (_, Kind::Construction | Kind::Protocol) => return self.needs(b, a),
@@ -1400,7 +1800,7 @@ impl<'a> Asked<'a> {
                 format!("proved_in({x}, {})", if y == "random_oracle" { "rom" } else { y })
             }
             (Kind::Construction | Kind::Protocol, Kind::Tool) => format!("formalized({x}, {y})"),
-            (Kind::Construction | Kind::Protocol, Kind::Notion) => format!("achieves({x}, {})", self.primitive(b)),
+            (Kind::Construction | Kind::Protocol, Kind::Notion) => self.attains(x, b),
             (Kind::Construction | Kind::Protocol, _) => format!("depends_on({x}, {y})"),
             (_, Kind::Model) => return Read::unknown(),
             // What cannot do without something yields it.
@@ -1606,7 +2006,13 @@ fn says(text: &str, phrases: &[&str]) -> bool {
     find(text, phrases).is_some()
 }
 
-/// Whether the text begins with one of the words.
+/// Whether a text has no words but these.
+fn only(text: &str, words: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .all(|w| w.is_empty() || words.split_whitespace().any(|known| known == w))
+}
+
+/// Whether a text begins with one of the words.
 fn says_first(text: &str, words: &[&str]) -> bool {
     text.split_whitespace().next().is_some_and(|w| words.contains(&w))
 }
@@ -1695,6 +2101,33 @@ fn stands(text: &str) -> Option<bool> {
     } else {
         not.then_some(false)
     }
+}
+
+/// What a text says of `of` that is no notion of security: that one can
+/// compute with its ciphertexts or alter them, or that it takes no randomness.
+fn trait_of(text: &str, of: &str) -> Option<String> {
+    if says(text, &["homomorphic", "homomorphism", "homomorphically"]) {
+        let kind = HOMOMORPHIC.iter().find(|(words, _)| says(text, words));
+        return Some(match kind {
+            Some((_, kind)) => format!("homomorphic({of}, {kind})"),
+            None => format!("is_homomorphic({of})"),
+        });
+    }
+    if says(text, &["malleable", "malleability"]) {
+        return Some(format!("malleable({of})"));
+    }
+    says(text, &["deterministic"]).then(|| format!("deterministic({of})"))
+}
+
+/// A primitive and a notion that it is known not to have, whichever comes
+/// first: homomorphic encryption and IND-CCA2.
+fn never(kb: &KnowledgeBase, a: &Spot, b: &Spot) -> Option<(String, String)> {
+    let (p, n) = match (a.kind, b.kind) {
+        (Kind::Notion, Kind::Primitive) => (b, a),
+        (Kind::Primitive, Kind::Primitive | Kind::Notion) => (a, b),
+        _ => return None,
+    };
+    kb.holds(&atom("lacks", &[&p.id, &n.id])).then(|| (p.id.clone(), n.id.clone()))
 }
 
 /// The classes whose problems are easy.
@@ -1892,7 +2325,10 @@ fn opens(kb: &KnowledgeBase, part: &str, opener: &str, i: usize) -> bool {
             }
             let named = spots(kb, &part[..i], before);
             let which = says_first(before, &["which", "what"]) && named.iter().any(|x| x.kind == Kind::Primitive);
-            !says_last(before, &["closed"]) && !which && !named.iter().any(Spot::is_scheme)
+            // "Is RSA secure under chosen-ciphertext attacks?" names what is
+            // done to it.
+            let attack = spots(kb, &part[i + opener.len()..], tail).first().is_some_and(|x| x.kind == Kind::Notion);
+            !says_last(before, &["closed"]) && !which && !attack && !named.iter().any(Spot::is_scheme)
         }
         // "Do signatures assume one-way functions?", "What do we need to
         // assume for signatures?"
@@ -2106,7 +2542,24 @@ fn split_conjunction(s: &str) -> Vec<String> {
 
 /// Short names that mean one thing in a question, where in a paper they could
 /// mean many.
-const SHORT: [(&str, &str); 38] = [
+const SHORT: &[(&str, &str)] = &[
+    ("rsa encryption scheme", "textbook_rsa"),
+    ("rsa encryption", "textbook_rsa"),
+    ("rsa cryptosystem", "textbook_rsa"),
+    ("rsa signature", "rsa_fdh"),
+    ("rsa signatures", "rsa_fdh"),
+    ("pkcs#1", "rsa_pkcs1"),
+    ("pkcs #1", "rsa_pkcs1"),
+    ("ecb", "ecb_mode"),
+    ("cbc", "cbc_mode"),
+    ("ctr", "ctr_mode"),
+    ("chk", "chk"),
+    ("bchk", "chk"),
+    ("cca2", "ind_cca2"),
+    ("cca1", "ind_cca1"),
+    ("cca", "ind_cca2"),
+    ("cpa", "ind_cpa"),
+    ("succinct", "succinctness"),
     ("bls", "bls_signature"),
     ("fdh", "rsa_fdh"),
     ("full-domain hash", "rsa_fdh"),
@@ -2163,7 +2616,11 @@ fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) 
         }
     };
     for m in kb.lexicon().find_typed(text).1 {
-        add(&mut out, &m.concept, m.start, m.end);
+        // "CBC-MAC" is one of a sort of its own.
+        let in_a_name = lower[..m.start].strip_suffix('-').is_some_and(|b| b.ends_with(char::is_alphanumeric));
+        if !in_a_name {
+            add(&mut out, &m.concept, m.start, m.end);
+        }
     }
     // A capital letter of its own is a class in a question.
     for (start, tok) in tokens(text) {
@@ -2171,7 +2628,7 @@ fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) 
             add(&mut out, id, start, start + tok.len());
         }
     }
-    for (word, id) in SHORT {
+    for &(word, id) in SHORT {
         // The first one that is no part of a longer name: "Is RSA-OAEP secure
         // under RSA?"
         let mut at = 0;
@@ -2181,13 +2638,54 @@ fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) 
             at = place.1;
             Some(place)
         });
-        let free = |&(start, end): &(usize, usize)| out.iter().all(|s| end <= s.start || s.end <= start);
+        let free = |&(start, end): &(usize, usize)| {
+            // Nor "RSA" for "RSA-PSS", or "signatures" for "multi-signatures".
+            let whole = !lower[..start].ends_with('-')
+                && (!lower[end..].starts_with('-') || lower[end..].starts_with("-based"));
+            whole && out.iter().all(|s| end <= s.start || s.end <= start)
+        };
         if let Some((start, end)) = places.find(free) {
             // "Searchable encryption schemes" are something else.
             let plain = [
-                "which", "what", "an", "any", "all", "the", "some", "of", "can", "do", "does", "are", "is", "have",
-                "for", "from", "and", "or", "give", "gives", "yield", "yields", "imply", "build", "get", "with",
-                "without", "secure",
+                "which",
+                "what",
+                "an",
+                "any",
+                "all",
+                "the",
+                "some",
+                "of",
+                "can",
+                "do",
+                "does",
+                "are",
+                "is",
+                "have",
+                "for",
+                "from",
+                "and",
+                "or",
+                "give",
+                "gives",
+                "yield",
+                "yields",
+                "imply",
+                "build",
+                "get",
+                "with",
+                "without",
+                "secure",
+                "post-quantum",
+                "quantum-safe",
+                "lattice-based",
+                "code-based",
+                "pairing-based",
+                "malleable",
+                "non-malleable",
+                "homomorphic",
+                "existing",
+                "known",
+                "other",
             ];
             let other = |w: &str| !plain.contains(&w);
             if !word.starts_with("encryption") || !last_word(&lower[..start], &[]).is_some_and(other) {
@@ -2237,9 +2735,44 @@ fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) 
         }
         twice
     });
+    let lists = says_first(lower, &["which", "what", "list"]);
+    if let Some(i) = out.iter().position(|s| s.id == "rsa" && &lower[s.start..s.end] == "rsa")
+        && of_the_scheme(kb, lower, &out, i)
+    {
+        (out[i].id, out[i].kind) = ("textbook_rsa".into(), Kind::Construction);
+    }
+    // "Which homomorphic encryption schemes are there?" is after any that
+    // are, and not only fully so; so is one after deterministic schemes.
+    if lists || out.iter().any(Spot::is_scheme) {
+        for s in &mut out {
+            let name = &lower[s.start..s.end];
+            let of = ["homomorphic encryption", "deterministic encryption"].iter().find(|n| name.starts_with(*n));
+            if let Some(of) = of
+                && says_first(&lower[s.start + of.len()..], &["scheme", "schemes"])
+            {
+                (s.id, s.start) = ("pke".into(), s.start + of.len() - "encryption".len());
+            }
+        }
+    }
+    // "Statistically hiding" is what the commitments are that hide so.
+    for s in out.iter_mut().filter(|s| ["hiding", "binding"].contains(&s.id.as_str())) {
+        const FROM_ALL: [&str; 4] = ["statistically", "perfectly", "unconditionally", "information-theoretically"];
+        if let Some(word) = last_word(&lower[..s.start], &[]).filter(|w| FROM_ALL.contains(w)) {
+            let start = lower[..s.start].rfind(word).unwrap_or(s.start);
+            let id = if s.id == "hiding" { "commitment_sh" } else { "commitment_sb" };
+            (s.id, s.kind, s.start) = (id.into(), Kind::Primitive, start);
+        }
+    }
 
+    // "Are SNARKs knowledge sound?" asks of the one whether it has the other,
+    // and names no SNARK that is.
+    if let [a, b] = &out[..]
+        && says_of(lower, a, b)
+    {
+        return (out, how);
+    }
     let notions = out.iter().filter(|s| s.kind == Kind::Notion).count();
-    if notions >= 2 {
+    if notions >= 2 && !(lists && out.first().is_some_and(|s| s.kind == Kind::Primitive)) {
         // "Does IND-CPA security of encryption give IND-CCA2?" compares notions.
         out.retain(|s| s.kind != Kind::Primitive);
         return (out, how);
@@ -2250,6 +2783,8 @@ fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) 
         let filler = ["secure", "security", "with", "of", "for", "a", "an", "the", "sound", "scheme", "schemes"];
         let gap = lower[out[i].end..out[i + 1].start].split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
         let close = gap.into_iter().all(|w| filler.contains(&w));
+        // What it never has it is asked for, and not named by.
+        let close = close && never(kb, &out[i], &out[i + 1]).is_none();
         let (notion, primitive) = match (out[i].kind, out[i + 1].kind) {
             (Kind::Notion, Kind::Primitive) if close => (&out[i], &out[i + 1]),
             (Kind::Primitive, Kind::Notion) if close => (&out[i + 1], &out[i]),
@@ -2267,6 +2802,47 @@ fn named(kb: &KnowledgeBase, text: &str, lower: &str) -> (Vec<Spot>, Vec<Spot>) 
         out.remove(i + 1);
     }
     (out, how)
+}
+
+/// Whether a question asks if the first of two things, a primitive, is the
+/// second, a notion: "Is FHE IND-CPA secure?", "Are commitments hiding?".
+/// Not "Is IND-CPA secure encryption possible?", which names one thing.
+fn says_of(lower: &str, a: &Spot, b: &Spot) -> bool {
+    const ASKS: [&str; 11] = ["is", "are", "can", "could", "must", "do", "does", "should", "why", "isn't", "aren't"];
+    const BEFORE: &str = "is are can could must do does should why isn't aren't a an the all any every each in \
+        general it that true known we have";
+    (a.kind, b.kind) == (Kind::Primitive, Kind::Notion)
+        && says_first(lower, &ASKS)
+        && only(&lower[..a.start], BEFORE)
+        && only(&lower[a.end..b.start], BETWEEN)
+        && only(&lower[b.end..], AFTER)
+}
+
+/// What may stand between two names, and after them, in a question that asks
+/// whether the one always is the other.
+const BETWEEN: &str = "a an the be by been always ever necessarily also really not never even in fact general \
+    definition itself automatically must have to scheme schemes system systems construction constructions secure \
+    security encryption signature signatures commitment commitments proof proofs satisfy achieve provide guarantee";
+const AFTER: &str = "secure security too as well in general by definition always at all scheme schemes encryption";
+
+/// Whether "RSA", the `i`-th of what is named, stands for encryption with it
+/// and not for the assumption: "Is RSA CCA secure?", "Is RSA malleable?".
+fn of_the_scheme(kb: &KnowledgeBase, lower: &str, spots: &[Spot], i: usize) -> bool {
+    const PLAIN: [&str; 18] = [
+        "secure", "security", "against", "under", "not", "is", "be", "really", "actually", "ever", "even", "still",
+        "provably", "itself", "alone", "achieve", "satisfy", "have",
+    ];
+    let of_encryption = |s: &Spot| {
+        s.kind == Kind::Notion && kb.concept(&s.id).is_some_and(|c| c.tags.iter().any(|t| t == "encryption"))
+    };
+    let after = &lower[spots[i].end..];
+    match spots.get(i + 1) {
+        Some(next) if of_encryption(next) => {
+            lower[spots[i].end..next.start].split_whitespace().all(|w| PLAIN.contains(&w))
+        }
+        Some(_) => false,
+        None => says_first(lower, &["is", "why", "how"]) && trait_of(after, "").is_some(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2422,6 +2998,15 @@ fn condition(kb: &KnowledgeBase, goal: &Term) -> String {
         "grounded" => "rest on an assumption that holds".into(),
         "tagged" => format!("are {}-based", of.replace('_', "-")),
         "setup" => format!("have a {} setup", of.replace('_', "-")),
+        "has_notion" | "achieves" => format!("achieve {of}"),
+        "lacks" => format!("do not achieve {of}"),
+        "malleable" => "are malleable".into(),
+        "deterministic" => "are deterministic".into(),
+        "is_homomorphic" => "are homomorphic".into(),
+        "homomorphic" => format!("are {}", goal.args().get(1).map_or("homomorphic", homomorphic)),
+        "broken_by_quantum" => "are broken by quantum algorithms".into(),
+        "falsifiable" => "are falsifiable".into(),
+        "non_falsifiable" => "are not falsifiable".into(),
         _ => format!("satisfy {}", goal.pretty()),
     }
 }
@@ -2433,7 +3018,12 @@ fn besides(kb: &KnowledgeBase, goal: &Term, many: bool) -> Option<String> {
     let of = goal.args().get(1).map(|a| noun(kb, a).0).unwrap_or_default();
     let open = matches!(goal.args().get(1), Some(Term::Var(_)));
     Some(match (goal.functor()?.0, open) {
-        ("achieves", false) => format!("{does} achieve {of}"),
+        ("achieves" | "has_notion", false) => format!("{does} achieve {of}"),
+        ("lacks", false) => format!("{is} known not to achieve {of}"),
+        ("malleable", _) => format!("{is} malleable"),
+        ("deterministic", _) => format!("{is} deterministic"),
+        ("is_homomorphic", _) => format!("{is} homomorphic"),
+        ("homomorphic", false) => format!("{is} {}", homomorphic(goal.args().get(1)?)),
         ("relies_on", false) => format!("{does} rely on {of}"),
         ("relies_on", true) => format!("which assumptions {does} rely on"),
         ("grounded", _) => format!("{does} rest on an assumption that holds"),
@@ -2460,7 +3050,9 @@ pub(crate) fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
         if let Some(said) = said {
             // What it relies on is asked for what it does.
             let what_for = (goal.functor() == Some(("relies_on", 2)))
-                .then(|| more[0].args().get(1).filter(|_| more[0].functor() == Some(("achieves", 2))))
+                .then(|| {
+                    more[0].args().get(1).filter(|_| matches!(more[0].functor(), Some(("achieves" | "has_notion", 2))))
+                })
                 .flatten();
             let (first, said) = match what_for {
                 Some(p) => (format!("{first} to achieve {}", noun(kb, p).0), &said[1..]),
@@ -2492,22 +3084,34 @@ pub(crate) fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
             _ => format!("Which {what} {}, and what setup do they need?", said.join(" and ")),
         };
     }
+    let is_kind = |g: &&Term| g.functor() == Some(("kind", 2));
+    if let ([Term::Var(_), _], "has_notion" | "lacks", true) = (args, name, goals.len() > 1) {
+        let of = goals.iter().find(is_kind).map_or("schemes".into(), |g| format!("{}s", kb.display(&g.args()[1])));
+        let said: Vec<String> = goals.iter().filter(|g| !is_kind(g)).map(|g| condition(kb, g)).collect();
+        return format!("Which {} {}?", of.to_lowercase(), said.join(" and "));
+    }
+    let encrypts = |g: &Term| g.functor() == Some(("tagged", 2)) && g.args()[1] == Term::sym("encryption");
     let among = goals.get(1).and_then(|g| match g.args() {
+        [Term::Var(_), _] if goals.iter().any(encrypts) => Some("Which encryption schemes".to_string()),
         [Term::Var(_), k] if g.functor().is_some_and(|(n, _)| n == "kind") => Some(format!("Which {}s", kb.display(k))),
         _ => None,
     });
     if let (Some(which), [Term::Var(_), ..]) = (&among, args) {
-        let said = match name {
-            "pq_plausible" => "are plausibly post-quantum",
-            "broken_by_quantum" | "quantum_vulnerable" => "are broken by quantum algorithms",
-            "undermined" => "rest on an assumption that fails",
-            "grounded" => "rest on an assumption that holds",
-            "falsifiable" => "are falsifiable",
-            "non_falsifiable" => "are not falsifiable",
-            _ => "",
-        };
-        if !said.is_empty() {
-            return format!("{which} {said}?");
+        const SAID: [&str; 9] = [
+            "pq_plausible",
+            "broken_by_quantum",
+            "quantum_vulnerable",
+            "undermined",
+            "grounded",
+            "falsifiable",
+            "non_falsifiable",
+            "setup",
+            "implies",
+        ];
+        let is_kind = |g: &Term| g.functor().is_some_and(|(n, _)| n == "kind") || encrypts(g);
+        if SAID[..7].contains(&name) || TRAITS.iter().any(|t| t.trim_end_matches('(') == name) {
+            let said: Vec<String> = goals.iter().filter(|g| !is_kind(g)).map(|g| condition(kb, g)).collect();
+            return format!("{which} {}?", said.join(" and "));
         }
         if name == "setup" {
             return match &args[1] {
@@ -2567,8 +3171,27 @@ pub(crate) fn question_of(kb: &KnowledgeBase, goals: &[Term]) -> String {
         ("complement", ..) => format!("Is {} closed under complement?", n(0)),
         ("concerns", true, false) => format!("Which open questions concern {}?", n(1)),
         ("closed_under_reductions", ..) => format!("Is {} closed under reductions?", n(0)),
+        ("has_notion", true, false) => format!("What achieves {}?", n(1)),
+        ("has_notion", false, true) => format!("Which security notions {} {} achieve?", does(0), n(0)),
+        ("has_notion", ..) => format!("{} {} achieve {}?", does(0), n(0), n(1)),
+        ("lacks", true, false) => format!("What does not achieve {}?", n(1)),
+        ("lacks", false, true) => format!("What {} {} not achieve?", does(0), n(0)),
+        ("lacks", ..) if both_primitives(kb, args) => format!("{} {} known never to be {}?", is(0), n(0), n(1)),
+        ("lacks", ..) => format!("{} {} known not to achieve {}?", is(0), n(0), n(1)),
+        ("malleable" | "deterministic" | "is_homomorphic", ..) => {
+            let what = name.trim_start_matches("is_");
+            if open(0) { format!("Which schemes are {what}?") } else { format!("{} {} {what}?", is(0), n(0)) }
+        }
+        ("homomorphic", false, true) => format!("How {} {} homomorphic?", is(0), n(0)),
+        ("homomorphic", true, false) => format!("Which schemes are {}?", homomorphic(&args[1])),
+        ("homomorphic", false, false) => format!("{} {} {}?", is(0), n(0), homomorphic(&args[1])),
         ("achieves", true, false) => format!("Which constructions of {} are there?", n(1)),
         ("achieves", false, true) => format!("What {} {} achieve?", does(0), n(0)),
+        ("achieves", ..) if both_primitives(kb, args) => format!("{} {} also {}?", is(0), n(0), n(1)),
+        ("achieves", ..) if is_one_of(kb, &args[1]) => {
+            let what = if many(0) { n(1) } else { one_of(kb, &args[1]) };
+            format!("{} {} {what}?", is(0), n(0))
+        }
         ("achieves", ..) => format!("{} {} achieve {}?", does(0), n(0), n(1)),
         ("relies_on", true, false) => format!("What relies on {}?", n(1)),
         ("relies_on", false, true) => format!("Which assumptions {} {} rely on?", does(0), n(0)),
@@ -2806,7 +3429,7 @@ mod tests {
             &[
                 ("Does Groth16 give a zkSNARK?", "achieves(groth16, zk_snark)", ""),
                 ("Is Groth16 a zkSNARK?", "achieves(groth16, zk_snark)", ""),
-                ("Is ML-KEM IND-CCA2 secure?", "achieves(ml_kem, pke_cca)", ""),
+                ("Is ML-KEM IND-CCA2 secure?", "has_notion(ml_kem, ind_cca2)", ""),
                 ("What is Groth16 based on?", "relies_on(groth16, A)", ""),
                 ("What does Schnorr rely on?", "relies_on(schnorr, A)", ""),
                 ("Which assumptions does PLONK need?", "relies_on(plonk, A)", ""),
@@ -2872,26 +3495,30 @@ mod tests {
     /// What a scheme achieves, under what, and in which model.
     #[test]
     fn one_scheme_and_its_proof() {
-        const SECURE: &str = "achieves(elgamal, pke), grounded(elgamal)";
-        const FROM: &str = "relies_on(elgamal, A), achieves(elgamal, pke)";
+        const SECURE: &str = "has_notion(elgamal, ind_cpa), grounded(elgamal)";
+        const FROM: &str = "relies_on(elgamal, A), has_notion(elgamal, ind_cpa)";
         let kb = kb();
         check(
             &kb,
             &[
-                ("Is ElGamal IND-CPA secure?", "achieves(elgamal, pke)", ""),
+                ("Is ElGamal IND-CPA secure?", "has_notion(elgamal, ind_cpa)", ""),
                 ("Is ElGamal IND-CPA secure under CDH?", SECURE, "holds(cdh)"),
                 ("Assuming CDH, is ElGamal IND-CPA secure?", SECURE, "holds(cdh)"),
                 ("If P ≠ NP, is ElGamal IND-CPA secure?", SECURE, "not_subset(np, p)"),
                 ("Is CDH enough for ElGamal to be IND-CPA secure?", SECURE, "holds(cdh)"),
                 ("Does DDH imply that ElGamal is IND-CPA secure?", SECURE, "holds(ddh)"),
-                ("Does ElGamal give public-key encryption from CDH?", SECURE, "holds(cdh)"),
+                (
+                    "Does ElGamal give public-key encryption from CDH?",
+                    "achieves(elgamal, pke), grounded(elgamal)",
+                    "holds(cdh)",
+                ),
                 ("Is ElGamal secure under CDH?", "grounded(elgamal)", "holds(cdh)"),
                 ("If P ≠ NP, is ElGamal secure?", "grounded(elgamal)", "not_subset(np, p)"),
                 ("Does CDH suffice for ElGamal?", "grounded(elgamal)", "holds(cdh)"),
                 ("Does the security of ElGamal follow from DDH?", "grounded(elgamal)", "holds(ddh)"),
                 ("Is ElGamal secure based on the DDH assumption?", "grounded(elgamal)", "holds(ddh)"),
                 ("Is Lamport secure under one-way functions?", "grounded(lamport)", "holds(owf)"),
-                ("Is KZG binding under q-SDH?", "achieves(kzg, pcs), grounded(kzg)", "holds(q_sdh)"),
+                ("Is KZG binding under q-SDH?", "has_notion(kzg, binding), grounded(kzg)", "holds(q_sdh)"),
                 ("Is Lamport's signature secure under OWFs?", "grounded(lamport)", "holds(owf)"),
                 (
                     "Is GGM a PRF if one-way functions exist?",
@@ -2919,7 +3546,7 @@ mod tests {
                 ("Is DDH necessary for ElGamal?", "relies_on(elgamal, ddh)", ""),
                 (
                     "Does the IND-CPA security of ElGamal rely on DDH?",
-                    "relies_on(elgamal, ddh), achieves(elgamal, pke)",
+                    "relies_on(elgamal, ddh), has_notion(elgamal, ind_cpa)",
                     "",
                 ),
                 // Which one it takes.
@@ -2932,14 +3559,14 @@ mod tests {
                 ("What is the security of Schnorr based on?", "relies_on(schnorr, A)", ""),
                 (
                     "What do we need to assume for Kyber to be CCA secure?",
-                    "relies_on(ml_kem, A), achieves(ml_kem, pke_cca)",
+                    "relies_on(ml_kem, A), has_notion(ml_kem, ind_cca2)",
                     "",
                 ),
                 // The model of the proof, besides.
-                ("Is RSA-OAEP CCA secure in the ROM?", "achieves(rsa_oaep, pke_cca), proved_in(rsa_oaep, rom)", ""),
+                ("Is RSA-OAEP CCA secure in the ROM?", "has_notion(rsa_oaep, ind_cca2), proved_in(rsa_oaep, rom)", ""),
                 (
                     "Is RSA-OAEP CCA secure under RSA in the random oracle model?",
-                    "achieves(rsa_oaep, pke_cca), grounded(rsa_oaep), proved_in(rsa_oaep, rom)",
+                    "has_notion(rsa_oaep, ind_cca2), grounded(rsa_oaep), proved_in(rsa_oaep, rom)",
                     "holds(rsa)",
                 ),
                 ("Is Schnorr secure in the ROM under DL?", "grounded(schnorr), proved_in(schnorr, rom)", "holds(dl)"),
@@ -2964,25 +3591,142 @@ mod tests {
         for (question, said) in [
             (
                 "Is ElGamal IND-CPA secure under CDH?",
-                "Does ElGamal encryption achieve public-key encryption (IND-CPA), and does it rest on an assumption \
+                "Does ElGamal encryption achieve IND-CPA, and does it rest on an assumption \
                  that holds? Assuming: computational Diffie-Hellman is hard.",
             ),
             (
                 "Under which assumption is ElGamal IND-CPA secure?",
-                "Which assumptions does ElGamal encryption rely on to achieve public-key encryption (IND-CPA)?",
+                "Which assumptions does ElGamal encryption rely on to achieve IND-CPA?",
             ),
             (
                 "Is Schnorr secure?",
                 "Which assumptions do Schnorr identification and signatures rely on, and in which models are they \
                  proven secure?",
             ),
-            ("Is STARK a SNARK under LWE?", "Does STARK achieve SNARKs? Not taken into account: learning with errors."),
+            ("Is STARK a SNARK under LWE?", "Is STARK a SNARK? Not taken into account: learning with errors."),
         ] {
             assert_eq!(read(question), said);
         }
     }
 
     /// What rests on an assumption falls with it, or at least its proof does.
+    /// What a scheme has, what it is known to lack, and lists of either.
+    #[test]
+    fn properties_of_schemes() {
+        check(
+            &kb(),
+            &[
+                ("Is ElGamal CCA secure?", "has_notion(elgamal, ind_cca2)", ""),
+                ("Why is ElGamal not CCA secure?", "lacks(elgamal, ind_cca2)", ""),
+                ("Why is ElGamal not CCA secure under DDH?", "lacks(elgamal, ind_cca2)", ""),
+                (
+                    "Is ElGamal IND-CPA but not IND-CCA2 secure?",
+                    "has_notion(elgamal, ind_cpa), lacks(elgamal, ind_cca2)",
+                    "",
+                ),
+                ("Is ElGamal homomorphic?", "is_homomorphic(elgamal)", ""),
+                ("Is Paillier additively homomorphic?", "homomorphic(paillier, additive)", ""),
+                ("In what way is Paillier homomorphic?", "homomorphic(paillier, K)", ""),
+                (
+                    "Is Paillier homomorphic and IND-CPA secure?",
+                    "has_notion(paillier, ind_cpa), is_homomorphic(paillier)",
+                    "",
+                ),
+                ("Is ECDSA malleable?", "malleable(ecdsa)", ""),
+                ("Is Groth16 non-malleable?", "has_notion(groth16, simulation_extractability)", ""),
+                ("Is Kyber non-malleable?", "has_notion(ml_kem, nm_cpa)", ""),
+                ("Is Groth16 sound?", "has_notion(groth16, soundness)", ""),
+                ("Is Pedersen statistically binding?", "achieves(pedersen, commitment_sb)", ""),
+                ("Is Pedersen computationally binding?", "has_notion(pedersen, binding)", ""),
+                ("What security does Kyber achieve?", "has_notion(ml_kem, N)", ""),
+                ("What does ElGamal not achieve?", "lacks(elgamal, N)", ""),
+                ("Is SPHINCS+ secure?", "has_notion(slh_dsa, N)", ""),
+                // "RSA" is encryption where it is asked for what encryption has.
+                ("Is RSA CCA secure?", "has_notion(textbook_rsa, ind_cca2)", ""),
+                ("Is textbook RSA secure?", "has_notion(textbook_rsa, ind_cpa)", ""),
+                ("Why is textbook RSA insecure?", "lacks(textbook_rsa, ind_cpa)", ""),
+                ("Are RSA signatures existentially unforgeable?", "has_notion(rsa_fdh, euf_cma)", ""),
+                ("Is RSA PKCS#1 v1.5 CCA secure?", "has_notion(rsa_pkcs1, ind_cca2)", ""),
+                // A symmetric scheme is no public-key encryption.
+                ("Is GCM a CCA-secure encryption scheme?", "has_notion(gcm, ind_cca2)", ""),
+                ("Is CTR CPA secure?", "has_notion(ctr_mode, ind_cpa)", ""),
+                // Lists.
+                (
+                    "Which encryption schemes are homomorphic?",
+                    "is_homomorphic(C), kind(C, construction), tagged(C, encryption)",
+                    "",
+                ),
+                ("Which SNARKs are not malleable?", "achieves(C, snark), has_notion(C, simulation_extractability)", ""),
+                ("Which signature schemes are deterministic?", "achieves(C, signature), deterministic(C)", ""),
+                ("Which signatures are strongly unforgeable?", "achieves(C, signature), has_notion(C, suf_cma)", ""),
+                ("Which commitments are both hiding and binding?", "achieves(C, commitment)", ""),
+                (
+                    "Which commitments are statistically hiding?",
+                    "achieves(C, commitment), achieves(C, commitment_sh)",
+                    "",
+                ),
+                (
+                    "Which schemes are IND-CPA secure but not IND-CCA2 secure?",
+                    "has_notion(C, ind_cpa), lacks(C, ind_cca2), kind(C, construction)",
+                    "",
+                ),
+            ],
+        );
+    }
+
+    /// Of a primitive it is asked what all of its instances have.
+    #[test]
+    fn properties_of_primitives() {
+        check(
+            &kb(),
+            &[
+                ("Are SNARKs knowledge sound?", "has_notion(snark, knowledge_soundness)", ""),
+                ("Is FHE IND-CPA secure?", "has_notion(fhe, ind_cpa)", ""),
+                ("Is authenticated encryption CCA secure?", "has_notion(ae, ind_cca2)", ""),
+                ("Can FHE be CCA secure?", "has_notion(fhe, ind_cca2)", ""),
+                ("Can CCA-secure encryption be homomorphic?", "has_notion(fhe, ind_cca2)", ""),
+                ("Why can CCA-secure encryption not be homomorphic?", "lacks(fhe, ind_cca2)", ""),
+                ("Can a CPA-secure scheme be deterministic?", "has_notion(det_pke, ind_cpa)", ""),
+                ("Can CCA-secure encryption be malleable?", "notion_separated(ind_cca2, nm_cpa)", ""),
+                ("Is every CCA-secure scheme non-malleable?", "notion_implies(ind_cca2, nm_cpa)", ""),
+                // Some are, and others need not be.
+                ("Is PKE CCA secure?", "notion_implies(ind_cpa, ind_cca2)", ""),
+                ("Can PKE be CCA secure?", "achieves(C, pke), has_notion(C, ind_cca2)", ""),
+                ("Are signatures strongly unforgeable?", "notion_implies(euf_cma, suf_cma)", ""),
+                ("Is every SNARK zero-knowledge?", "notion_implies(knowledge_soundness, zero_knowledge)", ""),
+                ("Can a SNARK be zero-knowledge?", "achieves(C, snark), has_notion(C, zero_knowledge)", ""),
+                (
+                    "Can a commitment be both statistically hiding and statistically binding?",
+                    "achieves(commitment_sh, commitment_sb)",
+                    "",
+                ),
+            ],
+        );
+    }
+
+    /// What is not on record is not answered by something else that is.
+    #[test]
+    fn conditions_that_are_not_on_record() {
+        let kb = kb();
+        for q in [
+            "Which SNARKs have a linear-time prover?",
+            "Which signature schemes are aggregatable?",
+            "Which SNARKs are recursive?",
+            "Which signatures are homomorphic?",
+            "Which SNARKs are zero-knowledge or simulation-extractable?",
+            "Is Groth16 perfectly zero-knowledge?",
+            "Is RSA with random padding CCA secure?",
+            "Is RSA-PSS secure?",
+            "Is CBC-MAC secure?",
+            "Does DDH give ring signatures?",
+            "Does DDH give oblivious PRFs?",
+            "Are threshold signatures possible from LWE?",
+        ] {
+            let i = interpret(&kb, q);
+            assert_eq!((i.intent.clone(), i.query.clone()), (Intent::Unknown, None), "{q}\n{}", i.reading);
+        }
+    }
+
     #[test]
     fn what_falls_with_an_assumption() {
         let kb = kb();
@@ -2995,7 +3739,7 @@ mod tests {
                 ("Is Kyber still secure if LWE is easy?", "grounded(ml_kem)", "fails(lwe)"),
                 (
                     "If DDH is easy, is ElGamal still IND-CPA secure?",
-                    "achieves(elgamal, pke), grounded(elgamal)",
+                    "has_notion(elgamal, ind_cpa), grounded(elgamal)",
                     "fails(ddh)",
                 ),
                 ("What happens to Kyber if LWE is easy?", "undermined(ml_kem)", "fails(lwe)"),
@@ -3066,7 +3810,7 @@ mod tests {
                 ("Is Schnorr secure in the standard model?", "proved_in(schnorr, standard_model)", ""),
                 ("Is Schnorr post-quantum secure?", "pq_plausible(schnorr)", ""),
                 ("Is Signal formally verified?", "formalized(signal_protocol, T)", ""),
-                ("Does Naor's commitment need pseudorandom generators?", "implies(commitment, prg)", ""),
+                ("Does Naor's commitment need pseudorandom generators?", "depends_on(naor_commitment, prg)", ""),
                 // Whether a primitive is safe, or needs a setup, depends on the construction.
                 ("Is there a post-quantum SNARK?", "achieves(C, snark), pq_plausible(C)", ""),
                 ("Do quantum computers break public-key encryption?", "achieves(C, pke), quantum_vulnerable(C)", ""),
@@ -3106,7 +3850,6 @@ mod tests {
         for q in [
             "Is Plonk better than Groth16?",
             "Is DDH hard in the generic group model?",
-            "Can a commitment scheme be both statistically hiding and statistically binding?",
             "What is known about time-lock puzzles?",
             "What if the sky falls?",
             "What if one-way functions do not give public-key encryption?",
@@ -3114,7 +3857,6 @@ mod tests {
             "Which SNARKs avoid pairings?",
             "Are there SNARKs without pairings?",
             "Is there a NIZK without a CRS?",
-            "Which signatures are strongly unforgeable?",
             "Which searchable encryption schemes are secure under DDH?",
             "Which elliptic-curve assumptions are broken by quantum computers?",
             "If DDH is easy, is Threema broken?",

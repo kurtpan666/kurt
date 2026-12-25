@@ -8,7 +8,7 @@ use kurt_kernel::{Fact, Term};
 use kurt_logic::Origin;
 use serde::Serialize;
 
-use crate::maps::{noun, render_fact, sentence};
+use crate::maps::{homomorphic, noun, render_fact, sentence};
 use crate::{Concept, Kind, KnowledgeBase, Reference, nl};
 
 /// The card of a concept.
@@ -110,8 +110,11 @@ const CARD: &[Part] = &[
     Part::Lines { heading: "Yields together with others", of: together },
     relation("Follows from", GIVES, &["implies"], 1),
     Part::Lines { heading: "Follows from several together", of: from_several },
-    plain("Achieves", &["achieves"], 0),
+    relation("Achieves", &["achieves", "has_notion"], &["achieves"], 0),
+    plain("Does not achieve", &["lacks"], 0),
     plain("Known constructions", &["achieves"], 1),
+    plain("Achieved by", &["has_notion"], 1),
+    plain("Known not to achieve it", &["lacks"], 1),
     relation("Rests on", PARTS, RESTS, 0),
     relation("What rests on it", PARTS, RESTS, 1),
     plain("Proven secure in", &["proved_in"], 0),
@@ -153,6 +156,8 @@ fn quality(predicate: &str) -> Option<(&'static str, &'static str)> {
         "grounded" => ("rests on an assumption that holds", "ok"),
         "falsifiable" => ("falsifiable", "none"),
         "non_falsifiable" => ("not falsifiable", "none"),
+        "malleable" => ("malleable", "none"),
+        "deterministic" => ("deterministic", "none"),
         "q_type" => ("q-type", "none"),
         "random_self_reducible" => ("random self-reducible", "none"),
         "closed_under_reductions" => ("closed under reductions", "none"),
@@ -179,6 +184,7 @@ fn traits(kb: &KnowledgeBase, me: &Term) -> Vec<Trait> {
             (Some(("setup", 2)), [x, kind]) if x == me => {
                 Some((format!("{} setup", kb.display(kind).replace('_', "-")), "none"))
             }
+            (Some(("homomorphic", 2)), [x, kind]) if x == me => Some((homomorphic(kind).to_string(), "none")),
             (Some(("complement", 2)), [x, y]) if x == me && y == me => {
                 Some(("closed under complement".to_string(), "none"))
             }
@@ -266,8 +272,8 @@ fn ways_around(kb: &KnowledgeBase, me: &Term) -> Vec<Remark> {
 /// Stated facts of a form that has no place on the card.
 fn rest(kb: &KnowledgeBase, me: &Term) -> Vec<Remark> {
     // Said by the name, the subtitle and the traits, or in the lines above.
-    const TOLD: [&str; 8] =
-        ["kind", "tagged", "in_world", "holds", "fails", "setup", "joint_implies", "circumvented_by"];
+    const TOLD: [&str; 9] =
+        ["kind", "tagged", "in_world", "holds", "fails", "setup", "homomorphic", "joint_implies", "circumvented_by"];
     let told = |p: &str| {
         TOLD.contains(&p)
             || quality(p).is_some()
@@ -400,7 +406,10 @@ mod tests {
         assert_eq!(names(find(&kzg, "Rests on")), ["q_sdh"]);
         assert_eq!(names(find(&kzg, "What rests on it")), ["plonk", "marlin", "caulk"]);
         let traits: Vec<(&str, &str)> = kzg.traits.iter().map(|t| (t.text.as_str(), t.cls)).collect();
-        assert_eq!(traits, [("not post-quantum secure", "bad"), ("universal setup", "none")]);
+        assert_eq!(
+            traits,
+            [("not post-quantum secure", "bad"), ("additively homomorphic", "none"), ("universal setup", "none")]
+        );
         // What it rests on in the end is told as well, without a citation.
         let plonk = card(&kb, "plonk").unwrap();
         assert_eq!(names(find(&plonk, "Rests on")), ["kzg", "q_sdh"]);

@@ -60,6 +60,12 @@ const CONCEPT_ARGS: &[(&str, &[usize])] = &[
     ("notion_implies", &[0, 1]),
     ("notion_separated", &[0, 1]),
     ("concerns", &[0, 1]),
+    ("has_notion", &[0, 1]),
+    ("lacks", &[0, 1]),
+    ("homomorphic", &[0]),
+    ("is_homomorphic", &[0]),
+    ("malleable", &[0]),
+    ("deterministic", &[0]),
 ];
 
 pub fn lint(kb: &KnowledgeBase) -> Vec<LintIssue> {

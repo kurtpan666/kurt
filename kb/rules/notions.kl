@@ -20,6 +20,9 @@ has_notion(S, ind_cca2) :- has_notion(S, ind_cpa), has_notion(S, int_ctxt).
 
 % ------------------------------------------------------------- signatures
 @status(definition) @cite("BN00") notion_implies(suf_cma, euf_cma).
+@status(folklore) @cite("BN00")
+@note("Append to every signature a bit that the verifier ignores.")
+notion_separated(euf_cma, suf_cma).
 
 % ---------------------------------------------------------- proof systems
 @status(definition) @cite("GMR89") notion_implies(knowledge_soundness, soundness).
@@ -29,6 +32,100 @@ has_notion(S, ind_cca2) :- has_notion(S, ind_cpa), has_notion(S, int_ctxt).
 @status(definition) @cite("Gol01") notion_implies(zero_knowledge, hvzk).
 @cite("Gol01") notion_implies(zero_knowledge, witness_indistinguishability).
 @cite("BCS16") notion_implies(rbr_soundness, soundness).
+@status(folklore) @cite("Gol01")
+@note("Every value has a preimage under a one-way permutation: to say so is sound, and shows no knowledge of one.")
+notion_separated(soundness, knowledge_soundness).
+@status(folklore) @cite("Gol01")
+@note("To send the witness proves knowledge of it, and hides nothing.")
+notion_separated(knowledge_soundness, zero_knowledge).
+@status(folklore) @cite("GM17")
+@note("Append to every proof a bit that the verifier ignores.")
+notion_separated(knowledge_soundness, simulation_extractability).
+
+% ----------------------------------------------- what a scheme has and lacks
+%   has_notion(C, N)   C is N-secure; of a primitive, every instance is
+%   lacks(C, N)        it is known that C is not; of a primitive, that no
+%                      instance is, or can be an instance of the primitive N
+@status(definition) @cite("GM84") has_notion(pke, ind_cpa).
+@status(definition) @cite("KL20") has_notion(ske, ind_cpa).
+@status(definition) @cite("BDPR98") has_notion(pke_cca, ind_cca2).
+@status(definition) @cite("BN00") has_notion(ae, ind_cpa).
+@status(definition) @cite("BN00") has_notion(ae, int_ctxt).
+@status(definition) @cite("Gen09") has_notion(fhe, ind_cpa).
+@status(definition) @cite("BV11") has_notion(leveled_fhe, ind_cpa).
+@status(definition) @cite("Pai99") has_notion(ahe, ind_cpa).
+@status(definition) @cite("GMR88") has_notion(signature, euf_cma).
+@status(definition) @cite("KL20") has_notion(mac, euf_cma).
+@status(definition) @cite("Mic00") has_notion(snarg, soundness).
+@status(definition) @cite("Mic00") has_notion(snarg, succinctness).
+@status(definition) @cite("BCCT12") has_notion(snark, knowledge_soundness).
+@status(definition) @cite("BCCT12") has_notion(snark, succinctness).
+@status(definition) @cite("Gro16") has_notion(zk_snark, knowledge_soundness).
+@status(definition) @cite("Gro16") has_notion(zk_snark, succinctness).
+@status(definition) @cite("Gro16") has_notion(zk_snark, zero_knowledge).
+@status(definition) @cite("FLS99") has_notion(nizk_np, soundness).
+@status(definition) @cite("FLS99") has_notion(nizk_np, zero_knowledge).
+@status(definition) @cite("GMW87") has_notion(zk_np, soundness).
+@status(definition) @cite("GMW87") has_notion(zk_np, zero_knowledge).
+@status(definition) @cite("KZG10") has_notion(pcs, binding).
+@status(definition) @cite("Gol01") has_notion(commitment, binding).
+@status(definition) @cite("Gol01") has_notion(commitment, hiding).
+@status(definition) @cite("Gol01") has_notion(commitment_sh, binding).
+@status(definition) @cite("Gol01") has_notion(commitment_sh, hiding).
+@status(definition) @cite("Gol01") has_notion(commitment_sb, binding).
+@status(definition) @cite("Gol01") has_notion(commitment_sb, hiding).
+@status(definition) @cite("Gol01") has_notion(crhf, collision_resistance).
+@status(definition) @cite("GGM86") has_notion(prf, pseudorandomness).
+@status(definition) @cite("Gol01") has_notion(prg, pseudorandomness).
+
+@id(instance_has) @status(definition)
+@note("What every instance of a primitive has, each one has.")
+has_notion(C, N) :- achieves(C, P), has_notion(P, N).
+
+@id(instance_lacks) @status(definition)
+@note("What no instance of a primitive has, none has.")
+lacks(C, N) :- achieves(C, P), lacks(P, N).
+
+@status(folklore) @cite("Gol01")
+@note("What hides from everyone can be opened to every message, by whoever has the time to find out how.")
+lacks(commitment_sh, commitment_sb).
+@status(folklore) @cite("Gol01")
+@note("What nobody can open in two ways has one message, which can be found with enough time.")
+lacks(commitment_sb, commitment_sh).
+
+@id(homomorphic_in_some_way) @status(definition)
+is_homomorphic(C) :- homomorphic(C, K).
+
+@id(homomorphic_is_malleable) @status(folklore)
+@note("Combine a ciphertext with one of a known message.")
+malleable(C) :- is_homomorphic(C), tagged(C, encryption).
+
+@id(malleable_not_ind_cca2) @cite("DDN00", "BDPR98")
+@note("Alter the challenge ciphertext, have the result decrypted, and undo the change.")
+lacks(C, ind_cca2) :- malleable(C), tagged(C, encryption).
+
+@id(malleable_not_nm_cpa) @cite("DDN00", "BDPR98")
+lacks(C, nm_cpa) :- malleable(C), tagged(C, encryption).
+
+@id(malleable_not_simulation_extractable) @cite("GM17", "BKSV21")
+@note("Whoever alters a proof need not know a witness. The weak form of the notion, which asks this for new statements only, may hold.")
+lacks(C, simulation_extractability) :- malleable(C), tagged(C, snark).
+
+@id(malleable_not_suf_cma) @status(definition)
+@note("Where a signature is easily turned into another one of the same message.")
+lacks(C, suf_cma) :- malleable(C), tagged(C, signature).
+
+@id(deterministic_not_ind_cpa) @cite("GM84")
+@note("Encrypt both messages, or have them encrypted, and compare.")
+lacks(C, ind_cpa) :- deterministic(C), tagged(C, encryption).
+
+@id(lacks_stronger) @status(definition)
+@note("What lacks a notion lacks every stronger one.")
+lacks(C, N) :- lacks(C, M), notion_implies(N, M).
+
+@id(notion_held_and_lacking) @status(definition)
+@note("A scheme that has and lacks one and the same notion.")
+inconsistent_scheme(C, N) :- has_notion(C, N), lacks(C, N).
 
 % --------------------------------------------------------- open questions
 @status(definition) concerns(p_vs_np, np).
@@ -59,3 +156,15 @@ has_notion(S, ind_cca2) :- has_notion(S, ind_cpa), has_notion(S, int_ctxt).
 @status(definition) concerns(zk_constant_round, zk_np).
 @status(definition) concerns(relativized_recursion, ivc).
 @status(definition) concerns(relativized_recursion, folding_scheme).
+@status(definition) concerns(rsa_vs_factoring, rsa).
+@status(definition) concerns(rsa_vs_factoring, factoring).
+@status(definition) concerns(cdh_vs_dl, cdh).
+@status(definition) concerns(cdh_vs_dl, dl).
+@status(definition) concerns(pke_from_lpn, lpn).
+@status(definition) concerns(pke_from_lpn, pke).
+@status(definition) concerns(pke_from_lpn, key_agreement).
+@status(definition) concerns(pke_from_lpn, ot).
+@status(definition) concerns(nizk_from_ddh, nizk_np).
+@status(definition) concerns(nizk_from_ddh, ddh).
+@status(definition) concerns(nizk_from_ddh, cdh).
+@status(definition) concerns(nizk_from_ddh, dl).

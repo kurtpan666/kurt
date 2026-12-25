@@ -8,6 +8,10 @@
 @note("Computing g^ab from g^a, g^b solves the decision problem.")
 implies(ddh, cdh).
 
+@cite("JN03")
+@note("There are groups in which a pairing decides DDH and CDH is as hard as discrete logarithms. A proof that works for every group cannot exist, unless those are easy there.")
+bb_separated(cdh, ddh).
+
 @status(folklore) @cite("DH76", "BS23")
 implies(cdh, dl).
 
@@ -24,7 +28,8 @@ implies(sxdh, ddh).
 implies(dlin, cdh).
 
 @status(folklore) @cite("BB04")
-implies(q_sdh, dl).
+@note("To the base h = g^(x+c), g is h^(1/(x+c)), and CDH of g with itself is the solution g^(1/(x+c)).")
+implies(q_sdh, cdh).
 
 @status(folklore) @cite("FKL18")
 implies(q_dlog, dl).
@@ -32,11 +37,36 @@ implies(q_dlog, dl).
 @cite("Elg85")
 implies_bb(ddh, pke).
 
+@cite("GL89", "Elg85")
+@note("ElGamal encryption of one bit with a hard-core bit of the Diffie-Hellman secret.")
+implies_bb(cdh, pke).
+
+@cite("HJKS10")
+implies_bb(cdh, pke_cca).
+
+@cite("DGHMW20")
+@note("In two rounds, and against malicious parties.")
+implies(cdh, ot).
+
+@cite("DG17")
+@note("Without pairings. Garbled circuits compute in the group, so the construction is not black-box.")
+implies(cdh, ibe).
+
 @cite("CS98")
 implies_bb(ddh, pke_cca).
 
 @cite("PW08")
 implies_bb(ddh, lossy_tdf).
+
+@cite("FGKRS10")
+implies_bb(dlin, lossy_tdf).
+
+@cite("DGIMMO19")
+implies_bb(ddh, pir).
+
+@status(folklore) @cite("Elg85")
+@note("ElGamal encryption with the message in the exponent, for sums that are small enough to be found again.")
+implies_bb(ddh, ahe).
 
 @cite("CvHP91")
 @note("h(x, y) = g^x h^y is collision resistant if discrete logarithms are hard.")
@@ -45,6 +75,32 @@ implies_bb(dl, crhf).
 @cite("GOS06", "GS08")
 @note("Pairing-based NIZK for circuit satisfiability.")
 implies_bb(dlin, nizk_np).
+
+@cite("GS08")
+@note("Circuit satisfiability as quadratic equations.")
+implies_bb(sxdh, nizk_np).
+
+@cite("WW22")
+@note("From k-Lin for any k ≥ 1.")
+implies_bb(dlin, batch_argument).
+
+@cite("WW22")
+@note("From k-Lin for any k ≥ 1, and SXDH is the case k = 1.")
+implies_bb(sxdh, batch_argument).
+
+@cite("WW22")
+implies(dlin, snarg_p).
+
+@cite("WW22")
+implies(sxdh, snarg_p).
+
+@cite("KZG10")
+@note("That an opening binds; that the prover knows the polynomial takes the algebraic group model.")
+implies_bb(q_sdh, pcs).
+
+@status(folklore) @cite("BF01")
+@note("The pairing of g^(ab) and g^c is e(g, g)^(abc).")
+implies(bdh, cdh).
 
 % ----------------------------------------------------------- factoring-based
 @status(folklore) @cite("RSA78")
@@ -77,6 +133,29 @@ implies_bb(qr, pke).
 
 @cite("Pai99")
 implies_bb(dcr, pke).
+
+@cite("FGKRS10")
+implies_bb(qr, lossy_tdf).
+
+@cite("FGKRS10")
+implies_bb(dcr, lossy_tdf).
+
+@cite("GM84")
+@note("Of bits, modulo 2.")
+implies_bb(qr, ahe).
+
+@cite("Pai99")
+implies_bb(dcr, ahe).
+
+@cite("KO97")
+implies_bb(qr, pir).
+
+@cite("Cha04")
+implies_bb(dcr, pir).
+
+@cite("DG17")
+@note("Garbled circuits compute modulo N, so the construction is not black-box.")
+implies(factoring, ibe).
 
 % --------------------------------------------------------------- lattice-based
 @cite("Reg05", "Pei09", "BLPRS13")
@@ -120,6 +199,17 @@ implies_bb(rlwe, pke).
 @status(folklore) @cite("BS23")
 implies_bb(lpn, owf).
 
+@status(definition) @cite("Ale03")
+@note("The same problem with less noise; more can be added to the samples.")
+implies_bb(lpn_low_noise, lpn).
+
+@cite("Ale03")
+implies_bb(lpn_low_noise, pke).
+
+@cite("DGHMW20")
+@note("In two rounds, and against malicious parties.")
+implies(lpn_low_noise, ot).
+
 % ------------------------------------------------------- equivalences and links
 @cite("LP20")
 @note("For every polynomial t(n) ≥ (1+ε)n: one-way functions exist iff K^t is mildly hard on average.")
@@ -158,10 +248,12 @@ implies(owf, distnp_hard).
 % The same by definition: a challenger draws the instance and checks the answer.
 @cite("Nao03") @status(definition) falsifiable(qr).
 @cite("Nao03") @status(definition) falsifiable(dcr).
+@cite("Nao03") @status(definition) falsifiable(bdh).
 @cite("Nao03") @status(definition) falsifiable(dlin).
 @cite("Nao03") @status(definition) falsifiable(sxdh).
 @cite("Nao03") @status(definition) falsifiable(q_sdh).
 @cite("Nao03") @status(definition) falsifiable(q_dlog).
 @cite("Nao03") @status(definition) falsifiable(rlwe).
 @cite("Nao03") @status(definition) falsifiable(lpn).
+@cite("Nao03") @status(definition) falsifiable(lpn_low_noise).
 @cite("Nao03") @status(definition) falsifiable(ntru).

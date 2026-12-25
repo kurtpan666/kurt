@@ -11,7 +11,7 @@ use kurt_kernel::{Certificate, Fact, Justification, Status, Term, builtin};
 use kurt_logic::{EngineError, Model};
 use serde::Serialize;
 
-use crate::maps::{WorldStatus, clause, complexity_map, noun, render_fact, sentence, worlds};
+use crate::maps::{WorldStatus, both_primitives, clause, complexity_map, noun, render_fact, sentence, worlds};
 use crate::reason::{Proof, contradictions, prove_with_alternatives};
 use crate::{Kind, KnowledgeBase};
 
@@ -113,7 +113,7 @@ pub fn around(kb: &KnowledgeBase, model: &Model, goals: &[Term]) -> Option<(Deci
 /// has some: it is that of a proof, which assumes something and may be in an
 /// idealised model.
 pub fn behind(kb: &KnowledgeBase, model: &Model, goals: &[Term]) -> Option<Around> {
-    const SECURE: [&str; 4] = ["achieves", "grounded", "relies_on", "proved_in"];
+    const SECURE: [&str; 5] = ["achieves", "has_notion", "grounded", "relies_on", "proved_in"];
     let goal = goals.iter().find(|g| SECURE.contains(&parts(g).0))?;
     let construction = &goal.args()[0];
     // That is no news which the question names.
@@ -156,10 +156,30 @@ fn opposites(model: &Model, goal: &Term) -> Vec<Term> {
         ("falsifiable", [x]) => vec![of("non_falsifiable", &[x])],
         ("grounded", [c]) => vec![of("undermined", &[c])],
         ("undermined", [c]) => vec![of("grounded", &[c])],
+        ("achieves" | "has_notion", [c, n]) => {
+            // An instance of a primitive has what all its instances have.
+            let has = model.facts_of("has_notion", 2).filter(|f| f.args()[0] == *n);
+            [n].into_iter().chain(has.map(|f| &f.args()[1])).map(|n| of("lacks", &[c, n])).collect()
+        }
+        ("lacks", [c, n]) => vec![of("has_notion", &[c, n]), of("achieves", &[c, n])],
+        ("malleable", [c]) => {
+            let without = |notion: &str| of("has_notion", &[c, &Term::sym(notion)]);
+            vec![without("nm_cpa"), without("simulation_extractability"), without("suf_cma")]
+        }
+        // Ciphertexts that nobody can alter to any purpose nobody can combine,
+        // either. Signatures that nobody can alter may still add up.
+        ("is_homomorphic" | "homomorphic", [c, ..]) => vec![of("has_notion", &[c, &Term::sym("nm_cpa")])],
+        ("deterministic", [c]) => vec![of("has_notion", &[c, &Term::sym("ind_cpa")])],
         // A construction has one kind of setup.
         ("setup", [c, _]) => model.facts_of("setup", 2).filter(|f| f.args()[0] == *c).cloned().collect(),
         _ => Vec::new(),
     }
+}
+
+/// What is known that speaks against `goal`, if anything does: that ElGamal
+/// lacks IND-CCA2 speaks against its being CCA-secure encryption.
+pub fn denial(model: &Model, goal: &Term) -> Option<Term> {
+    opposites(model, goal).into_iter().find(|t| model.holds(t))
 }
 
 /// What the model has to say against `goal`.
@@ -190,6 +210,12 @@ fn opposed(kb: &KnowledgeBase, model: &Model, goal: &Term) -> (Decision, Vec<Pro
     };
     let stated = [
         "achieves",
+        "has_notion",
+        "lacks",
+        "malleable",
+        "is_homomorphic",
+        "homomorphic",
+        "deterministic",
         "relies_on",
         "depends_on",
         "uses",
@@ -368,10 +394,19 @@ fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
             list(known(a, "known to imply"), &["notion_implies"], 0, a),
             list(format!("Known to imply {}", n(b)), &["notion_implies"], 1, b),
         ],
-        ("achieves", [c, p]) => vec![
-            list(known(c, "known to achieve"), &["achieves"], 0, c),
-            list(format!("Known to achieve {}", n(p)), &["achieves"], 1, p),
-        ],
+        ("achieves" | "has_notion" | "lacks", [c, p]) => {
+            const HAS: [&str; 2] = ["achieves", "has_notion"];
+            let not = if both_primitives(kb, goal.args()) { "known never to be" } else { "known not to achieve" };
+            vec![
+                list(known(c, "known to achieve"), &HAS, 0, c),
+                list(known(c, not), &["lacks"], 0, c),
+                list(format!("Known to achieve {}", n(p)), &HAS, 1, p),
+            ]
+        }
+        ("malleable" | "is_homomorphic" | "deterministic", [c]) => {
+            vec![list(known(c, "known to achieve"), &["achieves", "has_notion"], 0, c)]
+        }
+        ("homomorphic", [c, _]) => vec![list(known(c, "homomorphic in another way"), &["homomorphic"], 0, c)],
         ("relies_on" | "depends_on", [c, a]) => vec![
             list(known(c, "stated to rest on"), &PARTS, 0, c),
             list(format!("Stated to rest on {}", n(a)), &PARTS, 1, a),
@@ -737,10 +772,10 @@ mod tests {
             let model = kb.model_with(&parse_hypotheses(&[h.into()]).unwrap()).unwrap();
             scenario(&kb, &model).lose.iter().map(|n| n.id.clone()).collect::<Vec<_>>()
         };
-        assert_eq!(lose("fails(lwe)"), ["regev_pke", "ml_kem", "ml_dsa"]);
+        assert_eq!(lose("fails(lwe)"), ["gpv_ibe", "regev_pke", "ml_kem", "ml_dsa"]);
         assert_eq!(lose("fails(factoring)"), ["goldwasser_micali", "paillier", "rsa_oaep", "rsa_fdh"]);
         // PLONK is built from KZG.
-        assert_eq!(lose("fails(q_sdh)"), ["kzg", "plonk", "marlin", "caulk"]);
+        assert_eq!(lose("fails(q_sdh)"), ["boneh_boyen_signature", "kzg", "plonk", "marlin", "caulk"]);
         // Groth-Sahai proofs have an instantiation under either assumption.
         assert!(lose("fails(dlin)").is_empty() && lose("fails(sxdh)").is_empty());
         assert!(lose("fails(dl)").contains(&"groth_sahai".to_string()));
@@ -753,6 +788,36 @@ mod tests {
         assert_eq!((d, a.sides[0].items[0].id.as_str()), (Decision::Open, "dl"));
     }
 
+    /// A proof without an idealised model says that an assumption gives what
+    /// the scheme achieves, which is then on record of the assumption, too.
+    #[test]
+    fn what_a_proof_shows_of_its_assumption() {
+        let kb = kb();
+        let known = |goal: &str| kb.holds(&Term::parse(goal).unwrap());
+        let mut missing = Vec::new();
+        for t in kb.base().facts_of("proved_in", 2).filter(|t| t.args()[1] == Term::sym("standard_model")) {
+            let c = t.args()[0].pretty();
+            let of = |p: &str| {
+                let all = kb.base().facts_of(p, 2).filter(|f| f.args()[0].pretty() == c);
+                all.map(|f| f.args()[1].pretty()).collect::<Vec<_>>()
+            };
+            let (rests, uses) = (of("based_on"), of("uses"));
+            let from = || rests.iter().chain(&uses);
+            for p in of("achieves") {
+                if from().any(|a| *a == p || known(&format!("implies({a}, {p})"))) {
+                    continue;
+                }
+                // "PKE and NIZKs give CCA-secure encryption."
+                let all: Vec<String> = from().map(|a| format!("holds({a})")).collect();
+                let model = kb.model_with(&parse_hypotheses(&all).unwrap()).unwrap();
+                if !model.holds(&Term::parse(&format!("holds({p})")).unwrap()) {
+                    missing.push(format!("{c}: {p} from {rests:?} {uses:?}"));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{missing:#?}");
+    }
+
     /// The other way round: what is proven secure from an assumption.
     #[test]
     fn what_has_its_proof() {
@@ -760,7 +825,11 @@ mod tests {
         let given = |h: &str| kb.model_with(&parse_hypotheses(&[h.into()]).unwrap()).unwrap();
         let secure = |h: &str| scenario(&kb, &given(h)).secure.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
         let has = |h: &str, c: &str| secure(h).iter().any(|i| i == c);
-        assert_eq!(secure("holds(ddh)")[..4], ["ggm_construction", "elgamal", "cramer_shoup", "schnorr"]);
+        // DDH gives one-way functions, and what is built from them.
+        for c in ["ggm_construction", "gcm", "naor_commitment", "pedersen", "elgamal", "cramer_shoup", "schnorr"] {
+            assert!(has("holds(ddh)", c), "{c}");
+        }
+        assert!(!["paillier", "ml_kem", "one_time_pad"].iter().any(|c| has("holds(ddh)", c)));
         assert!(!has("holds(cdh)", "elgamal") && has("holds(cdh)", "schnorr") && has("holds(cdh)", "bls_signature"));
         // Either assumption is enough for Groth-Sahai proofs.
         assert!(has("holds(sxdh)", "groth_sahai") && has("holds(dlin)", "groth_sahai"));

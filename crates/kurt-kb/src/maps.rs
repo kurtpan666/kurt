@@ -367,7 +367,17 @@ pub fn clause(kb: &KnowledgeBase, atom: &Term) -> String {
     match atom.functor() {
         Some(("implies_bb", 2)) => format!("{} → {} (black-box)", d(0), d(1)),
         Some(("implies", 2)) => format!("{} ⇒ {}", d(0), d(1)),
-        Some(("bb_separated", 2)) => format!("no black-box construction of {} from {}", n(1), n(0)),
+        Some(("bb_separated", 2)) => {
+            // An assumption is not constructed.
+            let assumption =
+                matches!(&atom.args()[1], Term::Sym(y) if kb.concept(y).is_some_and(|c| c.kind == Kind::Assumption));
+            format!(
+                "no {} of {} from {}",
+                if assumption { "black-box proof" } else { "black-box construction" },
+                n(1),
+                n(0)
+            )
+        }
         Some(("joint_implies", 2)) => format!("{} ⇒ {}", d(0), d(1)),
         Some(("equivalent", 2)) => format!("{} ⇔ {}", d(0), d(1)),
         Some(("subset", 2)) => format!("{} ⊆ {}", d(0), d(1)),
@@ -376,7 +386,25 @@ pub fn clause(kb: &KnowledgeBase, atom: &Term) -> String {
         Some(("equal", 2)) => format!("{} = {}", d(0), d(1)),
         Some(("member", 2)) => format!("{} ∈ {}", d(0), d(1)),
         Some(("complete", 2)) => format!("{} {}-complete", v("is", "are"), d(1)),
+        Some(("achieves", 2)) if both_primitives(kb, atom.args()) => format!("{} {}", v("is", "are"), n(1)),
         Some(("achieves", 2)) => instance(kb, &atom.args()[0], &atom.args()[1]),
+        Some(("has_notion", 2)) => format!("{} {}", v("achieves", "achieve"), n(1)),
+        Some(("lacks", 2)) if both_primitives(kb, atom.args()) => format!("{} never {}", v("is", "are"), n(1)),
+        // "The Pedersen commitment is not a statistically binding commitment."
+        Some(("lacks", 2)) if is_primitive(kb, &atom.args()[1]) => {
+            let (name, many) = noun(kb, &atom.args()[0]);
+            let of = &atom.args()[1];
+            format!(
+                "{name} {} not {}",
+                if many { "are" } else { "is" },
+                if many { noun(kb, of).0 } else { one_of(kb, of) }
+            )
+        }
+        Some(("lacks", 2)) => format!("{} not achieve {}", v("does", "do"), n(1)),
+        Some(("malleable", 1)) => format!("{} malleable", v("is", "are")),
+        Some(("deterministic", 1)) => format!("{} deterministic", v("is", "are")),
+        Some(("is_homomorphic", 1)) => format!("{} homomorphic", v("is", "are")),
+        Some(("homomorphic", 2)) => format!("{} {}", v("is", "are"), homomorphic(&atom.args()[1])),
         Some(("based_on", 2)) => format!("{} on {}", v("relies", "rely"), n(1)),
         Some(("relies_on", 2)) => format!("{} on {}", v("ultimately relies", "ultimately rely"), n(1)),
         Some(("uses", 2)) => format!("{} {}", v("uses", "use"), n(1)),
@@ -413,6 +441,28 @@ pub fn clause(kb: &KnowledgeBase, atom: &Term) -> String {
     }
 }
 
+/// Whether a relation is one of two primitives, of which one can be a sort of
+/// the other, as commitments that hide statistically are of commitments.
+pub(crate) fn both_primitives(kb: &KnowledgeBase, args: &[Term]) -> bool {
+    args.len() == 2 && args.iter().all(|t| is_primitive(kb, t))
+}
+
+fn is_primitive(kb: &KnowledgeBase, what: &Term) -> bool {
+    matches!(what, Term::Sym(id) if kb.concept(id).is_some_and(|c| c.kind == Kind::Primitive))
+}
+
+/// The second argument of `homomorphic` in words: what of the messages can be
+/// computed from their ciphertexts.
+pub(crate) fn homomorphic(kind: &Term) -> &'static str {
+    match kind.pretty().as_str() {
+        "additive" => "additively homomorphic",
+        "multiplicative" => "multiplicatively homomorphic",
+        "full" => "fully homomorphic",
+        "bounded" => "homomorphic for circuits of bounded depth",
+        _ => "homomorphic",
+    }
+}
+
 /// Whether a noun has no plural: "encryption", but not "one-way function".
 fn is_mass(noun: &str) -> bool {
     ["encryption", "obfuscation", "computation", "iO", "agreement", "flipping", "retrieval", "transfer"]
@@ -442,12 +492,26 @@ pub(crate) fn plural_of(name: &str) -> String {
     format!("{noun}{ending}{rest}")
 }
 
+/// Whether something can be one of what a concept names: "a folding scheme",
+/// and not "a key agreement".
+pub(crate) fn is_one_of(kb: &KnowledgeBase, what: &Term) -> bool {
+    let name = kb.display(what);
+    let (noun, _) = split_noun(&name);
+    !is_mass(noun) && !noun.ends_with('s')
+}
+
 /// `achieves(nova, folding)` as "Nova is a folding scheme".
 fn instance(kb: &KnowledgeBase, what: &Term, of: &Term) -> String {
-    let (name, b) = (kb.display(of), one_of(kb, of));
-    let (noun, _) = split_noun(&name);
-    let verb = if is_mass(noun) || noun.ends_with('s') { "achieves" } else { "is" };
-    format!("{} {verb} {b}", self::noun(kb, what).0)
+    let (name, many) = self::noun(kb, what);
+    match (is_one_of(kb, of), many) {
+        (true, true) => format!("{name} are {}", self::noun(kb, of).0),
+        (true, false) => format!("{name} is {}", one_of(kb, of)),
+        // "ElGamal encryption is public-key encryption."
+        (false, _) if split_noun(&kb.display(of)).0.ends_with("encryption") => {
+            format!("{name} {} {}", if many { "are" } else { "is" }, one_of(kb, of))
+        }
+        (false, _) => format!("{name} {} {}", if many { "achieve" } else { "achieves" }, one_of(kb, of)),
+    }
 }
 
 /// One of what a concept names: "a folding scheme", "an interactive oracle
@@ -516,13 +580,21 @@ pub(crate) fn asks_whether_it_stands(kb: &KnowledgeBase, what: &Term, yes: bool)
     }
 }
 
+/// A concept's name as it is written within a sentence: "one-way function",
+/// "PLONK", "the Pedersen commitment" without the article.
+pub fn name_within(kb: &KnowledgeBase, what: &Term) -> String {
+    within_sentence(kb, what, kb.display(what))
+}
+
 /// A name as it is written within a sentence, where it is no title: "one-way
 /// function", and as before "PLONK".
 fn within_sentence(kb: &KnowledgeBase, what: &Term, name: String) -> String {
     let kind = if let Term::Sym(s) = what { kb.concept(s).map(|c| c.kind) } else { None };
     // Constructions, tools and worlds have names of their own.
     let own = [Kind::Construction, Kind::Protocol, Kind::Tool, Kind::World, Kind::Class, Kind::Question];
-    let common = kind.is_some_and(|k| !own.contains(&k));
+    // Some of them are called by common words: "textbook RSA".
+    let words = ["Textbook ", "One-time ", "Encrypt-then-"];
+    let common = kind.is_some_and(|k| !own.contains(&k)) || words.iter().any(|w| name.starts_with(w));
     let (first, rest) = name.split_at(name.find([' ', '-']).unwrap_or(name.len()));
     let ordinary = first.chars().count() > 1 && first.chars().skip(1).all(char::is_lowercase) && first != "Boolean";
     // "Goldreich-Levin theorem"
@@ -555,11 +627,14 @@ pub fn noun(kb: &KnowledgeBase, what: &Term) -> (String, bool) {
     let many = match kind {
         Some(Kind::Primitive) => !is_mass(head),
         // Not "learning with errors", and no name that happens to end so.
-        _ => ["problems", "signatures", "arguments", "proofs", "STARKs", "models", "gaps", "bounds"].contains(&last),
+        _ => ["problems", "signatures", "arguments", "proofs", "Bulletproofs", "STARKs", "models", "gaps", "bounds"]
+            .contains(&last),
     };
-    let the = ["assumption", "hypothesis", "barrier", "lemma", "theorem", "transform", "protocol", "prover"]
-        .contains(&last)
-        || kind == Some(Kind::Model) && last == "model";
+    let the =
+        ["assumption", "hypothesis", "barrier", "lemma", "theorem", "transform", "protocol", "prover", "construction"]
+            .contains(&last)
+            || kind == Some(Kind::Model) && last == "model"
+            || kind == Some(Kind::Construction) && ["pad", "commitment"].contains(&last) && !name.contains("'s ");
     let name = within_sentence(kb, what, name.clone());
     match last {
         _ if the => (format!("the {name}"), many),
@@ -593,7 +668,14 @@ mod tests {
         assert_eq!(say("fails(nizk_np)"), "NIZKs for NP do not exist");
         assert_eq!(say("holds(lwe)"), "Learning with errors is hard");
         assert_eq!(say("holds(eth)"), "The exponential time hypothesis holds");
-        assert_eq!(say("achieves(kzg, pcs)"), "KZG polynomial commitment is a polynomial commitment scheme");
+        assert_eq!(say("achieves(kzg, pcs)"), "The KZG polynomial commitment is a polynomial commitment scheme");
+        assert_eq!(say("achieves(bls_signature, signature)"), "BLS signatures are digital signatures (EUF-CMA)");
+        assert_eq!(say("deterministic(textbook_rsa)"), "Textbook RSA is deterministic");
+        assert_eq!(say("malleable(one_time_pad)"), "The one-time pad is malleable");
+        assert_eq!(
+            say("lacks(commitment_sh, commitment_sb)"),
+            "Statistically hiding commitments are never statistically binding commitments"
+        );
         assert_eq!(say("achieves(nova, ivc)"), "Nova achieves incrementally verifiable computation");
         assert_eq!(say("proved_in(nova, rom)"), "Nova is proven secure in the random oracle model");
         assert_eq!(say("achieves(fri, iop)"), "FRI is an interactive oracle proof");

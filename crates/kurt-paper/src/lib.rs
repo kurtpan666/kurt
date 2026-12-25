@@ -34,7 +34,7 @@ use kurt_kernel::Term;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-pub use claims::{Claim, extract_claim};
+pub use claims::{Claim, Piece, extract_claim};
 pub use critique::{AdviceItem, CheckStatus, ClaimCheck, ClaimReport, Direction};
 pub use explain::{Explanation, Footing, Reading};
 pub use extract::{ExtractError, ExtractedText, PdfMeta, extract, has_pdftotext, page_count};
@@ -230,8 +230,9 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let claim = if e.kind.is_provable() || e.kind == ElementKind::Construction {
-            let c = extract_claim(kb, &e.id, &e.statement);
+        let claim = if e.kind.is_provable() || [ElementKind::Construction, ElementKind::Conjecture].contains(&e.kind) {
+            let mut c = extract_claim(kb, &e.id, &e.statement);
+            c.open |= e.kind == ElementKind::Conjecture;
             (!c.is_empty()).then_some(c)
         } else {
             None
@@ -316,6 +317,11 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
     for e in &elements {
         let Some(c) = &e.claim else { continue };
         let k = critique::claim_symbol(&c.element);
+        let report = critique::check_claim(kb, c);
+        claim_reports.push(report.clone());
+        if c.open {
+            continue;
+        }
         for a in &c.assumptions {
             push(&mut facts, "uses_assumption", vec![a.clone()]);
         }
@@ -325,6 +331,10 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
         for s in c.subjects.iter().chain(c.uses.iter()) {
             push(&mut facts, "uses_construction", vec![s.clone()]);
         }
+        // A separation is no attempt at the construction.
+        if c.negative {
+            continue;
+        }
         for p in &c.achieves {
             push(&mut facts, "targets", vec![p.clone()]);
             push(&mut facts, "claim_achieves", vec![k.clone(), p.clone()]);
@@ -332,11 +342,9 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
         if c.black_box == Some(true) {
             push(&mut facts, "claim_black_box", vec![k.clone()]);
         }
-        let report = critique::check_claim(kb, c);
         for z in &report.sources {
             push(&mut facts, "claim_source", vec![k.clone(), z.clone()]);
         }
-        claim_reports.push(report);
     }
 
     let hyp_strings = critique::hypothesis_strings(&facts);
@@ -422,15 +430,18 @@ pub fn analyze_snippet(kb: &KnowledgeBase, text: &str) -> SnippetAnalysis {
             }
         }
     }
-    for p in &claim.achieves {
-        hyps.push(Term::app("targets", vec![Term::sym(p)]));
-        hyps.push(Term::app("claim_achieves", vec![Term::sym("selection"), Term::sym(p)]));
-    }
-    for z in &check.sources {
-        hyps.push(Term::app("claim_source", vec![Term::sym("selection"), Term::sym(z)]));
-    }
-    if claim.black_box == Some(true) {
-        hyps.push(Term::app("claim_black_box", vec![Term::sym("selection")]));
+    // A separation is no attempt at the construction.
+    if !claim.negative && !claim.open {
+        for p in &claim.achieves {
+            hyps.push(Term::app("targets", vec![Term::sym(p)]));
+            hyps.push(Term::app("claim_achieves", vec![Term::sym("selection"), Term::sym(p)]));
+        }
+        for z in &check.sources {
+            hyps.push(Term::app("claim_source", vec![Term::sym("selection"), Term::sym(z)]));
+        }
+        if claim.black_box == Some(true) {
+            hyps.push(Term::app("claim_black_box", vec![Term::sym("selection")]));
+        }
     }
     let advice = kb.model_with(&hyps).map(|m| critique::advice(kb, &m)).unwrap_or_default();
     SnippetAnalysis { games: game_names(&norm), text: norm, mentions, claim, check, advice }

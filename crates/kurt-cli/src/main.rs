@@ -599,11 +599,17 @@ fn analyze(cli: &Cli, paper: &Path, read: Option<&str>, json: bool) -> anyhow::R
     for c in a.concepts.iter().take(25) {
         println!("  {} ({}) x{}", c.name, c.kind.as_str(), c.count);
     }
-    if !a.claims.is_empty() {
+    if a.claims.iter().any(|c| !c.checks.is_empty()) {
         println!("\nClaims checked against the knowledge base:");
-        for c in &a.claims {
+        for c in a.claims.iter().filter(|c| !c.checks.is_empty()) {
+            println!("  {}, read as: {}", heading_of(&a, &c.claim.element), read_as(&c.reading));
             for k in &c.checks {
-                println!("  {}: {} -> {}: {:?}. {}", c.claim.element, k.source, k.target, k.status, k.note);
+                let status = match k.status {
+                    kurt_paper::CheckStatus::Known => "known",
+                    kurt_paper::CheckStatus::Separated => "ruled out",
+                    kurt_paper::CheckStatus::Open => "open",
+                };
+                println!("    [{status}] {}", k.note);
             }
         }
     }
@@ -637,6 +643,18 @@ fn analyze(cli: &Cli, paper: &Path, read: Option<&str>, json: bool) -> anyhow::R
         println!("warning: {w}");
     }
     Ok(())
+}
+
+/// The pieces of a claim on one line: "DDH ⇒ ElGamal encryption: IND-CPA".
+fn read_as(pieces: &[kurt_paper::Piece]) -> String {
+    let mut out = String::new();
+    for p in pieces {
+        if !out.is_empty() && !matches!(p.text.as_str(), "," | ":") {
+            out.push(' ');
+        }
+        out.push_str(&if p.tag { format!("[{}]", p.text) } else { p.text.clone() });
+    }
+    out
 }
 
 fn heading_of(a: &kurt_paper::PaperAnalysis, id: &str) -> String {

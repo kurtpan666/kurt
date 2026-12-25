@@ -84,6 +84,42 @@ refs = ["NY90", "DDN00", "CHK04", "PW08"]
 tags = ["open", "encryption"]
 
 [[concept]]
+id = "rsa_vs_factoring"
+name = "RSA versus factoring"
+kind = "question"
+aliases = ["RSA versus factoring", "RSA vs factoring", "RSA vs. factoring", "equivalence of RSA and factoring"]
+summary = "Is inverting RSA as hard as factoring the modulus? Who factors can invert, and no proof of the converse is known. For low exponents an algebraic reduction would itself factor (Boneh-Venkatesan); algorithms that only compute in the ring cannot do better than factoring (Aggarwal-Maurer)."
+refs = ["BV98", "AM09"]
+tags = ["open", "number-theory"]
+
+[[concept]]
+id = "cdh_vs_dl"
+name = "Diffie-Hellman versus discrete logarithms"
+kind = "question"
+aliases = ["CDH versus DL", "CDH vs DL", "CDH vs. DL", "Diffie-Hellman versus discrete logarithms", "equivalence of CDH and DL"]
+summary = "Is computing g^ab as hard as computing discrete logarithms? The two are equivalent in a group for whose order one knows a suitable auxiliary group of smooth order (Maurer-Wolf); that there always is one is an unproven assumption on smooth numbers."
+refs = ["MW99"]
+tags = ["open", "group"]
+
+[[concept]]
+id = "pke_from_lpn"
+name = "Public-key encryption from constant-noise LPN"
+kind = "question"
+aliases = ["constant-noise LPN"]
+summary = "Does LPN with a constant noise rate give public-key encryption or oblivious transfer? Low noise, of rate about 1/√n, does (Alekhnovich), and so does constant noise with sub-exponential hardness (Yu-Zhang)."
+refs = ["Ale03", "YZ16"]
+tags = ["open", "code", "encryption"]
+
+[[concept]]
+id = "nizk_from_ddh"
+name = "NIZK from Diffie-Hellman without pairings"
+kind = "question"
+aliases = ["NIZK from DDH", "NIZKs from DDH", "NIZK from CDH", "NIZKs from CDH"]
+summary = "Do polynomially hard DDH or CDH, in groups without a pairing, give NIZK proofs or arguments for NP? Sub-exponential DDH does (Jain-Jin), and from sub-exponential CDH there are arguments that are sound for infinitely many security parameters against uniform provers (Couteau-Jain-Jin-Quach)."
+refs = ["JJ21", "CJJQ23"]
+tags = ["open", "zk", "group"]
+
+[[concept]]
 id = "pq_io"
 name = "Post-quantum indistinguishability obfuscation"
 kind = "question"

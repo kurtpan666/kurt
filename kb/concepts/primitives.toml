@@ -108,18 +108,18 @@ aliases = ["symmetric encryption", "symmetric-key encryption", "private-key encr
 acronyms = ["SKE"]
 summary = "Private-key encryption that is indistinguishable under chosen-plaintext attack. Enc_k(m) = (r, F_k(r) xor m) from a PRF is the textbook construction."
 refs = ["GM84", "KL20", "Gol04"]
-tags = ["minicrypt", "symmetric"]
+tags = ["minicrypt", "symmetric", "encryption"]
 
 [[concept]]
 id = "ae"
 name = "Authenticated encryption"
 kind = "primitive"
 world = "minicrypt"
-aliases = ["authenticated encryption", "IND-CCA symmetric encryption", "encrypt-then-MAC"]
+aliases = ["authenticated encryption", "IND-CCA symmetric encryption"]
 acronyms = ["AEAD"]
 summary = "Symmetric encryption that is IND-CPA and INT-CTXT, hence IND-CCA. Encrypt-then-MAC with an IND-CPA scheme and a strongly unforgeable MAC achieves it generically."
 refs = ["BN00", "KL20"]
-tags = ["minicrypt", "symmetric"]
+tags = ["minicrypt", "symmetric", "encryption"]
 
 [[concept]]
 id = "uowhf"
@@ -245,7 +245,7 @@ aliases = ["public-key encryption", "public key encryption", "public-key cryptos
 acronyms = ["PKE"]
 summary = "Encryption with a public encryption key that is indistinguishable under chosen-plaintext attack. Equivalent to two-message key agreement."
 refs = ["DH76", "GM84", "Gol04"]
-tags = ["cryptomania", "public-key"]
+tags = ["cryptomania", "public-key", "encryption"]
 
 [[concept]]
 id = "pke_cca"
@@ -255,7 +255,7 @@ world = "cryptomania"
 aliases = ["CCA-secure public-key encryption", "CCA-secure encryption", "chosen-ciphertext secure encryption", "CCA2-secure encryption", "IND-CCA2 secure encryption"]
 summary = "Public-key encryption that is IND-CCA2 (equivalently NM-CCA2). Known from IND-CPA PKE plus NIZK (Naor-Yung, Dolev-Dwork-Naor), from IBE (Canetti-Halevi-Katz), from DDH (Cramer-Shoup) and from LWE (Peikert-Waters); whether IND-CPA alone suffices is open."
 refs = ["NY90", "DDN00", "CS98", "CHK04", "PW08"]
-tags = ["cryptomania", "public-key"]
+tags = ["cryptomania", "public-key", "encryption"]
 refines = { base = "pke", notion = "ind_cca2" }
 
 [[concept]]
@@ -366,6 +366,27 @@ refs = ["BF01", "GPV08", "CHK04"]
 tags = ["cryptomania", "pairing", "lattice"]
 
 [[concept]]
+id = "det_pke"
+name = "Deterministic public-key encryption"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["deterministic public-key encryption", "deterministic encryption", "deterministic encryption scheme", "deterministic encryption schemes"]
+summary = "Public-key encryption without randomness, so that equal messages have equal ciphertexts and a database can be searched for them. Not semantically secure; at best it hides messages that are hard to guess and do not depend on the key."
+refs = ["BBO07", "BFO08"]
+tags = ["cryptomania", "encryption"]
+
+[[concept]]
+id = "ahe"
+name = "Additively homomorphic encryption"
+kind = "primitive"
+world = "cryptomania"
+aliases = ["additively homomorphic encryption", "additively-homomorphic encryption", "additive homomorphic encryption", "linearly homomorphic encryption", "linearly-homomorphic encryption"]
+acronyms = ["AHE"]
+summary = "Public-key encryption with which anyone can turn ciphertexts of x and y into one of x + y. Paillier's scheme does it modulo N and Goldwasser-Micali modulo 2; it is enough for private information retrieval and for collision-resistant hashing."
+refs = ["Pai99", "KO97", "IKO05"]
+tags = ["cryptomania", "encryption"]
+
+[[concept]]
 id = "fhe"
 name = "Fully homomorphic encryption"
 kind = "primitive"
@@ -374,7 +395,7 @@ aliases = ["fully homomorphic encryption", "fully-homomorphic encryption", "homo
 acronyms = ["FHE"]
 summary = "Public-key encryption supporting evaluation of arbitrary circuits on ciphertexts. Leveled FHE follows from LWE; unbounded-depth FHE via bootstrapping additionally assumes circular security."
 refs = ["Gen09", "BV11", "BGV12", "GSW13"]
-tags = ["cryptomania", "lattice"]
+tags = ["cryptomania", "lattice", "encryption"]
 
 [[concept]]
 id = "leveled_fhe"
@@ -384,7 +405,7 @@ world = "cryptomania"
 aliases = ["leveled fully homomorphic encryption", "leveled FHE", "levelled FHE"]
 summary = "Homomorphic encryption for circuits of a depth bound fixed at key generation. Follows from LWE alone."
 refs = ["BV11", "BGV12"]
-tags = ["cryptomania", "lattice"]
+tags = ["cryptomania", "lattice", "encryption"]
 
 [[concept]]
 id = "fe"

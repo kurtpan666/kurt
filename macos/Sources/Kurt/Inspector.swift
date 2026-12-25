@@ -250,21 +250,21 @@ struct ClaimView: View {
     let report: JSON
 
     var body: some View {
-        let c = report["claim"]
+        let reading = report["reading"].array
         VStack(alignment: .leading, spacing: 10) {
-            FlowLayout(spacing: 4) {
-                Text("Read as:").font(.callout).foregroundStyle(.secondary)
-                ForEach(Array(c["assumptions"].strings.enumerated()), id: \.offset) { i, a in
-                    if i > 0 { Text("+").font(.callout) }
-                    ConceptLink(id: a, name: report["names"][a].string).font(.callout)
+            if !reading.isEmpty {
+                FlowLayout(spacing: 4) {
+                    Text("Read as:").font(.callout).foregroundStyle(.secondary)
+                    ForEach(Array(reading.enumerated()), id: \.offset) { _, piece in
+                        if piece["tag"].isTrue {
+                            Badge(text: piece["text"].str)
+                        } else if let id = piece["id"].string {
+                            ConceptLink(id: id, name: piece["text"].string).font(.callout)
+                        } else {
+                            Text(piece["text"].str).font(.callout)
+                        }
+                    }
                 }
-                if !c["assumptions"].array.isEmpty { Text("⇒").font(.callout) }
-                ForEach(Array(c["achieves"].strings.enumerated()), id: \.offset) { i, a in
-                    if i > 0 { Text(",").font(.callout) }
-                    ConceptLink(id: a, name: report["names"][a].string).font(.callout)
-                }
-                if c["black_box"].isTrue { Badge(text: "black-box") }
-                ForEach(c["models"].strings, id: \.self) { Badge(text: report["names"][$0].string ?? $0) }
             }
             let checks = report["checks"].array
             if checks.isEmpty {
