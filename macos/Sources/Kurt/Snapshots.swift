@@ -189,20 +189,30 @@ enum Snapshots {
         let again = await look()
         check("⌘− sets them smaller, and ⌘0 as before", small.size < usual.size && again.size == usual.size && again.page == usual.page)
 
-        // Searching the source.
+        // Searching the source. The text finder looks as one types; what a
+        // program writes into its field is looked for once Return is pressed.
         await press("f")
         check("⌘F shows the field to search the source", view.enclosingScrollView?.isFindBarVisible == true)
         await fill("commitment scheme")
         shoot("02b-find-in-source", out)
+        await press("\r", [])
+        let returned = view.selectedRange()
         await press("g")
+        let stepped = view.selectedRange()
+        await press("\u{1B}", [])
+        check("Esc puts the field away", view.enclosingScrollView?.isFindBarVisible == false)
         let first = view.selectedRange()
         await press("g")
         let second = view.selectedRange()
-        let found = [first, second].map { (editor.text as NSString).substring(with: $0).lowercased() }
-        say("⌘G found \(found) at \(first.location) and \(second.location)")
-        check("⌘G goes from place to place", found == ["commitment scheme", "commitment scheme"] && first != second && w.route != .atlas)
-        await press("\u{1B}", [])
-        check("Esc puts the field away", view.enclosingScrollView?.isFindBarVisible == false)
+        let looked = NSPasteboard(name: .find).string(forType: .string) ?? ""
+        say("looked for “\(looked)”: Return selected \(returned), ⌘G \(stepped), Esc left \(first), and ⌘G then \(second)")
+        // While the field is there, the text finder may show the place it
+        // is at without selecting it; it is selected when the field goes.
+        func apart(_ a: NSRange, _ b: NSRange) -> Bool {
+            let text = editor.text as NSString
+            return a != b && [a, b].allSatisfy { NSMaxRange($0) <= text.length && text.substring(with: $0).lowercased() == "commitment scheme" }
+        }
+        check("⌘G goes from place to place", (apart(returned, stepped) || apart(first, second)) && w.route != .atlas)
 
         let here = w.route
         await press("l")
@@ -217,7 +227,7 @@ enum Snapshots {
         w.route = here
         check("a source is open again", await wait(10, until: { (w.document as? TexModel)?.analysis != nil }))
         await pause(1)
-        say("the menu bar saw \(keysSeen) of the \(keysSent) keys sent")
+        say("the menu bar saw \(keysSeen) of the \(keysSent) keys sent; the window knows itself: \(w.window === NSApp.keyWindow)")
     }
 
     /// Searching a PDF, and looking at it more closely.
