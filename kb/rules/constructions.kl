@@ -32,10 +32,20 @@ achieves(C, pke) :- achieves(C, pke_cca).
 
 % ------------------------------------------------------------ classic schemes
 @cite("GGM86") achieves(ggm_construction, prf).
+@cite("GM84") achieves(goldwasser_micali, pke).
+@cite("GM84") based_on(goldwasser_micali, qr).
 @cite("Elg85") achieves(elgamal, pke).
 @cite("Elg85") based_on(elgamal, ddh).
 @cite("CS98") achieves(cramer_shoup, pke_cca).
 @cite("CS98") based_on(cramer_shoup, ddh).
+@cite("Pai99") achieves(paillier, pke).
+@cite("Pai99") based_on(paillier, dcr).
+@cite("FOPS01") achieves(rsa_oaep, pke_cca).
+@cite("FOPS01") based_on(rsa_oaep, rsa).
+@cite("BR94", "FOPS01") proved_in(rsa_oaep, rom).
+@cite("BR93", "BR96") achieves(rsa_fdh, signature).
+@cite("BR93", "BR96") based_on(rsa_fdh, rsa).
+@cite("BR93", "BR96") proved_in(rsa_fdh, rom).
 @cite("FO99", "HHK17") proved_in(fujisaki_okamoto, rom).
 @cite("HHK17") proved_in(fujisaki_okamoto, qrom).
 @cite("NY90", "DDN00") uses(naor_yung, nizk_np).

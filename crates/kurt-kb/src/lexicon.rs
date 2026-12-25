@@ -203,7 +203,7 @@ impl Lexicon {
             if let Some(ac) = ac {
                 for m in ac.find_overlapping_iter(norm) {
                     let (s, e) = (m.start(), m.end());
-                    if on_boundary(norm, s, e) && !but(norm, s, e) {
+                    if on_boundary(norm, s, e) && !among_more_names(norm, s, e) && !but(norm, s, e) {
                         cands.push((s, e, targets[m.pattern().as_usize()]));
                     }
                 }
@@ -296,6 +296,21 @@ fn on_boundary(text: &str, start: usize, end: usize) -> bool {
     ok(before) && ok(after)
 }
 
+/// Whether names joined by hyphens are only some of those that stand there:
+/// "Goldwasser-Micali" in "Goldwasser-Micali-Rackoff" is no encryption.
+fn among_more_names(text: &str, start: usize, end: usize) -> bool {
+    let is_name = |w: &str| {
+        let mut letters = w.chars();
+        letters.next().is_some_and(char::is_uppercase) && letters.next().is_some_and(char::is_lowercase)
+    };
+    let of_letters = |c: char| !c.is_alphabetic();
+    let (mut words, mut back) = (text[start..end].split(' '), text[start..end].rsplit(' '));
+    let joined = |w: Option<&str>| w.is_some_and(|w| w.contains('-') && w.split('-').all(is_name));
+    let before = || text[..start].strip_suffix('-').and_then(|b| b.rsplit(of_letters).next());
+    let after = || text[end..].strip_prefix('-').and_then(|a| a.split(of_letters).next());
+    joined(words.next()) && before().is_some_and(is_name) || joined(back.next()) && after().is_some_and(is_name)
+}
+
 /// Whether the letter at `start..end` is a complexity class: "the class P",
 /// "problems in P", "P-complete", "L ⊆ NL", "BPP = P".
 fn names_a_class(text: &str, start: usize, end: usize) -> bool {
@@ -376,6 +391,22 @@ mod tests {
         let (_, ms) = lex.find(text);
         let ids: Vec<&str> = ms.iter().map(|m| m.concept.as_str()).collect();
         assert_eq!(ids, vec!["owf", "owf", "rom", "zk_snark"]);
+    }
+
+    #[test]
+    fn names_among_more_names() {
+        let cs = [
+            concept("gm", &["Goldwasser-Micali", "Goldwasser-Micali cryptosystem"], &[]),
+            concept("ggm", &["Goldreich-Goldwasser-Micali"], &[]),
+            concept("ddh", &["decisional Diffie-Hellman"], &["DDH"]),
+        ];
+        let (lex, _) = Lexicon::build(&cs);
+        let found = |t: &str| lex.find(t).1.into_iter().map(|m| m.concept).collect::<Vec<_>>();
+        assert_eq!(found("the Goldwasser\u{2013}Micali cryptosystem, and Goldwasser-Micali."), ["gm", "gm"]);
+        assert_eq!(found("Goldwasser-Micali-style, a non-Goldwasser-Micali scheme"), ["gm", "gm"]);
+        assert_eq!(found("the Goldreich-Goldwasser-Micali tree"), ["ggm"]);
+        assert!(found("Goldwasser-Micali-Rackoff, Goldwasser-Micali-Rivest, Blum-Goldwasser-Micali").is_empty());
+        assert_eq!(found("the DDH-Schnorr and decisional Diffie-Hellman problems"), ["ddh", "ddh"]);
     }
 
     #[test]

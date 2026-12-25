@@ -127,7 +127,7 @@ struct AnswerSheet: View {
                 Text(papers.isEmpty ? "Not understood" : "For the library")
                     .font(Fonts.serif(36, weight: .semibold))
                     .foregroundStyle(Color.muted)
-                Text("The knowledge base reads questions such as “Does OWF imply PKE?”, “What follows from LWE?” or “What if P = NP?”, and queries such as implies_bb(owf, X).")
+                Text("The knowledge base reads questions such as “Does OWF imply PKE?”, “What breaks if LWE is easy?” or “What if P = NP?”, and queries such as implies_bb(owf, X).")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -418,7 +418,6 @@ struct ScenarioView: View {
 
     var body: some View {
         let worlds = scenario["worlds"].array
-        let decided = worlds.contains { !$0["excluded"].isNull || !$0["at_least"].isNull }
         VStack(alignment: .leading, spacing: 24) {
             if worldsOnly {
                 if !decided {
@@ -445,13 +444,20 @@ struct ScenarioView: View {
         }
     }
 
+    /// Whether anything is known of the worlds.
+    private var decided: Bool {
+        scenario["worlds"].array.contains { !$0["excluded"].isNull || !$0["at_least"].isNull }
+    }
+
     @ViewBuilder
     private var changes: some View {
         let equal = scenario["equal"].array
         let apart = scenario["apart"].array
         let stand = scenario["stand"].array
         let fall = scenario["fall"].array
-        if equal.isEmpty && apart.isEmpty && stand.isEmpty && fall.isEmpty {
+        let lose = scenario["lose"].array
+        let nothing = [equal, apart, stand, fall, lose].allSatisfy { $0.isEmpty }
+        if nothing && !decided {
             Text("Nothing that Kurt can derive.").foregroundStyle(.secondary)
         }
         if !equal.isEmpty {
@@ -484,6 +490,12 @@ struct ScenarioView: View {
             VStack(alignment: .leading, spacing: 8) {
                 NamedHeading("Then these do not exist or hold")
                 NamedChips(items: Array(fall.prefix(Self.shown)), more: max(0, fall.count - Self.shown))
+            }
+        }
+        if !lose.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                NamedHeading("Then these lose their proof of security")
+                NamedChips(items: Array(lose.prefix(Self.shown)), more: max(0, lose.count - Self.shown))
             }
         }
     }

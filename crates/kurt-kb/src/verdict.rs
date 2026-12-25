@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kurt_kernel::{Certificate, Fact, Justification, Term, builtin};
+use kurt_kernel::{Certificate, Fact, Justification, Status, Term, builtin};
 use kurt_logic::{EngineError, Model};
 use serde::Serialize;
 
@@ -182,6 +182,11 @@ fn opposed(kb: &KnowledgeBase, model: &Model, goal: &Term) -> (Decision, Vec<Pro
     }
 }
 
+/// Whether `t` does not exist or hold, in the model.
+fn gone(model: &Model, t: &Term) -> bool {
+    model.holds(&Term::app("fails", vec![t.clone()]))
+}
+
 fn named(kb: &KnowledgeBase, t: &Term, cite: &[String]) -> Named {
     Named { id: t.pretty(), name: kb.display(t), cite: cite.to_vec() }
 }
@@ -207,8 +212,8 @@ fn together(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Together> {
     facts.sort_by_key(|f| f.atom.args()[1] != *target);
     for f in facts {
         let (given, rest): (Vec<&Term>, Vec<&Term>) = f.atom.args()[0].args().iter().partition(|p| has(p));
-        // Nothing new if the rest gives it alone.
-        if given.is_empty() || rest.is_empty() || rest.iter().any(|p| implies(p, target)) {
+        // Nothing new if the rest gives it alone, and no help if it cannot be.
+        if given.is_empty() || rest.is_empty() || rest.iter().any(|p| implies(p, target) || gone(model, p)) {
             continue;
         }
         let with: Vec<Named> = rest.iter().map(|p| named(kb, p, &[])).collect();
@@ -218,6 +223,19 @@ fn together(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Together> {
         }
     }
     out
+}
+
+/// What is `t` by definition (`end` 1), as enhanced trapdoor permutations are
+/// trapdoor permutations, or what `t` is by definition (`end` 0).
+fn forms<'a>(kb: &'a KnowledgeBase, t: &Term, end: usize) -> Vec<&'a Term> {
+    let is_a = |f: &&Fact| f.meta.status == Status::Definition && f.atom.functor() == Some(("implies_bb", 2));
+    kb.theory()
+        .facts()
+        .iter()
+        .filter(is_a)
+        .filter(|f| f.atom.args()[end] == *t)
+        .map(|f| &f.atom.args()[1 - end])
+        .collect()
 }
 
 /// How many of a list are shown.
@@ -231,6 +249,8 @@ fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
         let (name, many) = noun(kb, t);
         sentence(&format!("{name} {} {what}", if many { "are" } else { "is" }))
     };
+    // Where something is to exist, what does not exist is no source of it.
+    let source = |t: &Term| parts(goal).0 != "holds" || !gone(model, t);
     // The other end of the facts with `end` at position `at`: those the
     // knowledge base states, or else those that are derived.
     let list = |heading: String, predicates: &[&str], at: usize, end: &Term| {
@@ -238,6 +258,7 @@ fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
             t.functor().is_some_and(|(p, k)| k == 2 && predicates.contains(&p))
                 && t.args()[at] == *end
                 && t.args()[1 - at] != *end
+                && source(&t.args()[1 - at])
         };
         let mut items: Vec<Named> = Vec::new();
         for f in kb.theory().facts().iter().filter(|f| fits(&f.atom)) {
@@ -257,11 +278,40 @@ fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
     };
     const GIVES: [&str; 2] = ["implies_bb", "implies"];
     const PARTS: [&str; 2] = ["based_on", "uses"];
+    // Those of a kind with `t` that do what is asked, with what shows it.
+    let alike = |heading: String, forms: Vec<&Term>, does: &dyn Fn(&Term) -> Option<Term>| {
+        let cite = |t: &Term| kb.theory().facts().iter().find(|f| f.atom == *t).map(|f| f.meta.cite.clone());
+        let items = forms.into_iter().filter_map(|t| {
+            let shown = does(t)?;
+            Some(named(kb, t, &cite(&shown).unwrap_or_default()))
+        });
+        Side { heading, items: items.collect(), more: 0 }
+    };
     let out = match parts(goal) {
         ("implies" | "implies_bb" | "equivalent", [x, y]) => {
-            vec![list(known(x, "known to yield"), &GIVES, 0, x), list(format!("Known to yield {}", n(y)), &GIVES, 1, y)]
+            let gives = |a: &Term, b: &Term| {
+                let atom = |p: &&str| Term::app(p, vec![a.clone(), b.clone()]);
+                GIVES.iter().map(atom).find(|t| a != b && model.holds(t))
+            };
+            vec![
+                alike(format!("Known from a stronger form of {}", n(x)), forms(kb, x, 1), &|s| gives(s, y)),
+                alike(known(x, &format!("known to yield a weaker form of {}", n(y))), forms(kb, y, 0), &|w| {
+                    gives(x, w)
+                }),
+                list(known(x, "known to yield"), &GIVES, 0, x),
+                list(format!("Known to yield {}", n(y)), &GIVES, 1, y),
+            ]
         }
-        ("holds", [y]) => vec![list("It would follow from any of these".into(), &GIVES, 1, y)],
+        ("holds", [y]) => {
+            let there = |t: &Term| {
+                let atom = Term::app("holds", vec![t.clone()]);
+                (model.holds(&atom) && !model.hypotheses().contains(&atom)).then_some(atom)
+            };
+            vec![
+                alike(format!("What follows is a weaker form of {}", n(y)), forms(kb, y, 0), &there),
+                list("It would follow from any of these".into(), &GIVES, 1, y),
+            ]
+        }
         ("subset" | "equal" | "not_subset", [a, b]) => vec![
             list(format!("Known to contain {}", n(a)), &["subset"], 0, a),
             list(format!("Known to lie in {}", n(b)), &["subset"], 1, b),
@@ -282,7 +332,9 @@ fn sides(kb: &KnowledgeBase, model: &Model, goal: &Term) -> Vec<Side> {
             list(known(c, "proven secure in"), &["proved_in"], 0, c),
             list(format!("Proven secure in {}", n(m)), &["proved_in"], 1, m),
         ],
-        ("pq_plausible" | "quantum_vulnerable", [c]) => vec![list(known(c, "stated to rest on"), &PARTS, 0, c)],
+        ("pq_plausible" | "quantum_vulnerable" | "undermined", [c]) => {
+            vec![list(known(c, "stated to rest on"), &PARTS, 0, c)]
+        }
         ("setup", [c, _]) => vec![list(known(c, "stated to rest on"), &PARTS, 0, c)],
         ("formalized", [c, t]) => vec![
             list(known(c, "formalised in"), &["formalized"], 0, c),
@@ -334,6 +386,8 @@ pub struct Scenario {
     pub stand: Vec<Named>,
     /// Those that do not.
     pub fall: Vec<Named>,
+    /// Constructions whose proof of security assumes what does not.
+    pub lose: Vec<Named>,
     /// Impagliazzo's worlds, and what excludes them.
     pub worlds: Vec<WorldStatus>,
     pub contradictions: Vec<Proof>,
@@ -341,9 +395,9 @@ pub struct Scenario {
 
 pub fn scenario(kb: &KnowledgeBase, model: &Model) -> Scenario {
     let given = |t: &Term| model.hypotheses().contains(t);
-    let all = |predicate: &str| {
+    let all = |predicate: &str, kinds: [Kind; 2]| {
         let of = |c: &crate::Concept| Term::app(predicate, vec![Term::sym(&c.id)]);
-        let concepts = kb.concepts().iter().filter(|c| matches!(c.kind, Kind::Primitive | Kind::Assumption));
+        let concepts = kb.concepts().iter().filter(|c| kinds.contains(&c.kind));
         concepts
             .filter(|c| model.holds(&of(c)) && !given(&of(c)) && !kb.holds(&of(c)))
             .map(|c| Named { id: c.id.clone(), name: c.name.clone(), cite: Vec::new() })
@@ -361,8 +415,9 @@ pub fn scenario(kb: &KnowledgeBase, model: &Model) -> Scenario {
                 set.iter().map(class).collect()
             })
             .collect(),
-        stand: all("holds"),
-        fall: all("fails"),
+        stand: all("holds", [Kind::Primitive, Kind::Assumption]),
+        fall: all("fails", [Kind::Primitive, Kind::Assumption]),
+        lose: all("undermined", [Kind::Construction, Kind::Protocol]),
         worlds: worlds(kb, model),
         contradictions: contradictions(kb, model),
     }
@@ -588,6 +643,66 @@ mod tests {
         assert_eq!((d, a.sides[0].items[0].id.as_str()), (Decision::Unrecorded, "kzg"));
     }
 
+    /// What is known of a stronger or a weaker form comes first: of enhanced
+    /// trapdoor permutations, where trapdoor permutations were asked about.
+    #[test]
+    fn other_forms_of_the_same() {
+        let kb = kb();
+        let sides = |goal: &str, hyps: &[&str]| {
+            let (_, a) = ask(&kb, goal, hyps);
+            let ids = |s: &Side| s.items.iter().map(|n| n.id.clone()).collect::<Vec<_>>().join(", ");
+            a.sides.iter().map(|s| format!("{}: {}", s.heading, ids(s))).collect::<Vec<_>>()
+        };
+        assert_eq!(sides("implies(tdp, ot)", &[])[0], "Known from a stronger form of trapdoor permutations: etdp");
+        assert_eq!(
+            sides("implies(lwe, fhe)", &[])[0],
+            "Learning with errors is known to yield a weaker form of fully homomorphic encryption: leveled_fhe"
+        );
+        assert_eq!(
+            sides("holds(fhe)", &["holds(lwe)"])[0],
+            "What follows is a weaker form of fully homomorphic encryption: leveled_fhe"
+        );
+        let (_, a) = ask(&kb, "implies(lwe, fhe)", &[]);
+        assert_eq!(a.together[0].with.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["circular_security"]);
+    }
+
+    /// Nothing follows from what does not exist or hold.
+    #[test]
+    fn sources_that_are_left() {
+        let kb = kb();
+        let from = |hyps: &[&str]| {
+            let (_, a) = ask(&kb, "holds(owf)", hyps);
+            a.sides[0].items.iter().map(|n| n.id.clone()).collect::<Vec<_>>()
+        };
+        assert!(["dl", "factoring", "lpn"].iter().all(|a| from(&[]).iter().any(|i| i == a)));
+        let left = from(&["quantum_adversary"]);
+        assert!(left.iter().any(|i| i == "lpn") && !left.iter().any(|i| i == "dl" || i == "factoring"), "{left:?}");
+    }
+
+    /// Whoever breaks an assumption takes the proofs away that rest on it.
+    #[test]
+    fn what_loses_its_proof() {
+        let kb = kb();
+        let lose = |h: &str| {
+            let model = kb.model_with(&parse_hypotheses(&[h.into()]).unwrap()).unwrap();
+            scenario(&kb, &model).lose.iter().map(|n| n.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(lose("fails(lwe)"), ["regev_pke", "ml_kem", "ml_dsa"]);
+        assert_eq!(lose("fails(factoring)"), ["goldwasser_micali", "paillier", "rsa_oaep", "rsa_fdh"]);
+        // PLONK is built from KZG.
+        assert_eq!(lose("fails(q_sdh)"), ["kzg", "plonk", "marlin", "caulk"]);
+        // Groth-Sahai proofs have an instantiation under either assumption.
+        assert!(lose("fails(dlin)").is_empty() && lose("fails(sxdh)").is_empty());
+        assert!(lose("fails(dl)").contains(&"groth_sahai".to_string()));
+        let quantum = lose("quantum_adversary");
+        assert!(quantum.contains(&"groth16".to_string()));
+        assert!(!["stark", "ml_kem", "lamport"].iter().any(|c| quantum.contains(&c.to_string())), "{quantum:?}");
+        assert!(lose("holds(lwe)").is_empty());
+        // What the scheme rests on, if nothing says that it falls.
+        let (d, a) = ask(&kb, "undermined(schnorr)", &["fails(ddh)"]);
+        assert_eq!((d, a.sides[0].items[0].id.as_str()), (Decision::Open, "dl"));
+    }
+
     #[test]
     fn what_a_hypothesis_changes() {
         let kb = kb();
@@ -615,6 +730,15 @@ mod tests {
         assert!(s.contradictions.is_empty());
         assert!(s.worlds.iter().any(|w| w.id == "minicrypt" && w.at_least.is_some()));
         assert!(!what_if("subset(exp, p)").contradictions.is_empty(), "the time hierarchy theorem");
+
+        // A construction that is assumed closes the world between the two.
+        let out = |h: &str| {
+            let s = what_if(h);
+            s.worlds.iter().filter(|w| w.excluded.is_some()).map(|w| w.id.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(out("implies(owf, key_agreement)"), ["minicrypt"]);
+        assert_eq!(out("implies(owf, pke)"), ["minicrypt"]);
+        assert_eq!(out("implies(distnp_hard, owf)"), ["pessiland"]);
     }
 
     #[test]

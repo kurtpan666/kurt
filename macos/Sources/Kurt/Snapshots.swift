@@ -822,6 +822,7 @@ enum Snapshots {
             ("09g-list", "Which SNARKs are post-quantum?"),
             ("09h-what-if-apart", "What if one-way functions exist?"),
             ("09i-for-the-library", "How much faster are provers with GPUs?"),
+            ("09j-what-breaks", "What breaks if LWE is easy?"),
         ] {
             w.ask(question)
             await pause(3)

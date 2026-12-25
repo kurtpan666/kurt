@@ -392,6 +392,7 @@ pub fn clause(kb: &KnowledgeBase, atom: &Term) -> String {
         Some(("broken_by_quantum", 1)) => format!("{} broken by quantum algorithms", v("is", "are")),
         Some(("quantum_vulnerable", 1)) => format!("{} not post-quantum secure", v("is", "are")),
         Some(("pq_plausible", 1)) => format!("{} plausibly post-quantum", v("is", "are")),
+        Some(("undermined", 1)) => format!("{} on an assumption that fails", v("rests", "rest")),
         Some(("holds", 1)) => stands(kb, &atom.args()[0], true),
         Some(("fails", 1)) => stands(kb, &atom.args()[0], false),
         Some(("broken_classically", 1)) => format!("{} broken by classical algorithms", v("is", "are")),

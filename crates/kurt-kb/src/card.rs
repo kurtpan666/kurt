@@ -149,6 +149,7 @@ fn quality(predicate: &str) -> Option<(&'static str, &'static str)> {
         "quantum_vulnerable" => ("not post-quantum secure", "bad"),
         "broken_by_quantum" => ("broken by quantum algorithms", "bad"),
         "broken_classically" => ("broken", "bad"),
+        "undermined" => ("rests on an assumption that fails", "bad"),
         "falsifiable" => ("falsifiable", "none"),
         "non_falsifiable" => ("not falsifiable", "none"),
         "q_type" => ("q-type", "none"),
@@ -197,7 +198,7 @@ fn traits(kb: &KnowledgeBase, me: &Term) -> Vec<Trait> {
 // ------------------------------------------------------------- sentences
 
 /// "A, B and C".
-fn list(parts: &[String]) -> String {
+pub(crate) fn list(parts: &[String]) -> String {
     match parts.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
         _ => parts.concat(),

@@ -259,6 +259,32 @@ title = "How to Generate and Exchange Secrets"
 venue = "FOCS 1986"
 year = 1986
 
+[BGW88]
+authors = ["Michael Ben-Or", "Shafi Goldwasser", "Avi Wigderson"]
+title = "Completeness Theorems for Non-Cryptographic Fault-Tolerant Distributed Computation"
+venue = "STOC 1988"
+year = 1988
+
+[CCD88]
+authors = ["David Chaum", "Claude Crépeau", "Ivan Damgård"]
+title = "Multiparty Unconditionally Secure Protocols"
+venue = "STOC 1988"
+year = 1988
+
+[LP09]
+authors = ["Yehuda Lindell", "Benny Pinkas"]
+title = "A Proof of Security of Yao's Protocol for Two-Party Computation"
+venue = "Journal of Cryptology 22(2)"
+year = 2009
+eprint = "2004/175"
+
+[BHR12]
+authors = ["Mihir Bellare", "Viet Tung Hoang", "Phillip Rogaway"]
+title = "Foundations of Garbled Circuits"
+venue = "CCS 2012"
+year = 2012
+eprint = "2012/265"
+
 [BN00]
 authors = ["Mihir Bellare", "Chanathip Namprempre"]
 title = "Authenticated Encryption: Relations among Notions and Analysis of the Generic Composition Paradigm"
@@ -349,6 +375,12 @@ authors = ["Miklós Ajtai"]
 title = "Generating Hard Instances of Lattice Problems"
 venue = "STOC 1996"
 year = 1996
+
+[MR09]
+authors = ["Daniele Micciancio", "Oded Regev"]
+title = "Lattice-based Cryptography"
+venue = "Post-Quantum Cryptography, Springer"
+year = 2009
 
 [Reg05]
 authors = ["Oded Regev"]
@@ -583,6 +615,25 @@ authors = ["Mihir Bellare", "Phillip Rogaway"]
 title = "Random Oracles are Practical: A Paradigm for Designing Efficient Protocols"
 venue = "CCS 1993"
 year = 1993
+
+[BR94]
+authors = ["Mihir Bellare", "Phillip Rogaway"]
+title = "Optimal Asymmetric Encryption"
+venue = "EUROCRYPT 1994"
+year = 1994
+
+[BR96]
+authors = ["Mihir Bellare", "Phillip Rogaway"]
+title = "The Exact Security of Digital Signatures: How to Sign with RSA and Rabin"
+venue = "EUROCRYPT 1996"
+year = 1996
+
+[FOPS01]
+authors = ["Eiichiro Fujisaki", "Tatsuaki Okamoto", "David Pointcheval", "Jacques Stern"]
+title = "RSA-OAEP Is Secure under the RSA Assumption"
+venue = "CRYPTO 2001"
+year = 2001
+eprint = "2000/061"
 
 [CGH04]
 authors = ["Ran Canetti", "Oded Goldreich", "Shai Halevi"]

@@ -5,10 +5,46 @@
 id = "ggm_construction"
 name = "GGM tree construction"
 kind = "construction"
-aliases = ["GGM construction", "GGM tree", "Goldreich-Goldwasser-Micali construction"]
+aliases = ["GGM construction", "GGM tree", "Goldreich-Goldwasser-Micali", "Goldreich-Goldwasser-Micali construction"]
 summary = "Builds a PRF from a length-doubling PRG by walking a binary tree along the input bits; naturally puncturable."
 refs = ["GGM86"]
 tags = ["minicrypt"]
+
+[[concept]]
+id = "goldwasser_micali"
+name = "Goldwasser-Micali encryption"
+kind = "construction"
+aliases = ["Goldwasser-Micali", "Goldwasser–Micali", "Goldwasser-Micali cryptosystem", "GM encryption"]
+summary = "Encrypts a bit as a random square modulo N or as a random non-square with Jacobi symbol 1. The first scheme that was proven semantically secure, under quadratic residuosity; ciphertexts multiply to one of the exclusive or."
+refs = ["GM84"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
+id = "paillier"
+name = "Paillier encryption"
+kind = "construction"
+aliases = ["Paillier encryption", "Paillier cryptosystem", "Paillier's cryptosystem"]
+summary = "Enc(m) = g^m · r^N mod N^2, IND-CPA under decisional composite residuosity. The product of two ciphertexts decrypts to the sum of the messages."
+refs = ["Pai99"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
+id = "rsa_oaep"
+name = "RSA-OAEP"
+kind = "construction"
+aliases = ["RSA-OAEP", "OAEP", "optimal asymmetric encryption padding"]
+summary = "RSA applied to a message padded with randomness and two hash functions. IND-CCA2 in the ROM under the RSA assumption. That a trapdoor permutation is one-way is not known to be enough in general: the proof uses the algebra of RSA."
+refs = ["BR94", "FOPS01"]
+tags = ["number-theory", "encryption", "rom"]
+
+[[concept]]
+id = "rsa_fdh"
+name = "RSA full-domain hash"
+kind = "construction"
+aliases = ["RSA-FDH", "RSA full-domain hash", "FDH signature", "FDH signatures", "full-domain hash signature", "full-domain hash signatures"]
+summary = "Signs m as H(m)^d mod N, with a hash onto the whole of Z_N. EUF-CMA in the ROM under the RSA assumption; the reduction loses a factor of the number of signatures or hash queries, which PSS avoids with a salt."
+refs = ["BR93", "BR96"]
+tags = ["number-theory", "signature", "rom"]
 
 [[concept]]
 id = "elgamal"
@@ -50,7 +86,7 @@ tags = ["encryption", "zk"]
 id = "chk"
 name = "Canetti-Halevi-Katz transform"
 kind = "construction"
-aliases = ["Canetti-Halevi-Katz", "CHK transform", "CHK transformation"]
+aliases = ["Canetti-Halevi-Katz", "Boneh-Canetti-Halevi-Katz", "CHK transform", "CHK transformation", "BCHK transform", "BCHK transformation"]
 summary = "IND-CCA2 PKE from any selectively secure IBE and a strongly unforgeable one-time signature."
 refs = ["CHK04"]
 tags = ["encryption"]

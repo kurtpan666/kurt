@@ -20,7 +20,8 @@ implies_bb(dl, owf).
 implies(sxdh, ddh).
 
 @status(folklore) @cite("GS08")
-implies(dlin, dl).
+@note("h^a from u, u^a and h is an instance of CDH, and so is h^b from v, v^b and h.")
+implies(dlin, cdh).
 
 @status(folklore) @cite("BB04")
 implies(q_sdh, dl).
@@ -84,6 +85,14 @@ implies(worst_case_lattice, lwe).
 
 @cite("Ajt96")
 implies(worst_case_lattice, sis).
+
+@status(folklore) @cite("MR09")
+@note("For b = Aᵀs + e, a short z with Az = 0 gives ⟨z, b⟩ = ⟨z, e⟩, which is small. The parameters must allow for it.")
+implies(lwe, sis).
+
+@status(folklore) @cite("LPR10")
+@note("The constant coefficient of each sample over the ring is a sample of LWE.")
+implies(rlwe, lwe).
 
 @cite("Reg05")
 implies_bb(lwe, pke).

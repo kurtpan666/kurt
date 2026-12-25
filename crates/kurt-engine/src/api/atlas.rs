@@ -597,8 +597,10 @@ fn state(kb: &KnowledgeBase, base: &AtlasBase, model: &Model, plain: bool) -> Va
     let mut status: BTreeMap<&str, &'static str> = BTreeMap::new();
     if !plain {
         for n in &base.nodes {
-            let holds = model.holds(&Term::app("holds", vec![Term::sym(&n.id)]));
-            let fails = model.holds(&Term::app("fails", vec![Term::sym(&n.id)]));
+            let is = |p: &str| model.holds(&Term::app(p, vec![Term::sym(&n.id)]));
+            let holds = is("holds");
+            // A construction falls with what it rests on.
+            let fails = is("fails") || is("undermined");
             let st = match (holds, fails) {
                 (true, true) => "conflict",
                 (true, false) => "holds",

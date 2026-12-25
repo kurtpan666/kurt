@@ -188,7 +188,7 @@ id = "zk_np"
 name = "Zero-knowledge proofs for NP"
 kind = "primitive"
 world = "minicrypt"
-aliases = ["zero-knowledge proofs for NP", "zero-knowledge proof for NP", "zero-knowledge proofs for all of NP", "computational zero-knowledge proofs for NP"]
+aliases = ["zero-knowledge proofs for NP", "zero-knowledge proof for NP", "zero-knowledge proofs for all of NP", "computational zero-knowledge proofs for NP", "zero knowledge for NP", "zero-knowledge for NP", "zero knowledge for all of NP"]
 summary = "Interactive proofs with computational zero knowledge for every NP language. GMW obtain them from any commitment scheme, hence from one-way functions; conversely, non-trivial zero knowledge requires one-way functions (Ostrovsky-Wigderson)."
 refs = ["GMW91", "OW93"]
 tags = ["minicrypt", "zk"]
@@ -312,14 +312,24 @@ refs = ["EGL85", "Kil88", "GKMRV00"]
 tags = ["cryptomania", "mpc"]
 
 [[concept]]
+id = "garbling"
+name = "Garbling scheme"
+kind = "primitive"
+world = "minicrypt"
+aliases = ["garbling scheme", "garbling schemes", "garbled circuits", "garbled circuit", "Yao's garbled circuits"]
+summary = "Encodes a circuit and an input so that whoever has the encoding can compute the output and learns nothing else about the input. Yao's construction needs only a pseudorandom function, hence one-way functions; with oblivious transfer for the labels of the input it gives two-party computation."
+refs = ["Yao86", "LP09", "BHR12"]
+tags = ["minicrypt", "mpc"]
+
+[[concept]]
 id = "mpc"
 name = "Secure multiparty computation"
 kind = "primitive"
 world = "cryptomania"
-aliases = ["secure multiparty computation", "secure multi-party computation", "secure two-party computation", "secure computation", "garbled circuits", "garbled circuit"]
+aliases = ["secure multiparty computation", "secure multi-party computation", "secure two-party computation", "secure computation", "two-party computation"]
 acronyms = ["MPC", "2PC"]
-summary = "Protocols that compute any function of private inputs revealing only the output. Possible for every functionality given oblivious transfer (Yao, GMW, Kilian)."
-refs = ["Yao86", "GMW87", "Kil88"]
+summary = "Protocols that compute any function of private inputs revealing only the output, here also for two parties and when most parties are corrupted. Possible for every function given oblivious transfer (Yao, GMW, Kilian), which is itself such a function. With an honest majority and private channels no assumption is needed (Ben-Or, Goldwasser and Wigderson; Chaum, Crépeau and Damgård)."
+refs = ["Yao86", "GMW87", "Kil88", "BGW88", "CCD88"]
 tags = ["cryptomania", "mpc"]
 
 [[concept]]

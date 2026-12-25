@@ -456,8 +456,10 @@ fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
             println!("\n{heading}: {}", named(items));
         }
     };
+    let decided = s.worlds.iter().any(|w| w.excluded.is_some() || w.at_least.is_some());
     if !about_worlds {
-        if s.equal.is_empty() && s.apart.is_empty() && s.stand.is_empty() && s.fall.is_empty() {
+        let nothing = [&s.apart, &s.stand, &s.fall, &s.lose].iter().all(|l| l.is_empty()) && s.equal.is_empty();
+        if nothing && !decided {
             println!("\nNothing that Kurt can derive.");
         }
         for set in &s.equal {
@@ -469,8 +471,9 @@ fn print_scenario(s: &verdict::Scenario, about_worlds: bool) {
         list("Different classes", &s.apart);
         list("These exist or hold", &s.stand);
         list("These do not exist or hold", &s.fall);
+        list("These lose their proof of security", &s.lose);
     }
-    if about_worlds || s.worlds.iter().any(|w| w.excluded.is_some() || w.at_least.is_some()) {
+    if about_worlds || decided {
         println!();
         for w in &s.worlds {
             let (standing, why) = match (&w.excluded, &w.at_least) {

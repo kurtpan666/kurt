@@ -57,6 +57,10 @@ implies_bb(etdp, nizk_np).
 @note("Oblivious transfer is complete for secure computation.")
 implies_bb(ot, mpc).
 
+@status(definition) @cite("Kil88")
+@note("Oblivious transfer is itself a function of the inputs of two parties.")
+implies_bb(mpc, ot).
+
 @cite("IL89")
 implies_bb(ot, owf).
 
