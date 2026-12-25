@@ -238,6 +238,20 @@
     .atlas .feats { max-width: 820px; }
     .atlas .feats b { color: var(--night-ink); }
 
+    /* A concept, its permanent ID, and an ID mistyped. */
+    .ids { background: linear-gradient(180deg, #f4f4f3, #ececea); display: flex; align-items: center; justify-content: center; padding: 32px; }
+    .cite { max-width: 460px; background: #fff; padding: 28px 30px; }
+    .cite .kind { color: #8e8e93; margin: -6px 0 10px; }
+    .cite .sum { font: 17px/1.45 var(--serif); margin: 0 0 20px; }
+    .cite .uid { display: flex; justify-content: center; gap: 6px; }
+    .cite .uid i { flex: 1; max-width: 58px; height: 64px; border-radius: 10px; background: #f2f2f1; display: grid; place-items: center; font: 500 30px/1 var(--mono); color: #1b1b1f; transition: background .3s, color .3s; }
+    .cite .uid i.check { background: #e8ebfa; color: var(--accent); }
+    .cite .uid.wrong i.slip { background: var(--bad-soft); color: var(--bad); }
+    .cite .said { min-height: 42px; margin: 14px 0 12px; text-align: center; color: #6e6e73; font-size: 13.5px; }
+    .cite .said.wrong { color: var(--bad); }
+    .cite .else { border-top: 1px solid #ececec; padding-top: 14px; color: #6e6e73; font-size: 13.5px; line-height: 1.7; }
+    .cite .else code { color: var(--accent); }
+
     /* --- the grid of small features ----------------------------------------------- */
     .grid8 { margin: 0 8px; border-radius: var(--radius); background: var(--card); display: grid; grid-template-columns: repeat(4, 1fr); row-gap: 90px; padding: 120px 40px; text-align: center; }
     .grid8 svg { width: 62px; height: 62px; stroke: var(--ink); fill: none; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto 22px; display: block; }
@@ -528,6 +542,36 @@
     </div>
   </section>
 
+  <!-- Concepts with permanent IDs. -->
+  <section class="split" id="ids" style="padding-top: 0">
+    <div class="panel ids">
+      <div class="card-ui cite" id="cite" aria-hidden="true">
+        <h4>One-way function</h4>
+        <div class="kind">primitive · Minicrypt</div>
+        <p class="sum">Easy to compute, hard to invert on average.</p>
+        <div class="uid"><i>7</i><i>V</i><i>Z</i><i>B</i><i>E</i><i class="check">H</i></div>
+        <div class="said">kurt://concept/7VZBEH</div>
+        <div class="else">The same in Math 2.0 <code>RA37YDW2TY</code>, Wikidata <code>Q720931</code> and Wikipedia</div>
+      </div>
+    </div>
+    <div class="panel text">
+      <h2>Every concept has a permanent ID.</h2>
+      <p class="lead">Six characters that <b>never change and never pass to another concept</b>. Write them in your notes and drafts, and they will mean the same thing years from now.</p>
+      <div class="feats">
+        <div>
+          <svg viewBox="0 0 64 64"><path d="M26 38l12-12"/><path d="M30 20l5-5a9 9 0 0 1 13 13l-5 5M34 44l-5 5a9 9 0 0 1-13-13l5-5"/></svg>
+          <b>Links that open in Kurt</b>
+          <p>With Kurt installed, <code>kurt://concept/7VZBEH</code> opens the concept's page from your notes, a PDF or a LaTeX page.</p>
+        </div>
+        <div>
+          <svg viewBox="0 0 64 64"><path d="M32 6l22 8v16c0 14-10 24-22 28C20 54 10 44 10 30V14z"/><path d="M22 32l7 7 13-14"/></svg>
+          <b>Slips are caught</b>
+          <p>The last character checks the others. Get one wrong, or swap two neighbours, and Kurt says so instead of showing another concept.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Small things. -->
   <section class="grid8">
     <div><svg viewBox="0 0 64 64"><rect x="6" y="12" width="52" height="40" rx="5"/><path d="M6 22h52"/><path d="M34 34l4 13 3-5 6 6 2-2-6-6 5-3z"/></svg><b>Native</b><p>SwiftUI and PDFKit, with an engine in Rust inside.</p></div>
@@ -727,6 +771,22 @@ brew install z3</pre></div>
       await sleep(400);
       sheet.querySelector(".badge")?.classList.add("in");
       await sleep(3800);
+    });
+
+    // An ID typed rightly, then with a slip that its last character shows.
+    const cite = $("cite");
+    loop(cite, async () => {
+      const uid = cite.querySelector(".uid"), said = cite.querySelector(".said"), third = uid.children[2];
+      const say = (text, wrong) => { said.textContent = text; said.classList.toggle("wrong", wrong); uid.classList.toggle("wrong", wrong); };
+      third.textContent = "Z";
+      third.classList.remove("slip");
+      say("kurt://concept/7VZBEH", false);
+      await sleep(4200);
+      await gate(cite);
+      third.textContent = "2";
+      third.classList.add("slip");
+      say("7V2BEH is not a concept ID: a character is probably mistyped.", true);
+      await sleep(3600);
     });
 
     // Games, hop by hop, then the sum and the bits.
