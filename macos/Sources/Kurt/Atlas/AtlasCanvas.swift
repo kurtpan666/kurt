@@ -91,7 +91,8 @@ final class AtlasCanvas: NSView {
     /// Space taken on the right (the inspector), kept clear when centring.
     var rightInset: CGFloat = 0
 
-    private var view = (x: CGFloat(0), y: CGFloat(0), k: CGFloat(0.5))
+    /// Where the map's origin is, and how large the map is drawn.
+    private(set) var view = (x: CGFloat(0), y: CGFloat(0), k: CGFloat(0.5))
     private var target: (x: CGFloat, y: CGFloat, k: CGFloat)?
     private var timer: Timer?
     private var dragStart: NSPoint?
@@ -125,7 +126,7 @@ final class AtlasCanvas: NSView {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if !fitted && !graph.nodes.isEmpty && newSize.width > 10 { fitAll(animated: false) }
+        if !fitted && !graph.nodes.isEmpty && newSize.width > 10 { fitAll() }
     }
 
     override func updateTrackingAreas() {
@@ -141,7 +142,7 @@ final class AtlasCanvas: NSView {
     func setGraph(_ g: AtlasGraph) {
         graph = g
         fitted = false
-        if bounds.width > 10 { fitAll(animated: false) }
+        if bounds.width > 10 { fitAll() }
     }
 
     /// Applies what follows from the assumptions; what changed lights up
@@ -236,9 +237,11 @@ final class AtlasCanvas: NSView {
         }
     }
 
-    func fitAll(animated: Bool) {
-        let ids = graph.nodes.indices.filter { graph.nodes[$0].region == "crypto" }
-        fit(ids, animated: false)
+    /// What the map is mostly about.
+    private var middle: [Int] { graph.nodes.indices.filter { graph.nodes[$0].region == "crypto" } }
+
+    private func fitAll() {
+        fit(middle, animated: false)
         fitted = true
         if backdrop {
             // Enlarged about the middle: a part of the map, not all of it.
@@ -247,8 +250,6 @@ final class AtlasCanvas: NSView {
             let cy = bounds.height * 0.42
             view = (cx - (cx - view.x) * zoom, cy - (cy - view.y) * zoom, view.k * zoom)
             home = CGPoint(x: view.x, y: view.y)
-        } else if animated {
-            animate()
         }
     }
 
@@ -634,5 +635,24 @@ final class AtlasCanvas: NSView {
             NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color.withAlphaComponent(alpha)])
                 .draw(at: origin)
         }
+    }
+}
+
+/// The menus zoom the map as they do a document. A concept is found in the
+/// palette, and the map goes there.
+extension AtlasCanvas: DocumentCommands {
+    var commands: [DocCommand] { [] }
+    func save() {}
+    func find(replacing: Bool) -> Bool { false }
+    func goto(line: Int) {}
+    var usualSize: String? { "Zoom to Fit" }
+
+    func zoom(_ way: Zoom) {
+        guard way != .usual else { return fit(middle) }
+        let now = target ?? view
+        let k = max(0.12, min(4.5, way == .larger ? now.k * 1.4 : now.k / 1.4))
+        let center = CGPoint(x: (bounds.width - rightInset) / 2, y: bounds.height / 2)
+        target = (center.x - (center.x - now.x) * k / now.k, center.y - (center.y - now.y) * k / now.k, k)
+        animate()
     }
 }

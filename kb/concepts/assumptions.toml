@@ -6,15 +6,18 @@
 
 [[concept]]
 id = "factoring"
+uid = "755TAN"
 name = "Factoring"
 kind = "assumption"
 aliases = ["factoring assumption", "hardness of factoring", "integer factorization", "factoring RSA moduli", "factoring Blum integers"]
 summary = "No PPT algorithm factors N = pq for random equal-length primes p, q with non-negligible probability. Broken by Shor's algorithm on a quantum computer."
 refs = ["Rab79", "Sho97"]
 tags = ["number-theory", "pre-quantum"]
+close_to = [{ math2 = "YPE65X5HJ4", wikidata = "Q4846249", wikipedia = "Integer factorization", note = "The problem of factoring any integer; this is the assumption that products of two random primes of equal length are hard to factor." }]
 
 [[concept]]
 id = "rsa"
+uid = "5NJ2B4"
 name = "RSA assumption"
 kind = "assumption"
 aliases = ["RSA assumption", "RSA problem", "RSA function", "RSA trapdoor permutation"]
@@ -24,6 +27,7 @@ tags = ["number-theory", "pre-quantum"]
 
 [[concept]]
 id = "qr"
+uid = "8PTCR8"
 name = "Quadratic residuosity"
 kind = "assumption"
 aliases = ["quadratic residuosity", "quadratic residuosity assumption"]
@@ -31,9 +35,11 @@ acronyms = ["QR", "QRA"]
 summary = "Distinguishing quadratic residues from non-residues with Jacobi symbol 1 modulo N = pq is hard. Basis of Goldwasser-Micali encryption."
 refs = ["GM84"]
 tags = ["number-theory", "pre-quantum"]
+close_to = [{ math2 = "GDB0WKN7F0", wikidata = "Q3406257", wikipedia = "Quadratic residuosity problem", note = "The problem; this is the assumption that it is hard." }]
 
 [[concept]]
 id = "dcr"
+uid = "9J6GX5"
 name = "Decisional composite residuosity"
 kind = "assumption"
 aliases = ["decisional composite residuosity", "composite residuosity assumption", "Paillier assumption"]
@@ -44,6 +50,7 @@ tags = ["number-theory", "pre-quantum"]
 
 [[concept]]
 id = "dl"
+uid = "1P5C74"
 name = "Discrete logarithm"
 kind = "assumption"
 aliases = ["discrete logarithm", "discrete logarithm assumption", "discrete log assumption", "discrete-log assumption", "discrete logarithm problem"]
@@ -51,9 +58,11 @@ acronyms = ["DL", "DLOG", "DLP"]
 summary = "Given g and g^x in a cyclic group of prime order p, computing x is hard. Generic algorithms need Ω(√p) group operations (Shoup); broken by Shor's algorithm."
 refs = ["DH76", "Sho97b", "Sho97"]
 tags = ["group", "pre-quantum"]
+close_to = [{ math2 = "0HJHYMGN3C", wikidata = "Q864003", wikipedia = "Discrete logarithm", note = "The discrete logarithm itself; this is the assumption that it is hard to compute in suitable groups." }]
 
 [[concept]]
 id = "cdh"
+uid = "7BPKNW"
 name = "Computational Diffie-Hellman"
 kind = "assumption"
 aliases = ["computational Diffie-Hellman", "computational Diffie–Hellman", "CDH assumption"]
@@ -64,6 +73,7 @@ tags = ["group", "pre-quantum"]
 
 [[concept]]
 id = "ddh"
+uid = "1QDXVS"
 name = "Decisional Diffie-Hellman"
 kind = "assumption"
 aliases = ["decisional Diffie-Hellman", "decisional Diffie–Hellman", "DDH assumption"]
@@ -73,7 +83,19 @@ refs = ["DH76", "CS98", "BS23"]
 tags = ["group", "pre-quantum"]
 
 [[concept]]
+id = "bdh"
+uid = "2QG8KN"
+name = "Bilinear Diffie-Hellman"
+kind = "assumption"
+aliases = ["bilinear Diffie-Hellman", "bilinear Diffie–Hellman", "BDH assumption", "bilinear Diffie-Hellman assumption"]
+acronyms = ["BDH"]
+summary = "With a pairing e, given g, g^a, g^b and g^c, computing e(g, g)^(abc) is hard. What the identity-based encryption of Boneh and Franklin rests on."
+refs = ["BF01"]
+tags = ["pairing", "pre-quantum"]
+
+[[concept]]
 id = "dlin"
+uid = "1JTDG9"
 name = "Decision linear"
 kind = "assumption"
 aliases = ["decision linear", "decisional linear", "decision linear assumption", "DLIN assumption"]
@@ -84,6 +106,7 @@ tags = ["pairing", "pre-quantum"]
 
 [[concept]]
 id = "sxdh"
+uid = "12K4N6"
 name = "Symmetric external Diffie-Hellman"
 kind = "assumption"
 aliases = ["symmetric external Diffie-Hellman", "SXDH assumption"]
@@ -94,6 +117,7 @@ tags = ["pairing", "pre-quantum"]
 
 [[concept]]
 id = "q_sdh"
+uid = "76WW1N"
 name = "q-Strong Diffie-Hellman"
 kind = "assumption"
 aliases = ["q-strong Diffie-Hellman", "q-SDH assumption", "strong Diffie-Hellman assumption", "q-SBDH"]
@@ -104,6 +128,7 @@ tags = ["pairing", "q-type", "pre-quantum"]
 
 [[concept]]
 id = "q_dlog"
+uid = "4FANNN"
 name = "q-DLOG"
 kind = "assumption"
 aliases = ["q-DLOG assumption", "q-discrete logarithm", "power discrete logarithm"]
@@ -114,6 +139,7 @@ tags = ["pairing", "q-type", "pre-quantum"]
 
 [[concept]]
 id = "kea"
+uid = "9FEBS5"
 name = "Knowledge-of-exponent assumption"
 kind = "assumption"
 aliases = ["knowledge of exponent assumption", "knowledge-of-exponent assumption", "knowledge of exponent", "power knowledge of exponent", "PKE assumption"]
@@ -124,6 +150,7 @@ tags = ["knowledge", "non-falsifiable"]
 
 [[concept]]
 id = "lwe"
+uid = "895FM5"
 name = "Learning with errors"
 kind = "assumption"
 aliases = ["learning with errors", "learning-with-errors", "LWE assumption", "learning with errors problem"]
@@ -131,9 +158,11 @@ acronyms = ["LWE"]
 summary = "Distinguishing (A, As + e) from (A, u) for random A over Z_q and short error e is hard. As hard as worst-case approximate lattice problems (quantumly, Regev; classically for some parameters, Peikert and BLPRS). Believed post-quantum secure."
 refs = ["Reg05", "Pei09", "BLPRS13"]
 tags = ["lattice", "post-quantum"]
+close_to = [{ math2 = "TAKWH3D7R6", wikidata = "Q6510239", wikipedia = "Learning with errors", note = "The problem; this is the assumption that it is hard." }]
 
 [[concept]]
 id = "rlwe"
+uid = "7ZJA6R"
 name = "Ring / module LWE"
 kind = "assumption"
 aliases = ["ring learning with errors", "ring-LWE", "module-LWE", "module learning with errors", "Ring-LWE", "Module-LWE"]
@@ -144,6 +173,7 @@ tags = ["lattice", "post-quantum"]
 
 [[concept]]
 id = "sis"
+uid = "7CSM8F"
 name = "Short integer solution"
 kind = "assumption"
 aliases = ["short integer solution", "SIS assumption", "Module-SIS", "module SIS", "Ring-SIS", "ring SIS"]
@@ -154,6 +184,7 @@ tags = ["lattice", "post-quantum"]
 
 [[concept]]
 id = "worst_case_lattice"
+uid = "7JEM64"
 name = "Worst-case lattice problems"
 kind = "assumption"
 aliases = ["shortest vector problem", "GapSVP", "SIVP", "worst-case lattice problems", "approximate SVP"]
@@ -164,6 +195,7 @@ tags = ["lattice", "post-quantum"]
 
 [[concept]]
 id = "ntru"
+uid = "4156VG"
 name = "NTRU"
 kind = "assumption"
 aliases = ["NTRU assumption", "NTRU problem", "NTRU lattices"]
@@ -174,6 +206,7 @@ tags = ["lattice", "post-quantum"]
 
 [[concept]]
 id = "lpn"
+uid = "816VJ3"
 name = "Learning parity with noise"
 kind = "assumption"
 aliases = ["learning parity with noise", "learning parities with noise", "LPN assumption"]
@@ -183,7 +216,18 @@ refs = ["JLS21", "BS23"]
 tags = ["code", "post-quantum"]
 
 [[concept]]
+id = "lpn_low_noise"
+uid = "9KFSCC"
+name = "Low-noise LPN"
+kind = "assumption"
+aliases = ["low-noise LPN", "LPN with low noise", "low-noise learning parity with noise", "Alekhnovich's assumption"]
+summary = "LPN whose noise rate falls with the dimension n, to about 1/√n. It is easier to break than with a constant rate, and gives public-key encryption and oblivious transfer."
+refs = ["Ale03", "DGHMW20"]
+tags = ["code", "post-quantum"]
+
+[[concept]]
 id = "prg_nc0"
+uid = "1TDANN"
 name = "PRG in NC0 with polynomial stretch"
 kind = "assumption"
 aliases = ["PRG in NC0", "PRGs in NC0", "local PRG", "local PRGs", "Goldreich's PRG"]
@@ -193,6 +237,7 @@ tags = ["local"]
 
 [[concept]]
 id = "circular_security"
+uid = "49AXX3"
 name = "Circular security"
 kind = "assumption"
 aliases = ["circular security", "circular-security", "key-dependent message security", "KDM security"]
@@ -203,6 +248,7 @@ tags = ["lattice"]
 
 [[concept]]
 id = "sidh"
+uid = "408PGH"
 name = "SIDH / SIKE"
 kind = "assumption"
 aliases = ["supersingular isogeny Diffie-Hellman", "SIDH", "SIKE"]
@@ -212,6 +258,7 @@ tags = ["isogeny", "broken"]
 
 [[concept]]
 id = "distnp_hard"
+uid = "6ZM3VJ"
 name = "Average-case hardness of NP"
 kind = "assumption"
 aliases = ["average-case hardness of NP", "hard on average", "average-case hard", "DistNP hard", "DistNP is hard"]
@@ -221,6 +268,7 @@ tags = ["complexity", "average-case"]
 
 [[concept]]
 id = "kt_hard"
+uid = "6DPD8X"
 name = "Mild average-case hardness of time-bounded Kolmogorov complexity"
 kind = "assumption"
 aliases = ["time-bounded Kolmogorov complexity", "Kolmogorov complexity", "meta-complexity", "MINKT"]
@@ -230,6 +278,7 @@ tags = ["complexity", "meta-complexity"]
 
 [[concept]]
 id = "np_not_in_iobpp"
+uid = "5Z3DRK"
 name = "NP ⊄ ioBPP"
 kind = "assumption"
 aliases = ["NP is not in ioBPP", "NP not in io-BPP"]
@@ -239,6 +288,7 @@ tags = ["complexity"]
 
 [[concept]]
 id = "e_circuit_lb"
+uid = "1RV38W"
 name = "E requires exponential-size circuits"
 kind = "assumption"
 aliases = ["E requires exponential-size circuits", "exponential circuit lower bound for E", "E requires circuits of size 2^"]
@@ -248,6 +298,7 @@ tags = ["complexity", "derandomization"]
 
 [[concept]]
 id = "eth"
+uid = "5GKJST"
 name = "Exponential time hypothesis"
 kind = "assumption"
 aliases = ["exponential time hypothesis", "strong exponential time hypothesis"]
@@ -255,3 +306,4 @@ acronyms = ["ETH", "SETH"]
 summary = "3-SAT has no 2^(o(n))-time algorithm (ETH); for every ε > 0 some k-SAT needs time 2^((1-ε)n) (SETH). The base of fine-grained complexity and fine-grained cryptography."
 refs = ["AB09"]
 tags = ["complexity", "fine-grained"]
+same_as = { math2 = "5ZRQC3DG7W" }

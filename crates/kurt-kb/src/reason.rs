@@ -5,13 +5,17 @@
 //! check is reported as such rather than silently dropped.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Instant;
 
-use kurt_kernel::{Certificate, Checked, Justification, Term};
+use kurt_kernel::{Certificate, Checked, Fact, Justification, Subst, Term};
 use kurt_logic::{Diagnostic, EngineError, FactId, Model, WhyNot, parse_query, why_not};
 use serde::Serialize;
 
 use crate::KnowledgeBase;
+use crate::card::list;
+use crate::maps::noun;
+use crate::verdict::{Around, Decision, around, behind};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Proof {
@@ -101,8 +105,13 @@ pub struct AskResponse {
     pub hypotheses: Vec<Term>,
     pub answers: Vec<Answer>,
     pub truncated: bool,
+    /// How a question without variables was decided.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub why_not: Option<WhyNot>,
+    pub decision: Option<Decision>,
+    /// What is known around one that has no derivation, and what a
+    /// construction rests on that is secure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub around: Option<Around>,
     pub contradictions: Vec<Proof>,
     pub facts: usize,
     pub elapsed_ms: f64,
@@ -145,7 +154,7 @@ pub fn ask(kb: &KnowledgeBase, query: &str, hyps: &[String], limit: usize) -> Re
     let limit = limit.clamp(1, 1000);
     let raw = model.query(&goals, limit + 1);
     let truncated = raw.len() > limit;
-    let answers: Vec<Answer> = raw
+    let mut answers: Vec<Answer> = raw
         .into_iter()
         .take(limit)
         .map(|a| Answer {
@@ -157,17 +166,88 @@ pub fn ask(kb: &KnowledgeBase, query: &str, hyps: &[String], limit: usize) -> Re
             proofs: a.facts.iter().map(|&f| prove_with_alternatives(kb, &model, f, 3)).collect(),
         })
         .collect();
-    let why = if answers.is_empty() && goals.len() == 1 { why_not(&model, &goals[0], 8) } else { None };
+    let (decision, around) = match () {
+        () if !goals.iter().all(Term::is_ground) => (None, None),
+        () if !answers.is_empty() => (Some(Decision::Yes), behind(kb, &model, &goals)),
+        () => around(kb, &model, &goals).map(|(d, a)| (Some(d), Some(a))).unwrap_or_default(),
+    };
+    answers.extend(jointly(kb, &model, &goals, answers.is_empty()));
     Ok(AskResponse {
         query: goals,
         contradictions: contradictions(kb, &model),
         hypotheses,
         answers,
         truncated,
-        why_not: why,
+        decision,
+        around,
         facts: model.len(),
         elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
     })
+}
+
+/// What takes several things at once, for a list of what gives something or
+/// of what something gives: no single thing is known to give fully homomorphic
+/// encryption, but a leveled one and circular security do, and obfuscation
+/// gives little without one-way functions. `bare` says that there is no other
+/// answer.
+fn jointly(kb: &KnowledgeBase, model: &Model, goals: &[Term], bare: bool) -> Vec<Answer> {
+    let Some((goal, others)) = goals.split_first() else { return Vec::new() };
+    let (Some(("implies", 2)), [from, to]) = (goal.functor(), goal.args()) else { return Vec::new() };
+    let implies = |x: &Term, y: &Term| Term::app("implies", vec![x.clone(), y.clone()]);
+    let gives = |x: &Term, y: &Term| x == y || model.holds(&implies(x, y));
+    let is_joint = |f: &&Fact| f.atom.functor() == Some(("joint_implies", 2));
+    let joint: Vec<(&Term, &[Term], &Term)> = kb
+        .theory()
+        .facts()
+        .iter()
+        .filter(is_joint)
+        .map(|f| (&f.atom, f.atom.args()[0].args(), &f.atom.args()[1]))
+        .collect();
+    // Two things that do it need no third one.
+    let covered = |parts: &[Term], y: &Term| {
+        joint.iter().any(|(_, p, z)| z == &y && p.len() < parts.len() && p.iter().all(|t| parts.contains(t)))
+    };
+    // What else is asked of the thing that is looked for.
+    let fits = |v: &Arc<str>, t: &Term| {
+        let named = Subst::from([(v.clone(), t.clone())]);
+        others.iter().all(|g| model.holds(&g.apply(&named)))
+    };
+    let row = |v: &Arc<str>, term: &Term, label: String, atoms: &[Term]| {
+        let proof = |t: &Term| model.lookup(t).map(|id| prove_with_alternatives(kb, model, id, 3));
+        let bindings = BTreeMap::from([(v.to_string(), Binding { term: term.clone(), label })]);
+        Answer { bindings, proofs: atoms.iter().filter_map(proof).collect() }
+    };
+    match (from, to) {
+        (Term::Var(v), y) if y.is_ground() => {
+            let does = |parts: &[Term], z: &Term| {
+                gives(z, y)
+                    && !parts.iter().any(|p| gives(p, y))
+                    && !covered(parts, z)
+                    && (bare || parts.iter().all(|p| fits(v, p)))
+            };
+            // What gives something that gives it is told if nothing else is.
+            let known = !bare || joint.iter().any(|(_, parts, z)| *z == y && does(parts, z));
+            joint
+                .iter()
+                .filter(|(_, parts, z)| does(parts, z) && (*z == y || !known))
+                .map(|(fact, _, z)| {
+                    let mut atoms = vec![(*fact).clone()];
+                    atoms.extend((*z != y).then(|| implies(z, y)));
+                    let both = &fact.args()[0];
+                    row(v, both, kb.display(both), &atoms)
+                })
+                .collect()
+        }
+        (x, Term::Var(v)) if x.is_ground() => joint
+            .iter()
+            .filter(|(_, parts, z)| parts.contains(x) && !gives(x, z) && !covered(parts, z) && fits(v, z))
+            .map(|(fact, parts, z)| {
+                let with: Vec<String> = parts.iter().filter(|p| *p != x).map(|p| noun(kb, p).0).collect();
+                row(v, z, format!("{}, with {}", kb.display(z), list(&with)), &[(*fact).clone()])
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Proofs of every contradiction in `model`.
@@ -291,7 +371,35 @@ mod tests {
         assert!(all.iter().any(|q| q.citations.contains(&"IR89".to_string())));
         let r = ask(&kb, "implies_bb(owf, pke)", &[], 5).unwrap();
         assert!(r.answers.is_empty());
-        assert!(r.why_not.is_some());
+        assert_eq!(r.decision, Some(Decision::No));
+        assert_eq!(r.around.unwrap().against[0].goal, p.goal);
+    }
+
+    /// What takes two things at once is listed with both of them.
+    #[test]
+    fn what_takes_several_things() {
+        let kb = KnowledgeBase::load().unwrap();
+        let labels = |query: &str| {
+            let r = ask(&kb, query, &[], 500).unwrap();
+            assert!(r.answers.iter().all(|a| a.proofs.iter().all(|p| p.verified)), "{query}");
+            let label = |a: &Answer| a.bindings.values().map(|b| b.label.clone()).collect::<Vec<_>>().join(", ");
+            r.answers.iter().map(label).collect::<Vec<_>>()
+        };
+        let has = |query: &str, label: &str| {
+            let all = labels(query);
+            assert!(all.iter().any(|l| l == label), "{query} should list {label}: {all:#?}");
+        };
+        has("implies(X, fhe)", "Leveled fully homomorphic encryption + Circular security");
+        has(
+            "implies(X, io), kind(X, assumption)",
+            "Decision linear + Learning parity with noise + PRG in NC0 with polynomial stretch",
+        );
+        has("implies(io, X)", "Oblivious transfer, with one-way functions");
+        // Whatever does it alone needs no other thing.
+        assert!(!labels("implies(X, pke)").iter().any(|l| l.starts_with("Learning with errors + ")));
+        // Nothing of the kind where one thing was asked about.
+        let r = ask(&kb, "implies(owf, pke)", &[], 5).unwrap();
+        assert!(r.answers.is_empty());
     }
 
     #[test]

@@ -5,44 +5,53 @@
 # ------------------------------------------------------------- deterministic
 [[concept]]
 id = "p"
+uid = "8Z99Q7"
 name = "P"
 kind = "class"
 aliases = ["polynomial time", "polynomial-time decidable"]
 summary = "Languages decidable by a deterministic Turing machine in polynomial time."
 refs = ["AB09"]
 tags = ["complexity", "deterministic"]
+same_as = { math2 = "GVT2NKN37K", wikidata = "Q846354", wikipedia = "P (complexity)" }
 
 [[concept]]
 id = "l"
+uid = "844VTM"
 name = "L"
 kind = "class"
 aliases = ["logarithmic space", "deterministic log-space", "logspace"]
 summary = "Languages decidable in deterministic logarithmic space. Contains undirected s-t connectivity (Reingold: SL = L)."
 refs = ["AB09", "Rei08"]
 tags = ["complexity", "space"]
+same_as = { math2 = "VRZ9H4EZ6V", wikidata = "Q1192782", wikipedia = "L (complexity)" }
 
 [[concept]]
 id = "pspace"
+uid = "2FHHXY"
 name = "PSPACE"
 kind = "class"
-acronyms = ["PSPACE"]
+acronyms = ["PSPACE", "PSpace"]
 aliases = ["polynomial space"]
 summary = "Languages decidable in polynomial space. Equal to NPSPACE (Savitch) and to IP (Shamir)."
 refs = ["Sav70", "Sha92", "AB09"]
 tags = ["complexity", "space"]
+same_as = { math2 = "T9NTRY93ZT", wikidata = "Q500716", wikipedia = "PSPACE" }
 
 [[concept]]
 id = "exp"
+uid = "6881PE"
 name = "EXP"
 kind = "class"
-acronyms = ["EXP", "EXPTIME"]
+acronyms = ["EXP", "EXPTIME", "ExpTime"]
 aliases = ["exponential time"]
 summary = "Languages decidable in deterministic time 2^poly(n). Strictly contains P by the time hierarchy theorem."
 refs = ["HS65", "AB09"]
 tags = ["complexity", "deterministic"]
+same_as = { math2 = "T9G5S33CA0", wikidata = "Q1276570", wikipedia = "EXPTIME" }
 
 [[concept]]
 id = "e_class"
+uid = "70VMNW"
 name = "E"
 kind = "class"
 aliases = ["linear exponential time"]
@@ -52,9 +61,10 @@ tags = ["complexity", "deterministic"]
 
 [[concept]]
 id = "expspace"
+uid = "35M8Y7"
 name = "EXPSPACE"
 kind = "class"
-acronyms = ["EXPSPACE"]
+acronyms = ["EXPSPACE", "ExpSpace"]
 summary = "Languages decidable in space 2^poly(n). Strictly contains PSPACE by the space hierarchy theorem."
 refs = ["SHL65"]
 tags = ["complexity", "space"]
@@ -62,6 +72,7 @@ tags = ["complexity", "space"]
 # ---------------------------------------------------------- nondeterministic
 [[concept]]
 id = "np"
+uid = "5Y3WA2"
 name = "NP"
 kind = "class"
 acronyms = ["NP"]
@@ -69,18 +80,22 @@ aliases = ["nondeterministic polynomial time", "NP-complete", "NP-hard", "NP-com
 summary = "Languages with polynomial-size witnesses verifiable in polynomial time. SAT is NP-complete (Cook, Levin)."
 refs = ["Coo71", "Lev73", "Kar72"]
 tags = ["complexity"]
+same_as = { math2 = "QQRA9GBW51", wikidata = "Q628036", wikipedia = "NP (complexity)" }
 
 [[concept]]
 id = "conp"
+uid = "76GGNG"
 name = "coNP"
 kind = "class"
 acronyms = ["coNP", "co-NP"]
 summary = "Complements of NP languages; tautologies are coNP-complete."
 refs = ["AB09"]
 tags = ["complexity"]
+same_as = { math2 = "5HWR2NK8N1", wikidata = "Q955748", wikipedia = "Co-NP" }
 
 [[concept]]
 id = "nl"
+uid = "186BKR"
 name = "NL"
 kind = "class"
 acronyms = ["NL"]
@@ -88,18 +103,21 @@ aliases = ["nondeterministic log-space", "nondeterministic logspace"]
 summary = "Languages decidable in nondeterministic logarithmic space; closed under complement (Immerman-Szelepcsényi)."
 refs = ["Imm88", "Sze88"]
 tags = ["complexity", "space"]
+same_as = { math2 = "7RH189REV7", wikidata = "Q12857599", wikipedia = "NL (complexity)" }
 
 [[concept]]
 id = "nexp"
+uid = "7SJ4WQ"
 name = "NEXP"
 kind = "class"
-acronyms = ["NEXP", "NEXPTIME"]
+acronyms = ["NEXP", "NEXPTIME", "NExpTime"]
 summary = "Nondeterministic exponential time. Equals MIP (Babai, Fortnow, Lund); not contained in ACC0 (Williams)."
 refs = ["BFL91", "Wil14"]
 tags = ["complexity"]
 
 [[concept]]
 id = "up"
+uid = "2TMXKN"
 name = "UP"
 kind = "class"
 acronyms = ["UP"]
@@ -111,6 +129,7 @@ tags = ["complexity"]
 # ----------------------------------------------------------------- hierarchy
 [[concept]]
 id = "sigma2"
+uid = "87VFZ4"
 name = "Σ₂ᵖ"
 kind = "class"
 acronyms = ["Σ2", "Σ2p", "Sigma2"]
@@ -121,6 +140,7 @@ tags = ["complexity", "hierarchy"]
 
 [[concept]]
 id = "pi2"
+uid = "7VV7NE"
 name = "Π₂ᵖ"
 kind = "class"
 acronyms = ["Π2", "Π2p", "Pi2"]
@@ -131,6 +151,7 @@ tags = ["complexity", "hierarchy"]
 
 [[concept]]
 id = "ph"
+uid = "83B6KA"
 name = "PH"
 kind = "class"
 acronyms = ["PH"]
@@ -138,9 +159,11 @@ aliases = ["polynomial hierarchy", "polynomial-time hierarchy"]
 summary = "The union of all levels Σₖᵖ. Contained in P^#P (Toda). Many hypotheses are judged by whether they collapse it."
 refs = ["Sto76", "Tod91"]
 tags = ["complexity", "hierarchy"]
+same_as = { math2 = "TDQ7AXGM6P", wikidata = "Q2103021", wikipedia = "Polynomial hierarchy" }
 
 [[concept]]
 id = "pp"
+uid = "9NX72K"
 name = "PP"
 kind = "class"
 acronyms = ["PP"]
@@ -151,6 +174,7 @@ tags = ["complexity", "counting"]
 
 [[concept]]
 id = "p_sharp_p"
+uid = "2TW7VB"
 name = "P^#P"
 kind = "class"
 acronyms = ["#P", "P^#P", "P#P"]
@@ -162,6 +186,7 @@ tags = ["complexity", "counting"]
 # ---------------------------------------------------------------- randomized
 [[concept]]
 id = "rp"
+uid = "5PXV34"
 name = "RP"
 kind = "class"
 acronyms = ["RP"]
@@ -169,9 +194,11 @@ aliases = ["randomized polynomial time"]
 summary = "One-sided error PPT: members accepted with probability ≥ 1/2, non-members never."
 refs = ["AB09"]
 tags = ["complexity", "randomized"]
+same_as = { math2 = "TPDMV6ZXN3", wikidata = "Q1190846", wikipedia = "RP (complexity)" }
 
 [[concept]]
 id = "corp"
+uid = "32KENR"
 name = "coRP"
 kind = "class"
 acronyms = ["coRP", "co-RP"]
@@ -181,6 +208,7 @@ tags = ["complexity", "randomized"]
 
 [[concept]]
 id = "zpp"
+uid = "38VVKS"
 name = "ZPP"
 kind = "class"
 acronyms = ["ZPP"]
@@ -188,9 +216,11 @@ aliases = ["zero-error probabilistic polynomial time"]
 summary = "Zero-error expected polynomial time; ZPP = RP ∩ coRP."
 refs = ["AB09"]
 tags = ["complexity", "randomized"]
+same_as = { math2 = "QJZ5ZY0HJ8", wikidata = "Q136355", wikipedia = "ZPP (complexity)" }
 
 [[concept]]
 id = "bpp"
+uid = "9ZFJ3S"
 name = "BPP"
 kind = "class"
 acronyms = ["BPP"]
@@ -198,9 +228,11 @@ aliases = ["bounded-error probabilistic polynomial time", "probabilistic polynom
 summary = "Two-sided bounded-error PPT. Contained in Σ₂ᵖ ∩ Π₂ᵖ (Sipser-Gács-Lautemann) and in P/poly (Adleman); conjectured equal to P."
 refs = ["Sip83", "Lau83", "Adl78", "IW97"]
 tags = ["complexity", "randomized"]
+same_as = { math2 = "PTD7E1PKV4", wikidata = "Q796890", wikipedia = "BPP (complexity)" }
 
 [[concept]]
 id = "ppoly"
+uid = "1Y1KCK"
 name = "P/poly"
 kind = "class"
 acronyms = ["P/poly"]
@@ -208,19 +240,23 @@ aliases = ["polynomial-size circuits", "non-uniform polynomial time", "nonunifor
 summary = "Languages decided by polynomial-size circuit families. If NP ⊆ P/poly then PH = Σ₂ᵖ (Karp-Lipton)."
 refs = ["KL80", "Adl78"]
 tags = ["complexity", "circuits"]
+same_as = { math2 = "P0A5DVRYDW", wikidata = "Q7117817", wikipedia = "P/poly" }
 
 # ---------------------------------------------------------- circuit classes
 [[concept]]
 id = "ac0"
+uid = "7CSSS7"
 name = "AC⁰"
 kind = "class"
 acronyms = ["AC0", "AC⁰"]
 summary = "Constant-depth, polynomial-size circuits with unbounded fan-in AND/OR gates. Cannot compute parity (Furst-Saxe-Sipser, Ajtai, Håstad)."
 refs = ["FSS84", "Ajt83", "Has86"]
 tags = ["complexity", "circuits"]
+same_as = { math2 = "N1G9S8QC68", wikidata = "Q287954", wikipedia = "AC0" }
 
 [[concept]]
 id = "acc0"
+uid = "7P0FDK"
 name = "ACC⁰"
 kind = "class"
 acronyms = ["ACC0", "ACC⁰"]
@@ -230,6 +266,7 @@ tags = ["complexity", "circuits"]
 
 [[concept]]
 id = "tc0"
+uid = "78AMRH"
 name = "TC⁰"
 kind = "class"
 acronyms = ["TC0", "TC⁰"]
@@ -239,6 +276,7 @@ tags = ["complexity", "circuits"]
 
 [[concept]]
 id = "nc1"
+uid = "1Z5F9M"
 name = "NC¹"
 kind = "class"
 acronyms = ["NC1", "NC¹"]
@@ -248,6 +286,7 @@ tags = ["complexity", "circuits"]
 
 [[concept]]
 id = "nc"
+uid = "69S1HM"
 name = "NC"
 kind = "class"
 acronyms = ["NC"]
@@ -255,10 +294,12 @@ aliases = ["Nick's class", "efficiently parallelizable"]
 summary = "Polylogarithmic-depth polynomial-size circuits: efficiently parallelisable problems. GKR gives doubly efficient interactive proofs for (uniform) NC."
 refs = ["AB09", "GKR15"]
 tags = ["complexity", "circuits"]
+same_as = { math2 = "3QFZN6ZZNC", wikidata = "Q1141840", wikipedia = "NC (complexity)" }
 
 # --------------------------------------------------------- interactive proofs
 [[concept]]
 id = "ma"
+uid = "1MF3PW"
 name = "MA"
 kind = "class"
 acronyms = ["MA"]
@@ -266,9 +307,11 @@ aliases = ["Merlin-Arthur"]
 summary = "Merlin sends a proof, Arthur verifies it probabilistically. NP ∪ BPP ⊆ MA ⊆ AM."
 refs = ["BM88"]
 tags = ["complexity", "interactive"]
+close_to = [{ math2 = "289YQN382E", wikidata = "Q4800823", wikipedia = "Arthur–Merlin protocol", note = "Arthur-Merlin protocols; this is MA, the class of languages with a protocol in which Merlin speaks once, first." }]
 
 [[concept]]
 id = "am"
+uid = "7B88VR"
 name = "AM"
 kind = "class"
 acronyms = ["AM"]
@@ -276,9 +319,11 @@ aliases = ["Arthur-Merlin", "Arthur-Merlin games"]
 summary = "Public-coin constant-round interactive proofs; AM[k] = AM for constant k. Contained in Π₂ᵖ. If coNP ⊆ AM then PH = Σ₂ᵖ."
 refs = ["BM88", "BHZ87"]
 tags = ["complexity", "interactive"]
+close_to = [{ math2 = "289YQN382E", wikidata = "Q4800823", wikipedia = "Arthur–Merlin protocol", note = "Arthur-Merlin protocols; this is AM, the class of languages with a constant-round public-coin protocol." }]
 
 [[concept]]
 id = "coam"
+uid = "8M7K99"
 name = "coAM"
 kind = "class"
 acronyms = ["coAM", "co-AM"]
@@ -288,6 +333,7 @@ tags = ["complexity", "interactive"]
 
 [[concept]]
 id = "ip"
+uid = "88FD3Q"
 name = "IP"
 kind = "class"
 acronyms = ["IP"]
@@ -295,9 +341,11 @@ aliases = ["interactive proof", "interactive proofs", "interactive proof system"
 summary = "Languages with polynomial-round interactive proofs. IP = PSPACE (Lund-Fortnow-Karloff-Nisan, Shamir) via arithmetisation and the sumcheck protocol."
 refs = ["GMR89", "LFKN92", "Sha92"]
 tags = ["complexity", "interactive"]
+close_to = [{ math2 = "7PFQZJF1DX", wikidata = "Q1665886", wikipedia = "Interactive proof system", note = "Interactive proof systems; this is IP, the class of languages that have them." }]
 
 [[concept]]
 id = "mip"
+uid = "9ZV6DR"
 name = "MIP"
 kind = "class"
 acronyms = ["MIP"]
@@ -308,6 +356,7 @@ tags = ["complexity", "interactive"]
 
 [[concept]]
 id = "mip_star"
+uid = "1R9GY7"
 name = "MIP*"
 kind = "class"
 acronyms = ["MIP*"]
@@ -317,15 +366,18 @@ tags = ["complexity", "interactive", "quantum"]
 
 [[concept]]
 id = "pcp_class"
+uid = "8A4NG8"
 name = "PCP[O(log n), O(1)]"
 kind = "class"
 aliases = ["PCP[O(log n), O(1)]", "PCP(log n, 1)"]
 summary = "Languages with PCPs using O(log n) randomness and O(1) queries; equals NP by the PCP theorem."
 refs = ["AS98", "ALMSS98", "Din07"]
 tags = ["complexity", "interactive"]
+close_to = [{ math2 = "WJXX7H6B6V", wikidata = "Q1140200", wikipedia = "PCP theorem", note = "The theorem that this class equals NP." }]
 
 [[concept]]
 id = "szk"
+uid = "7T9ZTJ"
 name = "SZK"
 kind = "class"
 acronyms = ["SZK", "HVSZK"]
@@ -336,6 +388,7 @@ tags = ["complexity", "zk"]
 
 [[concept]]
 id = "niszk"
+uid = "91A6BX"
 name = "NISZK"
 kind = "class"
 acronyms = ["NISZK"]
@@ -345,6 +398,7 @@ tags = ["complexity", "zk"]
 
 [[concept]]
 id = "czk"
+uid = "2GCE06"
 name = "CZK"
 kind = "class"
 acronyms = ["CZK"]
@@ -356,6 +410,7 @@ tags = ["complexity", "zk"]
 # -------------------------------------------------------------------- quantum
 [[concept]]
 id = "bqp"
+uid = "7VXVVA"
 name = "BQP"
 kind = "class"
 acronyms = ["BQP"]
@@ -363,9 +418,11 @@ aliases = ["bounded-error quantum polynomial time"]
 summary = "Bounded-error quantum polynomial time. BPP ⊆ BQP ⊆ PP; contains factoring and discrete logarithms (Shor)."
 refs = ["BV97", "ADH97", "Sho97"]
 tags = ["complexity", "quantum"]
+same_as = { math2 = "VP21SFE7ZA", wikidata = "Q601325", wikipedia = "BQP" }
 
 [[concept]]
 id = "qma"
+uid = "991FCW"
 name = "QMA"
 kind = "class"
 acronyms = ["QMA"]
@@ -376,6 +433,7 @@ tags = ["complexity", "quantum"]
 
 [[concept]]
 id = "qip"
+uid = "6NW3G2"
 name = "QIP"
 kind = "class"
 acronyms = ["QIP"]
@@ -386,6 +444,7 @@ tags = ["complexity", "quantum"]
 # ---------------------------------------------------------------- computability
 [[concept]]
 id = "re"
+uid = "17R4SF"
 name = "RE"
 kind = "class"
 acronyms = ["RE"]
@@ -393,19 +452,23 @@ aliases = ["recursively enumerable", "computably enumerable", "semi-decidable"]
 summary = "Languages accepted (not necessarily decided) by Turing machines; the halting problem is RE-complete. Gödel's incompleteness and Turing's undecidability live here."
 refs = ["AB09"]
 tags = ["complexity", "computability"]
+same_as = { math2 = "67R1A5Y54R", wikidata = "Q1073063", wikipedia = "Recursively enumerable language" }
 
 [[concept]]
 id = "r_class"
+uid = "1B9WWC"
 name = "R (decidable)"
 kind = "class"
 aliases = ["decidable languages", "recursive languages", "computable languages"]
 summary = "Languages decided by Turing machines that halt on all inputs."
 refs = ["AB09"]
 tags = ["complexity", "computability"]
+same_as = { math2 = "P74SXXT7DX", wikidata = "Q1455907", wikipedia = "Recursive language" }
 
 # -------------------------------------------------------------------- TFNP
 [[concept]]
 id = "tfnp"
+uid = "24Y1JN"
 name = "TFNP"
 kind = "class"
 acronyms = ["TFNP"]
@@ -416,6 +479,7 @@ tags = ["complexity", "tfnp"]
 
 [[concept]]
 id = "ppad"
+uid = "1DMPGH"
 name = "PPAD"
 kind = "class"
 acronyms = ["PPAD"]
@@ -425,6 +489,7 @@ tags = ["complexity", "tfnp"]
 
 [[concept]]
 id = "pls"
+uid = "6H50JM"
 name = "PLS"
 kind = "class"
 acronyms = ["PLS"]
@@ -435,6 +500,7 @@ tags = ["complexity", "tfnp"]
 
 [[concept]]
 id = "cls"
+uid = "32HQMN"
 name = "CLS"
 kind = "class"
 acronyms = ["CLS"]
@@ -445,6 +511,7 @@ tags = ["complexity", "tfnp"]
 
 [[concept]]
 id = "ppp"
+uid = "6MKGPW"
 name = "PPP"
 kind = "class"
 acronyms = ["PPP"]
@@ -455,6 +522,7 @@ tags = ["complexity", "tfnp"]
 
 [[concept]]
 id = "ppa"
+uid = "51KYXN"
 name = "PPA"
 kind = "class"
 acronyms = ["PPA"]
@@ -465,6 +533,7 @@ tags = ["complexity", "tfnp"]
 # ------------------------------------------------------- Impagliazzo's worlds
 [[concept]]
 id = "algorithmica"
+uid = "2EENFZ"
 name = "Algorithmica"
 kind = "world"
 aliases = ["Algorithmica"]
@@ -474,6 +543,7 @@ tags = ["worlds"]
 
 [[concept]]
 id = "heuristica"
+uid = "11PT6A"
 name = "Heuristica"
 kind = "world"
 aliases = ["Heuristica"]
@@ -483,6 +553,7 @@ tags = ["worlds"]
 
 [[concept]]
 id = "pessiland"
+uid = "33X7DV"
 name = "Pessiland"
 kind = "world"
 aliases = ["Pessiland"]
@@ -492,6 +563,7 @@ tags = ["worlds"]
 
 [[concept]]
 id = "minicrypt"
+uid = "1M20BG"
 name = "Minicrypt"
 kind = "world"
 aliases = ["Minicrypt"]
@@ -501,6 +573,7 @@ tags = ["worlds"]
 
 [[concept]]
 id = "cryptomania"
+uid = "3ZV90V"
 name = "Cryptomania"
 kind = "world"
 aliases = ["Cryptomania"]
@@ -510,6 +583,7 @@ tags = ["worlds"]
 
 [[concept]]
 id = "obfustopia"
+uid = "58ZGHW"
 name = "Obfustopia"
 kind = "world"
 aliases = ["Obfustopia"]
@@ -520,6 +594,7 @@ tags = ["worlds"]
 # -------------------------------------------------------------------- problems
 [[concept]]
 id = "sat"
+uid = "66TB54"
 name = "Boolean satisfiability"
 kind = "problem"
 aliases = ["Boolean satisfiability", "satisfiability problem", "3-SAT", "3SAT", "CNF-SAT", "circuit satisfiability", "CircuitSAT"]
@@ -527,9 +602,22 @@ acronyms = ["SAT"]
 summary = "Deciding whether a Boolean formula has a satisfying assignment; the first NP-complete problem."
 refs = ["Coo71", "Lev73"]
 tags = ["complexity", "np-complete"]
+same_as = { math2 = "3QKF32ZAKN", wikidata = "Q875276", wikipedia = "Boolean satisfiability problem" }
+
+[[concept]]
+id = "cvp"
+uid = "693M9Z"
+name = "Closest vector problem"
+kind = "problem"
+aliases = ["closest vector problem", "closest-vector problem"]
+acronyms = ["CVP"]
+summary = "Given a lattice basis and a target point, find a lattice point closest to the target. NP-hard to solve exactly (van Emde Boas) and to approximate within any constant factor; the approximate lattice problems on which lattice-based cryptography rests are believed hard, not known to be NP-hard."
+refs = ["vEB81", "ABSS97"]
+tags = ["complexity", "lattices"]
 
 [[concept]]
 id = "graph_isomorphism"
+uid = "4HRYZS"
 name = "Graph isomorphism"
 kind = "problem"
 aliases = ["graph isomorphism", "graph non-isomorphism"]
@@ -537,9 +625,11 @@ acronyms = ["GI", "GNI"]
 summary = "In NP ∩ coAM and in SZK; solvable in quasi-polynomial time (Babai). Not NP-complete unless PH collapses."
 refs = ["Bab16", "BHZ87", "GMW91"]
 tags = ["complexity"]
+same_as = { math2 = "45DQMP5980", wikidata = "Q3738036", wikipedia = "Graph isomorphism problem" }
 
 [[concept]]
 id = "primes"
+uid = "9ESVN7"
 name = "Primality testing"
 kind = "problem"
 aliases = ["primality testing", "primality test", "PRIMES is in P"]
@@ -547,9 +637,11 @@ acronyms = ["PRIMES"]
 summary = "Deciding whether n is prime; in P (Agrawal-Kayal-Saxena)."
 refs = ["AKS04"]
 tags = ["complexity", "number-theory"]
+close_to = [{ math2 = "0EGJZHZ02C", wikidata = "Q829546", wikipedia = "Primality test", note = "Algorithms that test whether a number is prime; this is the decision problem PRIMES." }]
 
 [[concept]]
 id = "statistical_difference"
+uid = "4XT95K"
 name = "Statistical Difference"
 kind = "problem"
 aliases = ["statistical difference", "entropy difference"]
@@ -559,6 +651,7 @@ tags = ["complexity", "zk"]
 
 [[concept]]
 id = "mcsp"
+uid = "95JZY8"
 name = "Minimum circuit size problem"
 kind = "problem"
 aliases = ["minimum circuit size problem"]

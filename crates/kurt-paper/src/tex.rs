@@ -36,6 +36,7 @@ pub fn structure_of(doc: &TexDoc) -> (Structure, Vec<Anchor>) {
             title: s.title.clone(),
             page: 0,
             level: s.level.max(1),
+            order: 0,
             anchor: Some(anchor(&s.loc)),
         })
         .collect();
@@ -51,6 +52,7 @@ pub fn structure_of(doc: &TexDoc) -> (Structure, Vec<Anchor>) {
                 number: st.number.clone(),
                 title: st.title.clone(),
                 page: 0,
+                order: 0,
                 section: st.section.clone(),
                 statement: kurt_kb::normalize(&st.text),
                 proof: proof.map(|p| ProofBlock {

@@ -1,0 +1,44 @@
+%PDF-1.5
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R /Annots [6 0 R 7 0 R 8 0 R] >>
+endobj
+4 0 obj
+<< /Length 121 >>
+stream
+BT /F1 12 Tf 72 700 Td (See Theorem 3.2 of the paper.) Tj 0 -40 Td (And the source.) Tj 0 -40 Td (And the archive.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Link /Rect [96 696 166 712] /Border [0 0 0] /A << /S /GoToR /F (paper.pdf) /D [1 /Fit] >> >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Link /Rect [94 656 170 672] /Border [0 0 0] /A << /S /URI /URI (paper.tex) >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Link /Rect [94 616 170 632] /Border [0 0 0] /A << /S /URI /URI (https://example.org/x) >> >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000269 00000 n 
+0000000441 00000 n 
+0000000511 00000 n 
+0000000645 00000 n 
+0000000767 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+901
+%%EOF

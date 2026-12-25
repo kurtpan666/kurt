@@ -1,11 +1,16 @@
 //! `kurt`: the command line of Kurt, a cryptographic research assistant.
 
+mod explain;
+mod mcp;
+mod show;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand};
-use kurt_kb::{KnowledgeBase, reason};
+use kurt_kb::KnowledgeBase;
+use show::{Page, say};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -30,11 +35,15 @@ enum Command {
     /// Ask a question in English or as a Kurt Logic query.
     Ask {
         question: String,
-        /// A hypothesis, e.g. `holds(io)` or `subset(np, bpp)` (repeatable).
+        /// A hypothesis, e.g. `"P = NP"` or `holds(io)` (repeatable).
         #[arg(long = "assume", short = 'a')]
         assume: Vec<String>,
         #[arg(long, default_value_t = 20)]
         limit: usize,
+        /// Say what each answer rests on: the results and hypotheses it
+        /// cannot do without.
+        #[arg(long)]
+        evidence: bool,
         /// Print the full JSON response (certificates included).
         #[arg(long)]
         json: bool,
@@ -42,6 +51,7 @@ enum Command {
     /// Export the certificate of a derivable atom to a proof assistant.
     Export {
         atom: String,
+        /// A hypothesis, e.g. `"P = NP"` or `holds(io)` (repeatable).
         #[arg(long = "assume", short = 'a')]
         assume: Vec<String>,
         /// coq, lean or isabelle.
@@ -56,9 +66,16 @@ enum Command {
     /// Analyse a paper: a PDF or its LaTeX source.
     Analyze {
         paper: PathBuf,
+        /// Read one statement closely, e.g. `"Theorem 3.2"`: what it rests
+        /// on, and its proof sentence by sentence.
+        #[arg(long)]
+        read: Option<String>,
         #[arg(long)]
         json: bool,
     },
+    /// Have Claude explain the main proof of a paper, in a LaTeX file beside
+    /// it. Costs money, and says first how much.
+    Explain(explain::Options),
     /// Check game-hopping proofs written in the `.hop` language.
     Games {
         file: PathBuf,
@@ -96,6 +113,10 @@ enum Command {
         #[command(subcommand)]
         command: KbCommand,
     },
+    /// Serve Kurt to an AI agent of your own, such as Claude Code, over the
+    /// Model Context Protocol on stdin and stdout. Its tools only read: the
+    /// knowledge base, papers on this computer and the library.
+    Mcp,
 }
 
 #[derive(Subcommand, Debug)]
@@ -107,19 +128,49 @@ enum CorpusCommand {
         /// Fill in abstracts from arXiv and ePrint landing pages.
         #[arg(long)]
         enrich: bool,
-        /// The SNARK Express API origin (found from the site when omitted).
+        /// Another address of the SNARK Express API, e.g. a local server.
         #[arg(long, env = "KURT_SNARK_EXPRESS_API")]
         api: Option<String>,
     },
-    /// Search the corpus.
+    /// Search the corpus; without words, list it. The last word may be
+    /// unfinished, and "quoted words" must occur as they stand.
     Search {
+        #[arg(default_value = "")]
         query: String,
         #[arg(long)]
         area: Option<String>,
         #[arg(long)]
         topic: Option<String>,
+        /// A tag of SNARK Express; papers under narrower tags count.
+        #[arg(long)]
+        tag: Option<String>,
+        /// A venue ("CRYPTO 2025") or all its years ("CRYPTO").
+        #[arg(long)]
+        venue: Option<String>,
+        #[arg(long)]
+        author: Option<String>,
+        /// broken, repaired, superseded, questioned, discussed, undiscussed or bibliography.
+        #[arg(long, value_parser = word::<kurt_corpus::Show>)]
+        show: Option<kurt_corpus::Show>,
+        /// relevance, newest, oldest, hot, added, active or top.
+        #[arg(long, value_parser = word::<kurt_corpus::Sort>, default_value = "relevance")]
+        sort: kurt_corpus::Sort,
         #[arg(long, default_value_t = 10)]
         limit: usize,
+    },
+    /// Show a paper, named by a link, an ePrint number, an arXiv identifier or `#123` on SNARK Express.
+    Show {
+        paper: String,
+        /// Also read its discussion on SNARK Express.
+        #[arg(long)]
+        comments: bool,
+    },
+    /// Print the BibTeX entry of a paper.
+    Cite { paper: String },
+    /// Papers broken and not repaired, and questions nobody has answered.
+    Open {
+        #[arg(long)]
+        tag: Option<String>,
     },
     /// Import a saved feed, API response or page.
     Import { file: PathBuf },
@@ -133,8 +184,36 @@ enum KbCommand {
     Stats,
     /// Consistency and hygiene checks.
     Lint,
-    /// Everything known about a concept.
+    /// Everything known about a concept. Give its name, acronym, symbol or
+    /// ID (`895FM5`, `kurt://concept/895FM5`), or its entry in Math 2.0,
+    /// Wikidata or the English Wikipedia.
     Concept { id: String },
+    /// Fresh concept IDs, never given before.
+    Mint {
+        /// How many.
+        #[arg(default_value_t = 1)]
+        count: usize,
+        /// For concepts of Kurt's own knowledge base (kb/) rather than of
+        /// yours (those begin with 0).
+        #[arg(long)]
+        kurt: bool,
+    },
+    /// The ID of every concept, with its symbol, name and entries in other
+    /// systems.
+    Ids {
+        /// As JSON.
+        #[arg(long)]
+        json: bool,
+        /// Instead, check that nothing given in this earlier register
+        /// (`kb/ids.toml`) is taken away or moved; fail if something is.
+        #[arg(long, value_name = "FILE")]
+        kept: Option<PathBuf>,
+    },
+}
+
+/// Reads the name of a variant as the API spells it.
+fn word<T: serde::de::DeserializeOwned>(s: &str) -> Result<T, String> {
+    serde_json::from_value(serde_json::Value::String(s.to_lowercase())).map_err(|e| e.to_string())
 }
 
 fn data_dir(cli: &Cli) -> PathBuf {
@@ -165,7 +244,21 @@ fn load_kb(cli: &Cli) -> anyhow::Result<KnowledgeBase> {
     })
 }
 
+/// `kurt … | head` closes the pipe when it has read enough, which is no
+/// error.
+fn stop_with_the_reader() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        let text = panic.payload().downcast_ref::<String>().map_or("", String::as_str);
+        if text.starts_with("failed printing to stdout") && text.contains("Broken pipe") {
+            std::process::exit(0);
+        }
+        usual(panic);
+    }));
+}
+
 fn main() -> anyhow::Result<()> {
+    stop_with_the_reader();
     let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -173,85 +266,41 @@ fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "kurt=info,kurt_engine=info".into()),
         )
         .with_target(false)
+        // The answers go to stdout; for `kurt mcp` nothing else may.
+        .with_writer(std::io::stderr)
         .init();
     let command = &cli.command;
     match command {
-        Command::Ask { question, assume, limit, json } => ask(&cli, question, assume, *limit, *json),
+        Command::Ask { question, assume, limit, evidence, json } => {
+            ask(&cli, question, assume, *limit, *evidence, *json)
+        }
         Command::Export { atom, assume, target, run } => export(&cli, atom, assume, target, *run),
         Command::Check { certificate } => check(&cli, certificate),
-        Command::Analyze { paper, json } => analyze(&cli, paper, *json),
+        Command::Analyze { paper, read, json } => analyze(&cli, paper, read.as_deref(), *json),
+        Command::Explain(options) => explain::run(options, &load_kb(&cli)?, &data_dir(&cli)),
         Command::Games { file, json, easycrypt, smt } => games(file, *json, *easycrypt, *smt),
         Command::Protocol { file, out, run } => protocol(file, out.as_deref(), *run),
         Command::Tools { json } => tools(*json),
         Command::Corpus { command } => corpus(&cli, command),
         Command::Kb { command } => kb(&cli, command),
+        Command::Mcp => mcp::serve(cli.kb.clone(), data_dir(&cli)),
     }
 }
 
-fn print_proof(p: &reason::Proof, indent: &str) {
-    let status = if p.verified {
-        let digest = p.kernel.as_ref().map(|k| k.digest.clone()).unwrap_or_default();
-        format!("kernel-checked, certificate {}", &digest[..digest.len().min(16)])
-    } else {
-        format!("NOT VERIFIED: {}", p.error.clone().unwrap_or_default())
-    };
-    println!("{indent}{} [{status}{}]", p.pretty, if p.conditional { ", conditional on the hypotheses" } else { "" });
-    for line in p.text.lines() {
-        println!("{indent}  {line}");
-    }
-    if !p.citations.is_empty() {
-        println!("{indent}  sources: {}", p.citations.join(", "));
-    }
-}
-
-fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, json: bool) -> anyhow::Result<()> {
+fn ask(cli: &Cli, question: &str, assume: &[String], limit: usize, evidence: bool, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
-    let interp = kurt_kb::nl::interpret(&kb, question);
-    let Some(query) = interp.query.clone() else {
-        bail!("could not read the question ({}); try a Kurt Logic query such as `implies(owf, X)`", interp.reading);
-    };
-    let mut hyps = assume.to_vec();
-    hyps.extend(interp.hypotheses.iter().cloned());
-    let r = reason::ask(&kb, &query, &hyps, limit)?;
-    if json {
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "interpretation": interp, "response": r }))?);
-        return Ok(());
-    }
-    println!("Read as: {}", interp.reading);
-    println!("Query:   {query}");
-    if !hyps.is_empty() {
-        println!("Assuming: {}", hyps.join(", "));
-    }
-    for c in &r.contradictions {
-        println!("\nThe hypotheses are inconsistent with the knowledge base:");
-        print_proof(c, "  ");
-    }
-    if r.answers.is_empty() {
-        println!("\nNo derivation.");
-        if let Some(w) = &r.why_not {
-            println!("{}", serde_json::to_string_pretty(w)?);
-        }
-        return Ok(());
-    }
-    println!();
-    for (i, a) in r.answers.iter().enumerate() {
-        let b: Vec<String> = a.bindings.iter().map(|(v, b)| format!("{v} = {}", b.label)).collect();
-        println!("{}. {}", i + 1, if b.is_empty() { "yes".to_string() } else { b.join(", ") });
-        for p in &a.proofs {
-            print_proof(p, "   ");
-        }
-    }
-    if r.truncated {
-        println!("(more answers exist; raise --limit)");
-    }
-    Ok(())
+    let mut o = Page::default();
+    let q = show::Question { text: question, assume, limit, evidence, json };
+    let done = show::answer(&mut o, &kb, &data_dir(cli).join("corpus.json"), &q);
+    o.print();
+    done
 }
 
 fn export(cli: &Cli, atom: &str, assume: &[String], target: &str, run: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let target: kurt_formal::Target = serde_json::from_value(serde_json::Value::String(target.to_lowercase()))
         .context("target is coq, lean or isabelle")?;
-    let hyps = reason::parse_hypotheses(assume)?;
+    let hyps = show::assumptions(&kb, assume)?;
     let model = kb.model_with(&hyps)?;
     let goal = kurt_kernel::Term::parse(atom).map_err(|e| anyhow::anyhow!("{e}"))?;
     let id = model.lookup(&goal).with_context(|| format!("`{atom}` is not derivable"))?;
@@ -285,79 +334,20 @@ fn check(cli: &Cli, path: &Path) -> anyhow::Result<()> {
     }
 }
 
-fn analyze(cli: &Cli, paper: &Path, json: bool) -> anyhow::Result<()> {
+fn analyze(cli: &Cli, paper: &Path, read: Option<&str>, json: bool) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
-    let is_tex = paper.extension().is_some_and(|e| e == "tex");
-    let a = if is_tex {
-        // Included files are looked up next to the document.
-        let dir = paper.parent().map(Path::to_path_buf).unwrap_or_default();
-        let name = paper.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let load = |p: &str| std::fs::read_to_string(dir.join(p)).ok();
-        let text = load(&name).with_context(|| format!("reading {}", paper.display()))?;
-        let doc = kurt_tex::parse(&name, &text, &load);
-        for d in &doc.diagnostics {
-            eprintln!("{}:{}: {}", doc.files[d.loc.file as usize], d.loc.line, d.message);
+    let (a, is_tex) = show::read_paper(&kb, paper)?;
+    let mut o = Page::default();
+    let done = match read {
+        Some(name) => show::statement(&mut o, &a, name, json),
+        None if json => serde_json::to_string_pretty(&a).map(|text| say!(o, "{text}")).map_err(Into::into),
+        None => {
+            show::analysis(&mut o, &a, is_tex, "with --read \"Theorem 1\"");
+            Ok(())
         }
-        kurt_paper::analyze_tex(&kb, &doc, &kurt_paper::paper_id(text.as_bytes()))
-    } else {
-        let bytes = std::fs::read(paper).with_context(|| format!("reading {}", paper.display()))?;
-        let text = kurt_paper::extract(&bytes)?;
-        kurt_paper::analyze(&kb, &text, &kurt_paper::paper_id(&bytes))
     };
-    if json {
-        println!("{}", serde_json::to_string_pretty(&a)?);
-        return Ok(());
-    }
-    println!("{}\n{}", a.title, a.authors.join(", "));
-    if is_tex {
-        println!("{} words, read from the LaTeX source", a.words);
-    } else {
-        println!("{} pages, {} words, text by {}", a.pages, a.words, a.extraction);
-    }
-    println!("\nStructure: {} sections, {} numbered statements", a.sections.len(), a.elements.len());
-    for e in &a.elements {
-        let place = match &e.element.anchor {
-            Some(at) => format!("line {}", at.line),
-            None => format!("p. {}", e.element.page),
-        };
-        println!("  {} ({place}){}", e.heading, if e.element.proof.is_some() { "" } else { "  [no proof found]" });
-    }
-    println!("\nConcepts:");
-    for c in a.concepts.iter().take(25) {
-        println!("  {} ({}) x{}", c.name, c.kind.as_str(), c.count);
-    }
-    if !a.claims.is_empty() {
-        println!("\nClaims checked against the knowledge base:");
-        for c in &a.claims {
-            for k in &c.checks {
-                println!("  {}: {} -> {}: {:?}. {}", c.claim.element, k.source, k.target, k.status, k.note);
-            }
-        }
-    }
-    if !a.game_sketches.is_empty() {
-        println!("\nSequences of games:");
-        for g in &a.game_sketches {
-            let verdict = match &g.check {
-                Some(c) => match c.claim_holds {
-                    Some(true) => format!("the hops add up to {}, which the claimed bound covers", c.derived),
-                    Some(false) => format!("the hops add up to {}, which the claimed bound does NOT cover", c.derived),
-                    None => format!("the hops add up to {}", c.derived),
-                },
-                None => "not every hop could be read".to_string(),
-            };
-            println!("  {}: {} ({} of {} hops read); {verdict}", g.element, g.games.join(" -> "), g.hops_read, g.hops);
-        }
-    }
-    if !a.advice.is_empty() {
-        println!("\nAdvice:");
-        for x in &a.advice {
-            println!("  [{:?}] {}: {}", x.severity, x.title, x.text);
-        }
-    }
-    for w in &a.warnings {
-        println!("warning: {w}");
-    }
-    Ok(())
+    o.print();
+    done
 }
 
 fn games(file: &Path, json: bool, easycrypt: bool, smt: bool) -> anyhow::Result<()> {
@@ -372,12 +362,34 @@ fn games(file: &Path, json: bool, easycrypt: bool, smt: bool) -> anyhow::Result<
         println!("{}{}", r.name, r.title.as_ref().map(|t| format!(": {t}")).unwrap_or_default());
         println!("  chain: {}", r.chain.join(" -> "));
         println!("  advantage <= {}", r.derived);
-        println!("  {}", serde_json::to_string(&r.negligibility)?);
+        println!(
+            "  {}",
+            match r.negligibility {
+                kurt_games::Negligibility::Negligible => "negligible",
+                kurt_games::Negligibility::Conditional => "negligible only under sub-exponential hardness",
+                kurt_games::Negligibility::NotNegligible => "not negligible",
+            }
+        );
         if let Some(c) = &r.claim {
-            println!("  claim: {}", serde_json::to_string(c)?);
+            let rest = c.residual.as_deref().map(|x| format!(", short of {x}")).unwrap_or_default();
+            println!("  claim {}: {}{rest}", c.claim, if c.holds { "holds" } else { "NOT shown" });
+        }
+        if !r.planted.is_empty() {
+            let noticed = r.planted.iter().filter(|p| p.noticed).count();
+            println!("  planted errors: {noticed} of {} noticed", r.planted.len());
+            for p in r.planted.iter().filter(|p| !p.noticed) {
+                println!("    line {}: {}: {}", p.line, p.error, p.meaning.as_deref().unwrap_or("unnoticed"));
+            }
+        }
+        if let Some(m) = &r.margins {
+            print_margins(m);
         }
         if let Some(c) = &r.concrete {
-            println!("  concrete security: {:.1} bits", c.security_bits);
+            println!("  at the numbers given the bound is 2^{:.1}", c.log2_bound);
+        }
+        println!("  still to be proved:");
+        for s in &r.steps {
+            println!("    line {}: {}", s.line, s.lemma);
         }
         for w in &r.warnings {
             println!("  warning: {w}");
@@ -390,6 +402,29 @@ fn games(file: &Path, json: bool, easycrypt: bool, smt: bool) -> anyhow::Result<
         }
     }
     Ok(())
+}
+
+fn print_margins(m: &kurt_games::Margins) {
+    match (m.level, m.margin) {
+        (Some(l), Some(d)) => println!("  level: {l:.1} bits, {:+.1} against the target of {}", d, m.target),
+        _ => println!("  level: no amount of work helps the attacker"),
+    }
+    for t in &m.terms {
+        let on = if t.problems.is_empty() { "search".to_string() } else { t.problems.join(", ") };
+        let loss = t.loss.map(|l| format!(", loses {l:.1} bits")).unwrap_or_default();
+        let place = if t.binds { "decides the level".to_string() } else { format!("{:.1} bits to spare", t.reserve) };
+        println!("    {:6.1}  {} ({on}{loss}): {place}", t.level, t.term);
+    }
+    if let Some(e) = m.online {
+        println!("  online error: 2^{e:.1}, however much the attacker computes");
+    }
+    for n in &m.needs {
+        let what = if n.problem { format!("the price of {}", n.name) } else { n.name.clone() };
+        println!("  to reach the target: {what} from {} to {}", n.now, n.needed);
+    }
+    for t in &m.stuck {
+        println!("  no parameter of the proof makes {t} small enough");
+    }
 }
 
 fn protocol(file: &Path, out: Option<&Path>, run: bool) -> anyhow::Result<()> {
@@ -456,7 +491,7 @@ fn tools(json: bool) -> anyhow::Result<()> {
 fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
     let kb = load_kb(cli)?;
     let path = data_dir(cli).join("corpus.json");
-    let mut c = kurt_corpus::Corpus::open(&path, &kb)?;
+    let mut c = show::library(&path, &kb);
     match cmd {
         CorpusCommand::Sync { url, enrich, api } => {
             let f = kurt_corpus::default_fetcher(Duration::from_secs(30));
@@ -473,33 +508,60 @@ fn corpus(cli: &Cli, cmd: &CorpusCommand) -> anyhow::Result<()> {
                 };
                 println!("  {} : {what}", a.url);
             }
-            let stats = c.merge(s.papers.clone());
-            c.annotate(&kb);
+            let stats = c.apply(&kb, &s);
             c.save(&path)?;
             println!("{}", s.summary());
-            println!("{} added, {} updated; the corpus has {} papers", stats.added, stats.updated, c.len());
+            for w in &s.warnings {
+                println!("incomplete: {w}");
+            }
+            println!(
+                "{} added, {} updated, {} removed; the corpus has {} papers",
+                stats.added,
+                stats.updated,
+                stats.removed,
+                c.len()
+            );
+            if s.papers.is_empty() {
+                bail!("nothing was received");
+            }
         }
-        CorpusCommand::Search { query, area, topic, limit } => {
+        CorpusCommand::Search { query, area, topic, tag, venue, author, show, sort, limit } => {
             let q = kurt_corpus::SearchQuery {
                 q: query.clone(),
                 area: area.clone(),
                 topic: topic.clone(),
+                tag: tag.clone(),
+                venue: venue.clone(),
+                author: author.clone(),
+                show: *show,
+                sort: *sort,
                 limit: Some(*limit),
                 ..Default::default()
             };
-            let r = c.search(Some(&kb), &q);
-            println!("{} results", r.total);
-            for h in r.hits {
-                let p = &h.paper;
-                println!(
-                    "{:7.2}  {} ({})\n         {}\n         {}",
-                    h.score,
-                    p.title,
-                    p.date.as_deref().unwrap_or("?"),
-                    p.authors.join(", "),
-                    p.url.as_deref().unwrap_or(&p.id)
-                );
+            let mut o = Page::default();
+            show::found(&mut o, &c.search(Some(&kb), &q), 0);
+            o.print();
+        }
+        CorpusCommand::Show { paper, comments } => {
+            let p = c.resolve(paper).with_context(|| format!("no paper `{paper}` in the corpus"))?;
+            let mut o = Page::default();
+            show::paper_page(&mut o, &c, p);
+            if let (true, Some(n)) = (*comments, p.snark_express_id) {
+                let f = kurt_corpus::default_fetcher(Duration::from_secs(20));
+                let api = kurt_corpus::snarkexpress::api_from_env();
+                say!(o);
+                show::comments(&mut o, &kurt_corpus::snarkexpress::discussion(f.as_ref(), api.as_deref(), n)?, "");
             }
+            o.print();
+        }
+        CorpusCommand::Cite { paper } => {
+            let p = c.resolve(paper).with_context(|| format!("no paper `{paper}` in the corpus"))?;
+            println!("{}", kurt_corpus::bibtex::entry(p, &kurt_corpus::bibtex::suggest_key(p, |_| false)));
+        }
+        CorpusCommand::Open { tag } => {
+            let mut o = Page::default();
+            show::open_problems(&mut o, &c, tag.as_deref());
+            o.print();
         }
         CorpusCommand::Import { file } => {
             let text = std::fs::read_to_string(file)?;
@@ -531,14 +593,43 @@ fn kb(cli: &Cli, cmd: &KbCommand) -> anyhow::Result<()> {
             println!("{} issues", issues.len());
         }
         KbCommand::Concept { id } => {
-            let card = kurt_kb::maps::concept_card(&kb, id).with_context(|| format!("no concept `{id}`"))?;
-            println!("{} ({})\n{}\n", card.concept.name, card.concept.kind.as_str(), card.concept.summary);
-            for (pred, facts) in &card.facts {
-                println!("{pred}:");
-                for f in facts {
-                    println!("  {}{}", f.text, if f.direct { "" } else { "  (derived)" });
-                }
+            let mut o = Page::default();
+            let done = show::find_concept(&mut o, &kb, id);
+            o.print();
+            done?;
+        }
+        KbCommand::Mint { count, kurt } => {
+            let mut minted: Vec<String> = Vec::new();
+            for _ in 0..*count {
+                let id = kurt_kb::ids::mint(!kurt, |id| kb.uid_taken(id) || minted.iter().any(|m| m == id));
+                println!("{id}");
+                minted.push(id);
             }
+        }
+        KbCommand::Ids { kept: Some(file), .. } => {
+            let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+            let before = kurt_kb::Register::from_toml(&text).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
+            let taken = kb.register().taken_away(&before);
+            for t in &taken {
+                eprintln!("{t}");
+            }
+            if !taken.is_empty() {
+                bail!(
+                    "{} of what the register gave before is taken away or moved: an ID is given once, never \
+                     changed and never given again; retire a concept's ID under [[retired]] instead",
+                    taken.len()
+                );
+            }
+            println!(
+                "All {} IDs given before are still given to the same concepts, and the {} retired are still retired.",
+                before.given.len(),
+                before.retired.len()
+            );
+        }
+        KbCommand::Ids { json, kept: None } => {
+            let mut o = Page::default();
+            show::ids(&mut o, &kb, *json)?;
+            o.print();
         }
     }
     Ok(())

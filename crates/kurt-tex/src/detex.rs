@@ -5,7 +5,8 @@
 //! their keys, and mathematics by a compact Unicode rendering (`2^{-λ}`,
 //! `Adv ≤ q/2^n`). User macros are expanded.
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 
 use crate::lex::{Kind, Token, lex};
 
@@ -33,7 +34,71 @@ pub struct Context {
     pub labels: HashMap<String, LabelText>,
 }
 
-const MAX_DEPTH: u8 = 12;
+/// Groups, arguments and macros within one another that are followed. What is
+/// deeper is left as it is written.
+const MAX_LEVEL: u16 = 100;
+/// The characters macros may write in one conversion, besides sixteen for
+/// each character of the source. A macro of macros of macros can stand for
+/// more than fits anywhere.
+const ALLOWANCE: usize = 1 << 16;
+
+/// Where a conversion stands: how deep it is, which macros it is writing
+/// out, and how much more they may write.
+#[derive(Clone, Copy)]
+struct At<'a> {
+    level: u16,
+    within: Option<(&'a str, &'a At<'a>)>,
+    left: &'a Cell<usize>,
+}
+
+impl<'a> At<'a> {
+    fn top(left: &'a Cell<usize>) -> At<'a> {
+        At { level: 0, within: None, left }
+    }
+
+    /// One level further in, unless that is too deep.
+    fn deeper(self) -> Option<At<'a>> {
+        (self.level < MAX_LEVEL).then_some(At { level: self.level + 1, ..self })
+    }
+
+    /// Whether the macro may be written out here. One that stands for itself,
+    /// as while it is being typed, never comes to an end; one that is used in
+    /// its own argument, as in `\abs{\abs{x}}`, does.
+    fn may_expand(&self, name: &str, ctx: &Context) -> bool {
+        let mut outer = self.within;
+        while let Some((x, at)) = outer {
+            if x == name {
+                return self.left.get() > 0 && !stands_for_itself(name, ctx);
+            }
+            outer = at.within;
+        }
+        self.left.get() > 0
+    }
+}
+
+/// Whether a macro occurs in what it stands for, itself or through others.
+fn stands_for_itself(name: &str, ctx: &Context) -> bool {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut open = vec![name];
+    while let Some(m) = open.pop().and_then(|n| ctx.macros.get(n)) {
+        for t in lex(&m.body) {
+            let Kind::Cmd(x) = t.kind else { continue };
+            let x = x.trim_end_matches('*');
+            if x == name {
+                return true;
+            }
+            if ctx.macros.contains_key(x) && seen.insert(x) {
+                open.push(x);
+            }
+        }
+    }
+    false
+}
+
+/// What macros may write when `source` characters are converted.
+fn allowance(source: usize) -> Cell<usize> {
+    Cell::new(ALLOWANCE + 16 * source)
+}
 
 /// Index of the token closing the group opened at `open`, or the slice end.
 pub fn matching_close(toks: &[Token<'_>], open: usize) -> usize {
@@ -128,24 +193,139 @@ pub fn source<'a>(src: &'a str, toks: &[Token<'_>], r: &std::ops::Range<usize>) 
 /// Converts LaTeX source to plain text.
 pub fn detex(src: &str, ctx: &Context) -> String {
     let toks = lex(src);
-    let mut out = String::with_capacity(src.len());
-    text_mode(src, &toks, 0..toks.len(), ctx, 0, &mut out);
-    tidy(&out)
+    detex_tokens(src, &toks, 0..toks.len(), ctx)
 }
 
 /// Converts the tokens `range` of `src`.
 pub fn detex_tokens(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: &Context) -> String {
     let mut out = String::with_capacity(64);
-    text_mode(src, toks, range, ctx, 0, &mut out);
-    tidy(&out)
+    let left = allowance(source(src, toks, &(range.start..range.end.min(toks.len()))).len());
+    text_mode(src, toks, range, ctx, At::top(&left), &mut out);
+    tidy(&settle(out))
 }
 
 /// Converts mathematics (the inside of `$...$`).
 pub fn detex_math(src: &str, ctx: &Context) -> String {
     let toks = lex(src);
     let mut out = String::new();
-    math_mode(src, &toks, 0..toks.len(), ctx, 0, &mut out);
-    tidy(&out)
+    math_mode(src, &toks, 0..toks.len(), ctx, At::top(&allowance(src.len())), &mut out);
+    tidy(&settle(out))
+}
+
+/// Text that may carry some LaTeX, the way titles, abstracts and comments on
+/// the web do: formulas become Unicode with `^{…}` and `_{…}`, the usual text
+/// commands give way to what they say, and the rest stays as it is. Unlike
+/// [`detex`], nothing is taken for a comment, a parameter or an alignment.
+pub fn readable(s: &str) -> String {
+    readable_at(s, 0)
+}
+
+fn readable_at(s: &str, level: u16) -> String {
+    if level > MAX_LEVEL || !s.contains(['\\', '$', '`']) {
+        return s.to_string();
+    }
+    let ctx = Context::default();
+    let mut out = String::with_capacity(s.len());
+    let mut quoted = false;
+    let mut rest = s;
+    while let Some(at) = rest.find(['\\', '$', '`', '~']) {
+        let (before, here) = rest.split_at(at);
+        out.push_str(before);
+        rest = if let Some((inner, after)) = formula(here) {
+            out.push_str(&detex_math(inner, &ctx));
+            after
+        } else if let Some(after) = here.strip_prefix("``") {
+            quoted = true;
+            out.push('“');
+            after
+        } else if let Some(after) = here.strip_prefix('\\') {
+            command(after, &ctx, level, &mut out)
+        } else {
+            let (sign, after) = here.split_at(1);
+            // A tie between two words; before a number it means "about".
+            let tie = sign == "~" && out.ends_with(|c: char| !c.is_whitespace()) && !after.starts_with(' ');
+            out.push_str(if tie { " " } else { sign });
+            after
+        };
+    }
+    out.push_str(rest);
+    if quoted { out.replace("''", "”") } else { out }
+}
+
+/// The inside of the formula `s` starts with, and what follows it. A dollar
+/// sign that closes after a space or before a digit counts money.
+fn formula(s: &str) -> Option<(&str, &str)> {
+    for (open, close) in [("$$", "$$"), ("\\(", "\\)"), ("\\[", "\\]")] {
+        if let Some(r) = s.strip_prefix(open) {
+            let end = r.find(close)?;
+            return Some((&r[..end], &r[end + close.len()..]));
+        }
+    }
+    let r = s.strip_prefix('$')?;
+    let end = r.match_indices('$').map(|(i, _)| i).find(|&i| !r[..i].ends_with('\\'))?;
+    let (inner, after) = (&r[..end], &r[end + 1..]);
+    let money = inner.starts_with(char::is_whitespace) != inner.ends_with(char::is_whitespace)
+        || after.starts_with(|c: char| c.is_ascii_digit());
+    (!money && !inner.contains("\n\n")).then_some((inner, after))
+}
+
+/// The inside of the braces `s` starts with, and what follows them.
+fn braces(s: &str) -> Option<(&str, &str)> {
+    let mut depth = 0usize;
+    for (i, c) in s.char_indices() {
+        match c {
+            '{' => depth += 1,
+            _ if depth == 0 => return None,
+            '}' if depth == 1 => return Some((&s[1..i], &s[i + 1..])),
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Writes what a command outside a formula says, and returns what follows
+/// it; `s` starts after the backslash.
+fn command<'a>(s: &'a str, ctx: &Context, level: u16, out: &mut String) -> &'a str {
+    let end = s.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(s.len());
+    let (name, after) = s.split_at(end);
+    match s.chars().next() {
+        Some(c @ ('%' | '&' | '_' | '#' | '$' | '{' | '}')) => {
+            out.push(c);
+            return &s[1..];
+        }
+        // An accent, on the letter that follows or on the one in braces.
+        Some('\'' | '"' | '`' | '^' | '~') => {
+            let letter = match braces(&s[1..]) {
+                Some((inner, _)) => inner.len() + 2,
+                None => s[1..].chars().next().map_or(0, char::len_utf8),
+            };
+            let (accented, after) = s.split_at(1 + letter);
+            out.push_str(&detex(&format!("\\{accented}"), ctx));
+            return after;
+        }
+        _ => {}
+    }
+    let says = name.starts_with("text") || matches!(name, "emph" | "underline" | "url" | "mbox");
+    let font = name.starts_with("math") || name == "operatorname";
+    if (says || font)
+        && let Some((inner, rest)) = braces(after)
+    {
+        if says {
+            out.push_str(&readable_at(inner, level + 1));
+        } else {
+            out.push_str(&detex_math(&format!("\\{name}{{{inner}}}"), ctx));
+        }
+        return rest;
+    }
+    match math_symbol(name) {
+        Some(symbol) => out.push_str(symbol),
+        None => {
+            out.push('\\');
+            out.push_str(name);
+        }
+    }
+    after
 }
 
 /// Collapses whitespace and removes spaces before punctuation.
@@ -778,8 +958,16 @@ pub fn env_end(toks: &[Token<'_>], from: usize, end: usize, name: &str) -> usize
     end
 }
 
-fn text_mode(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: &Context, depth: u8, out: &mut String) {
+fn text_mode(
+    src: &str,
+    toks: &[Token<'_>],
+    range: std::ops::Range<usize>,
+    ctx: &Context,
+    at: At<'_>,
+    out: &mut String,
+) {
     let end = range.end.min(toks.len());
+    let Some(at) = at.deeper() else { return out.push_str(source(src, toks, &(range.start..end))) };
     let mut i = range.start;
     while i < end {
         let t = toks[i];
@@ -813,11 +1001,11 @@ fn text_mode(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: 
             Kind::Dollar | Kind::DoubleDollar | Kind::Cmd("(") | Kind::Cmd("[") => {
                 let (r, next) = math_region(toks, i, end);
                 out.push(' ');
-                math_mode(src, toks, r, ctx, depth, out);
+                math_mode(src, toks, r, ctx, at, out);
                 out.push(' ');
                 i = next;
             }
-            Kind::Cmd(name) => i = text_command(src, toks, i, end, name, ctx, depth, out),
+            Kind::Cmd(name) => i = text_command(src, toks, i, end, name, ctx, at, out),
         }
     }
 }
@@ -857,16 +1045,17 @@ fn text_command(
     end: usize,
     name: &str,
     ctx: &Context,
-    depth: u8,
+    at: At<'_>,
     out: &mut String,
 ) -> usize {
     let bare = name.trim_end_matches('*');
     if let Some(m) = ctx.macros.get(bare)
-        && depth < MAX_DEPTH
+        && at.may_expand(bare, ctx)
     {
         let (body, next) = expand_macro(src, toks, i + 1, m);
+        at.left.set(at.left.get().saturating_sub(body.len() + 1));
         let sub = lex(&body);
-        text_mode(&body, &sub, 0..sub.len(), ctx, depth + 1, out);
+        text_mode(&body, &sub, 0..sub.len(), ctx, At { within: Some((bare, &at)), ..at }, out);
         return next;
     }
     if is_cite_command(name) {
@@ -902,7 +1091,7 @@ fn text_command(
                     }
                     let stop = env_end(toks, next, end, env);
                     out.push(' ');
-                    math_mode(src, toks, next..stop, ctx, depth, out);
+                    math_mode(src, toks, next..stop, ctx, at, out);
                     out.push(' ');
                     return stop;
                 }
@@ -947,13 +1136,13 @@ fn text_command(
         "item" => {
             out.push_str("\n• ");
             if let Some((r, next)) = read_optional(toks, i + 1) {
-                text_mode(src, toks, r, ctx, depth, out);
+                text_mode(src, toks, r, ctx, at, out);
                 out.push(' ');
                 return next;
             }
             i + 1
         }
-        "frac" | "dfrac" | "tfrac" | "binom" | "sqrt" => math_command(src, toks, i, end, name, ctx, depth, out),
+        "frac" | "dfrac" | "tfrac" | "binom" | "sqrt" => math_command(src, toks, i, end, name, ctx, at, out),
         _ => {
             if let Some((_, n)) = SKIP_ARGS.iter().find(|(c, _)| *c == name) {
                 let mut k = i + 1;
@@ -1014,7 +1203,7 @@ fn text_command(
                     k = next;
                 }
                 if let Some((r, next)) = read_group(toks, k) {
-                    text_mode(src, toks, r, ctx, depth, out);
+                    text_mode(src, toks, r, ctx, at, out);
                     if matches!(bare, "section" | "subsection" | "subsubsection" | "chapter" | "caption" | "title") {
                         out.push_str(".\n\n");
                     } else if matches!(bare, "paragraph" | "subparagraph") {
@@ -1062,17 +1251,32 @@ fn split_math<'a>(toks: &[Token<'a>]) -> Vec<Token<'a>> {
     out
 }
 
-fn math_mode(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: &Context, depth: u8, out: &mut String) {
+fn math_mode(
+    src: &str,
+    toks: &[Token<'_>],
+    range: std::ops::Range<usize>,
+    ctx: &Context,
+    at: At<'_>,
+    out: &mut String,
+) {
     let end = range.end.min(toks.len());
     if range.start >= end {
         return;
     }
     let fine = split_math(&toks[range.start..end]);
-    math_fine(src, &fine, 0..fine.len(), ctx, depth, out);
+    math_fine(src, &fine, 0..fine.len(), ctx, at, out);
 }
 
-fn math_fine(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: &Context, depth: u8, out: &mut String) {
+fn math_fine(
+    src: &str,
+    toks: &[Token<'_>],
+    range: std::ops::Range<usize>,
+    ctx: &Context,
+    at: At<'_>,
+    out: &mut String,
+) {
     let end = range.end.min(toks.len());
+    let Some(at) = at.deeper() else { return out.push_str(source(src, toks, &(range.start..end))) };
     let mut i = range.start;
     while i < end {
         let t = toks[i];
@@ -1082,13 +1286,13 @@ fn math_fine(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: 
                 match s.chars().next() {
                     None => {}
                     Some(c) if c.is_whitespace() => out.push(' '),
-                    Some(c @ ('^' | '_')) => {
-                        out.push(c);
-                        if let Some((r, next)) = read_arg(toks, i).filter(|(_, next)| *next <= end) {
-                            script(src, toks, r, ctx, depth, out);
+                    Some(c @ ('^' | '_')) => match read_arg(toks, i).filter(|(_, next)| *next <= end) {
+                        Some((r, next)) => {
+                            script(c, &math_arg(src, toks, r, ctx, at), out);
                             i = next;
                         }
-                    }
+                        None => out.push(c),
+                    },
                     Some('&' | '~') => out.push(' '),
                     Some('\'') => out.push('′'),
                     Some(c) => out.push(c),
@@ -1106,7 +1310,7 @@ fn math_fine(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: 
             Kind::Open => {
                 // A bare group: keep the contents.
                 let close = matching_close(toks, i).min(end);
-                math_fine(src, toks, i + 1..close, ctx, depth, out);
+                math_fine(src, toks, i + 1..close, ctx, at, out);
                 i = close + 1;
             }
             Kind::Close => i += 1,
@@ -1119,31 +1323,66 @@ fn math_fine(src: &str, toks: &[Token<'_>], range: std::ops::Range<usize>, ctx: 
                 i += 1;
             }
             Kind::Dollar | Kind::DoubleDollar => i += 1,
-            Kind::Cmd(name) => i = math_command(src, toks, i, end, name, ctx, depth, out),
+            Kind::Cmd(name) => i = math_command(src, toks, i, end, name, ctx, at, out),
         }
     }
 }
 
 /// The text of one argument.
-fn math_arg(src: &str, toks: &[Token<'_>], r: std::ops::Range<usize>, ctx: &Context, depth: u8) -> String {
+fn math_arg(src: &str, toks: &[Token<'_>], r: std::ops::Range<usize>, ctx: &Context, at: At<'_>) -> String {
     let mut inner = String::new();
-    math_fine(src, toks, r, ctx, depth, &mut inner);
-    tidy(&inner)
+    math_fine(src, toks, r, ctx, at, &mut inner);
+    tidy(&settle(inner))
 }
 
 fn is_atom(s: &str) -> bool {
     s.chars().count() <= 1 || s.chars().all(|c| c.is_alphanumeric())
 }
 
-fn script(src: &str, toks: &[Token<'_>], r: std::ops::Range<usize>, ctx: &Context, depth: u8, out: &mut String) {
-    let inner = math_arg(src, toks, r, ctx, depth);
-    if is_atom(&inner) {
-        out.push_str(&inner);
+/// Stands after a script without braces until what follows it is known.
+const SCRIPT_END: char = '\u{E000}';
+
+/// Writes a script: letters and digits as they are, anything else in braces.
+/// Primes are raised by themselves, and an empty script is none.
+fn script(sign: char, inner: &str, out: &mut String) {
+    if inner.is_empty() {
+        return;
+    }
+    if sign == '^' && inner.chars().all(|c| c == '′') {
+        out.push_str(inner);
+        return;
+    }
+    out.push(sign);
+    if inner == "*" {
+        out.push('*');
+    } else if inner.chars().all(char::is_alphanumeric) {
+        out.push_str(inner);
+        out.push(SCRIPT_END);
     } else {
         out.push('{');
-        out.push_str(&inner);
+        out.push_str(inner);
         out.push('}');
     }
+}
+
+/// Puts braces around the scripts that would run into what follows them:
+/// `$n^2m$` is `n^{2}m`, and `$n^2 = m$` stays `n^2 = m`.
+fn settle(s: String) -> String {
+    if !s.contains(SCRIPT_END) {
+        return s;
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != SCRIPT_END {
+            out.push(c);
+        } else if chars.peek().is_some_and(|n| n.is_alphanumeric()) {
+            let run: usize = out.chars().rev().take_while(|c| c.is_alphanumeric()).map(char::len_utf8).sum();
+            out.insert(out.len() - run, '{');
+            out.push('}');
+        }
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1154,23 +1393,24 @@ fn math_command(
     end: usize,
     name: &str,
     ctx: &Context,
-    depth: u8,
+    at: At<'_>,
     out: &mut String,
 ) -> usize {
     let bare = name.trim_end_matches('*');
     if let Some(m) = ctx.macros.get(bare)
-        && depth < MAX_DEPTH
+        && at.may_expand(bare, ctx)
     {
         let (body, next) = expand_macro(src, toks, i + 1, m);
+        at.left.set(at.left.get().saturating_sub(body.len() + 1));
         let sub = lex(&body);
-        math_mode(&body, &sub, 0..sub.len(), ctx, depth + 1, out);
+        math_mode(&body, &sub, 0..sub.len(), ctx, At { within: Some((bare, &at)), ..at }, out);
         return next;
     }
     // An argument in parentheses unless it is a single atom.
     let group = |k: usize, out: &mut String| -> usize {
         match read_arg(toks, k).filter(|(_, next)| *next <= end) {
             Some((r, next)) => {
-                let inner = math_arg(src, toks, r, ctx, depth);
+                let inner = math_arg(src, toks, r, ctx, at);
                 if is_atom(&inner) {
                     out.push_str(&inner);
                 } else {
@@ -1186,7 +1426,7 @@ fn math_command(
     let plain = |k: usize, out: &mut String| -> usize {
         match read_arg(toks, k).filter(|(_, next)| *next <= end) {
             Some((r, next)) => {
-                math_fine(src, toks, r, ctx, depth, out);
+                math_fine(src, toks, r, ctx, at, out);
                 next
             }
             None => k,
@@ -1232,7 +1472,7 @@ fn math_command(
                 let inner = source(src, toks, &r);
                 let sub = lex(inner);
                 out.push(' ');
-                text_mode(inner, &sub, 0..sub.len(), ctx, depth, out);
+                text_mode(inner, &sub, 0..sub.len(), ctx, at, out);
                 out.push(' ');
                 return next;
             }
@@ -1275,7 +1515,7 @@ fn math_command(
             let mut k = i + 1;
             let mut note = String::new();
             if let Some((r, next)) = read_arg(toks, k) {
-                note = math_arg(src, toks, r, ctx, depth);
+                note = math_arg(src, toks, r, ctx, at);
                 k = next;
             }
             let k = plain(k, out);
@@ -1291,7 +1531,7 @@ fn math_command(
             }
             let mut note = String::new();
             if let Some((r, next)) = read_arg(toks, k) {
-                note = math_arg(src, toks, r, ctx, depth);
+                note = math_arg(src, toks, r, ctx, at);
                 k = next;
             }
             out.push_str(if bare == "xleftarrow" { "←" } else { "→" });
@@ -1394,6 +1634,24 @@ mod tests {
     }
 
     #[test]
+    fn text_from_the_web() {
+        for plain in ["No LaTeX: 100% of a_b, ~10x faster.", "It costs $5 and $6.", "From $20,000 to $30,000.", ""] {
+            assert_eq!(readable(plain), plain);
+        }
+        assert_eq!(
+            readable("Over $\\mathbb{F}_p$, 5\\% of the $O(n \\log n)$ work; proofs of $2^{17}$ bytes, a {set}."),
+            "Over 𝔽_p, 5% of the O(n log n) work; proofs of 2^17 bytes, a {set}."
+        );
+        assert_eq!(
+            readable("the \\emph{first} $ x $ in Section~3 of ``this'' paper"),
+            "the first x in Section 3 of “this” paper"
+        );
+        assert_eq!(readable("\\(a \\le b\\) and \\textsf{Adv\\_A}, \\lambda bits"), "a ≤ b and Adv_A, λ bits");
+        assert_eq!(readable("G\\\"odel, \\unknown{x}, a \\ b, $open"), "Gödel, \\unknown{x}, a \\ b, $open");
+        assert_eq!(readable("one\n\ntwo $a$"), "one\n\ntwo a");
+    }
+
+    #[test]
     fn structure_is_dropped() {
         let c = ctx();
         let s = detex(
@@ -1404,7 +1662,63 @@ mod tests {
         assert_eq!(detex("\\^{} and \\~{} and \\'{e}\\'a \\v{s} \\c c", &c), "^ and ~ and éá š ç");
         assert_eq!(
             detex("$\\frac12 + \\frac{a+b}{c} + \\sqrt2 + x^2y + \\log n$", &c),
-            "1/2 + (a+b)/c + √2 + x^2y + log n"
+            "1/2 + (a+b)/c + √2 + x^{2}y + log n"
         );
+    }
+
+    #[test]
+    fn macros_come_to_an_end() {
+        let mut c = Context::default();
+        let mut define = |name: &str, params, body: &str| {
+            c.macros.insert(name.into(), Macro { params, default: None, body: body.into() });
+        };
+        // One that stands for itself, directly or through another; one that
+        // wraps the command it replaces; one used in its own argument.
+        define("loop", 0, "\\loop\\loop\\loop");
+        define("even", 0, "0\\odd\\odd");
+        define("odd", 0, "1\\even\\even");
+        define("section", 1, "New: \\section{#1}");
+        define("abs", 1, "|#1|");
+        // Forty that each stand for two of the next.
+        for i in 0..40u8 {
+            define(&format!("x{}", char::from(b'A' + i)), 0, &format!("\\x{0}\\x{0}", char::from(b'A' + i + 1)));
+        }
+        define("xi", 0, "x");
+        let start = std::time::Instant::now();
+        assert_eq!(detex("a \\loop b", &c), "a b");
+        assert_eq!(detex("\\even", &c), "011");
+        assert_eq!(detex("\\section{One}", &c), "New: One.");
+        assert_eq!(detex("$\\abs{x + \\abs{y}}$", &c), "|x + |y||");
+        detex("\\xA $\\xA$", &c);
+        assert!(start.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn nesting_has_a_limit() {
+        let nested = |open: &str, close: &str| format!("{}a{}", open.repeat(20_000), close.repeat(20_000));
+        let deep = [nested("{", "}"), nested("\\emph{", "}"), nested("$\\text{", "}$"), nested("\\frac{", "}")];
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || {
+                for s in deep {
+                    detex(&s, &Context::default());
+                    detex_math(&s, &Context::default());
+                    assert!(readable(&s).contains('a'));
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(readable("\\emph{a}} and \\textbf}"), "a} and \\textbf}");
+    }
+
+    #[test]
+    fn scripts_end_where_they_end() {
+        let c = ctx();
+        let of = |s: &str| detex_math(s, &c);
+        assert_eq!(of("n^2m + x_1y^{2n} \\le 2^\\lambda n"), "n^{2}m + x_{1}y^2n ≤ 2^λ n");
+        assert_eq!(of("\\{0,1\\}^nm, \\Adv{hide}{}(A)"), "{0,1}^{n}m, Adv^hide(A)");
+        assert_eq!(of("G^\\prime, f'', A^\\perp, x^{*}y, x^{a+b}"), "G′, f′′, A^{⊥}, x^*y, x^{a+b}");
+        assert_eq!(of("\\G[1]x + \\G"), "G_{1}x + G_0");
     }
 }

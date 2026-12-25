@@ -68,6 +68,10 @@ implies_bb(prf, mac).
 @note("Encrypt-then-MAC with PRF-based encryption and a PRF-based (strongly unforgeable) MAC.")
 implies_bb(prf, ae).
 
+@cite("Yao86", "LP09", "BHR12")
+@note("Encrypt the labels of the output of each gate under those of its inputs.")
+implies_bb(prf, garbling).
+
 @cite("NY89")
 implies_bb(owp, uowhf).
 

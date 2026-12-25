@@ -1,13 +1,15 @@
 //! # kurt-corpus
 //!
-//! The paper corpus Kurt does research with. Papers come from
-//! news.snark.express (or any other paper site: its feeds are discovered
-//! automatically), from imported feed files, and from the knowledge base's
-//! own bibliography, which seeds the corpus offline. Every paper is
-//! classified by the knowledge base (the concepts it is about and their
-//! research areas) and indexed for BM25 search with concept-aware query
-//! expansion.
+//! The paper corpus Kurt does research with. Papers come from the database
+//! of news.snark.express, read through its public API (or from any other
+//! paper site: its feeds are discovered automatically), from imported feed
+//! files, and from the knowledge base's own bibliography, which seeds the
+//! corpus offline. Every paper is classified by the knowledge base (the
+//! concepts it is about and their research areas) and indexed for BM25
+//! search with concept-aware query expansion.
 
+pub mod bibtex;
+pub mod browse;
 pub mod fetch;
 pub mod normalize;
 pub mod paper;
@@ -17,21 +19,26 @@ pub mod seed;
 pub mod snarkexpress;
 pub mod topics;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::time::Duration;
 
 use kurt_kb::KnowledgeBase;
 use serde::{Deserialize, Serialize};
 
+pub use browse::{
+    Facets, Hit, OpenConcern, OpenProblems, SearchQuery, SearchResults, Show, Sort, Taxonomy, TopicReport,
+};
 #[cfg(feature = "net")]
 pub use fetch::HttpFetcher;
 pub use fetch::{
     Attempt, EnrichReport, FetchError, Fetched, Fetcher, Offline, SNARK_EXPRESS, SiteSync, SyncOptions,
-    default_fetcher, download_pdf, enrich, sync_site,
+    default_fetcher, download_pdf, enrich, file_fetcher, sync_site,
 };
-pub use paper::Paper;
+pub use paper::{Paper, Relation, Standing};
 pub use parse::{Format, Parsed, parse_document};
 pub use search::Index;
+pub use snarkexpress::{Comment, Concern, Tag};
 pub use topics::{AREAS, Area, CitingFact};
 
 #[derive(Debug, thiserror::Error)]
@@ -53,6 +60,13 @@ pub struct SyncRecord {
     pub received: usize,
     pub added: usize,
     pub updated: usize,
+    /// Papers the site no longer lists.
+    #[serde(default)]
+    pub removed: usize,
+    /// How many papers the site has, when it says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+    /// What could not be received; nothing when all of it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -61,6 +75,7 @@ pub struct SyncRecord {
 pub struct MergeStats {
     pub added: usize,
     pub updated: usize,
+    pub removed: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -68,61 +83,21 @@ pub struct Corpus {
     pub papers: Vec<Paper>,
     #[serde(default)]
     pub syncs: Vec<SyncRecord>,
+    /// The tag taxonomy of SNARK Express.
+    #[serde(default)]
+    pub tags: Vec<Tag>,
+    /// Questions and doubts about papers that nobody has answered.
+    #[serde(default)]
+    pub concerns: Vec<Concern>,
+    /// The knowledge base the papers were classified with.
+    #[serde(default)]
+    classified_by: String,
     #[serde(skip)]
     index: Index,
     #[serde(skip)]
+    taxonomy: Taxonomy,
+    #[serde(skip)]
     by_id: HashMap<String, usize>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Sort {
-    #[default]
-    Relevance,
-    Newest,
-    Oldest,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct SearchQuery {
-    #[serde(default)]
-    pub q: String,
-    #[serde(default)]
-    pub area: Option<String>,
-    #[serde(default)]
-    pub topic: Option<String>,
-    #[serde(default)]
-    pub author: Option<String>,
-    #[serde(default)]
-    pub source: Option<String>,
-    #[serde(default)]
-    pub year_from: Option<u16>,
-    #[serde(default)]
-    pub year_to: Option<u16>,
-    #[serde(default)]
-    pub sort: Sort,
-    #[serde(default)]
-    pub limit: Option<usize>,
-    #[serde(default)]
-    pub offset: Option<usize>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct Hit {
-    pub paper: Paper,
-    pub score: f64,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub snippet: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub matched: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize)]
-pub struct SearchResults {
-    pub total: usize,
-    pub hits: Vec<Hit>,
-    /// Concepts recognized in the query, used to expand it.
-    pub concepts: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -147,21 +122,6 @@ pub struct CorpusStats {
     pub last_sync: Option<SyncRecord>,
 }
 
-#[derive(Clone, Debug, Serialize)]
-pub struct TopicReport {
-    pub concept: String,
-    pub name: String,
-    pub kind: String,
-    pub summary: String,
-    pub areas: Vec<String>,
-    pub papers: Vec<Paper>,
-    pub total: usize,
-    pub by_year: Vec<Count>,
-    pub cooccurring: Vec<Count>,
-    /// Knowledge-base statements about the concept.
-    pub facts: Vec<String>,
-}
-
 impl Corpus {
     /// The bibliography of the knowledge base, classified and indexed.
     pub fn seed(kb: &KnowledgeBase) -> Corpus {
@@ -170,9 +130,12 @@ impl Corpus {
         c
     }
 
+    fn read(path: &Path) -> Result<Corpus, CorpusError> {
+        Ok(serde_json::from_slice(&std::fs::read(path)?)?)
+    }
+
     pub fn load(path: &Path) -> Result<Corpus, CorpusError> {
-        let text = std::fs::read_to_string(path)?;
-        let mut c: Corpus = serde_json::from_str(&text)?;
+        let mut c = Corpus::read(path)?;
         c.reindex();
         Ok(c)
     }
@@ -181,10 +144,28 @@ impl Corpus {
     /// either way the seed papers are present and every paper is annotated
     /// with the current knowledge base.
     pub fn open(path: &Path, kb: &KnowledgeBase) -> Result<Corpus, CorpusError> {
-        let mut c = if path.exists() { Corpus::load(path)? } else { Corpus::default() };
-        c.merge(seed::seed_papers(kb));
+        let mut c = if path.exists() { Corpus::read(path)? } else { Corpus::default() };
+        c.take_in(seed::seed_papers(kb), false);
         c.annotate(kb);
         Ok(c)
+    }
+
+    /// Like [`Corpus::open`], but always gives a corpus. A file that makes no
+    /// sense is put aside, not deleted: the papers come back with the next
+    /// sync. Also says what went wrong.
+    pub fn recover(path: &Path, kb: &KnowledgeBase) -> (Corpus, Option<String>) {
+        let e = match Corpus::open(path, kb) {
+            Ok(c) => return (c, None),
+            Err(e) => e,
+        };
+        let mut trouble = format!("{} could not be read: {e}", path.display());
+        if matches!(e, CorpusError::Json(_)) {
+            let aside = path.with_file_name("corpus-unreadable.json");
+            if std::fs::rename(path, &aside).is_ok() {
+                trouble.push_str(&format!("; it is kept as {}", aside.display()));
+            }
+        }
+        (Corpus::seed(kb), Some(trouble))
     }
 
     /// Writes atomically (temporary file, then rename).
@@ -192,8 +173,9 @@ impl Corpus {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        // Another process may be saving at the same time.
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        std::fs::write(&tmp, serde_json::to_vec(self)?)?;
         std::fs::rename(&tmp, path)?;
         Ok(())
     }
@@ -209,20 +191,71 @@ impl Corpus {
     fn reindex(&mut self) {
         self.by_id = self.papers.iter().enumerate().map(|(i, p)| (p.id.clone(), i)).collect();
         self.index = Index::build(&self.papers);
+        self.taxonomy = Taxonomy::new(&self.tags);
     }
 
-    /// Recomputes topics and areas of every paper and the search index.
+    /// Recomputes what depends on the knowledge base and on other papers:
+    /// topics and areas, where each relation leads, and the search index.
     pub fn annotate(&mut self, kb: &KnowledgeBase) {
-        for p in &mut self.papers {
+        let digest = kb.theory().digest();
+        let all = self.classified_by != digest;
+        self.classified_by = digest.to_string();
+        // A paper that is new or has changed has no areas yet; so have the
+        // few that nothing is known about, which costs little to try again.
+        for p in self.papers.iter_mut().filter(|p| all || p.areas.is_empty()) {
             topics::annotate(kb, p);
         }
+        self.link();
         self.reindex();
+    }
+
+    /// Points relations at the papers of this corpus, and works out what
+    /// they mean for the papers they are about.
+    fn link(&mut self) {
+        let known: HashMap<u64, (String, String, Option<String>)> = self
+            .papers
+            .iter()
+            .filter_map(|p| Some((p.snark_express_id?, (p.id.clone(), p.title.clone(), p.url.clone()))))
+            .collect();
+        for p in &mut self.papers {
+            for r in &mut p.relations {
+                match r.other_snark_express_id.and_then(|n| known.get(&n)) {
+                    Some((id, title, url)) => {
+                        r.other_id = Some(id.clone());
+                        r.other_title = title.clone();
+                        r.other_url = url.clone();
+                    }
+                    None => r.other_id = None,
+                }
+            }
+            p.standing = p.standing();
+        }
     }
 
     /// Adds papers, merging records of the same paper: same id, same ePrint
     /// or arXiv identifier, or the same title. Call [`Corpus::annotate`]
     /// afterwards.
     pub fn merge(&mut self, papers: Vec<Paper>) -> MergeStats {
+        let stats = self.take_in(papers, false);
+        self.reindex();
+        stats
+    }
+
+    /// The paper a new record belongs to.
+    fn matching(&self, by_key: &HashMap<String, usize>, p: &Paper) -> Option<usize> {
+        keys(p).iter().find_map(|k| {
+            let i = by_key.get(k).copied()?;
+            let q = &self.papers[i];
+            // The site's number or the paper's own identifier settle it;
+            // looks (a title, a DOI) may deceive.
+            let certain = k.starts_with("id:") || (k.starts_with("se:") && q.kb_ref.is_none());
+            (certain || !q.conflicts_with(p)).then_some(i)
+        })
+    }
+
+    /// Merges records; `site` marks them as the records of SNARK Express
+    /// itself, which replace what it said before.
+    fn take_in(&mut self, papers: Vec<Paper>, site: bool) -> MergeStats {
         let mut stats = MergeStats::default();
         let mut by_key: HashMap<String, usize> = HashMap::new();
         for (i, p) in self.papers.iter().enumerate() {
@@ -231,30 +264,126 @@ impl Corpus {
             }
         }
         for p in papers {
-            let found = keys(&p).iter().find_map(|k| by_key.get(k).copied());
-            match found {
+            let i = match self.matching(&by_key, &p) {
                 Some(i) => {
-                    let before = self.papers[i].clone();
-                    self.papers[i].absorb(p);
-                    if self.papers[i] != before {
+                    let q = &mut self.papers[i];
+                    let mut now = q.clone();
+                    if site {
+                        now.follow(p)
+                    } else {
+                        now.absorb(p)
+                    }
+                    if now != *q {
                         stats.updated += 1;
+                        // Its words may have changed: classify it again.
+                        now.areas.clear();
+                        *q = now;
                     }
-                    for k in keys(&self.papers[i]) {
-                        by_key.entry(k).or_insert(i);
-                    }
+                    i
                 }
                 None => {
-                    let i = self.papers.len();
-                    for k in keys(&p) {
-                        by_key.entry(k).or_insert(i);
-                    }
                     self.papers.push(p);
                     stats.added += 1;
+                    self.papers.len() - 1
+                }
+            };
+            for k in keys(&self.papers[i]) {
+                by_key.entry(k).or_insert(i);
+            }
+        }
+        stats
+    }
+
+    /// Takes in what a sync received, and records it. When the site gave
+    /// its complete list, papers it no longer has leave the corpus, unless
+    /// they are also known from elsewhere.
+    pub fn apply(&mut self, kb: &KnowledgeBase, s: &SiteSync) -> MergeStats {
+        let mut papers = s.papers.clone();
+        if s.curated && !s.relations_complete {
+            // Relations that were not received again are kept.
+            let known: HashMap<u64, &Paper> =
+                self.papers.iter().filter_map(|p| p.snark_express_id.map(|n| (n, p))).collect();
+            for p in &mut papers {
+                let Some(q) = p.snark_express_id.and_then(|n| known.get(&n)) else { continue };
+                for r in &q.relations {
+                    let same = |x: &Relation| {
+                        (&x.kind, &x.direction, x.other_snark_express_id)
+                            == (&r.kind, &r.direction, r.other_snark_express_id)
+                    };
+                    let withdrawn = r.direction == "in" && !p.incoming.contains(&r.kind);
+                    if !withdrawn && !p.relations.iter().any(same) {
+                        p.relations.push(r.clone());
+                    }
                 }
             }
         }
-        self.reindex();
+        let received = papers.len();
+        // Received relations do not carry ids of this corpus yet: without
+        // them, unchanged papers compare equal.
+        for r in self.papers.iter_mut().flat_map(|p| &mut p.relations) {
+            r.other_id = None;
+        }
+        let mut stats = self.take_in(papers, s.curated);
+        if s.complete {
+            let listed: HashSet<u64> = s.papers.iter().filter_map(|p| p.snark_express_id).collect();
+            let before = self.papers.len();
+            for p in &mut self.papers {
+                if p.snark_express_id.is_some_and(|n| !listed.contains(&n)) {
+                    p.delisted(&s.source);
+                }
+            }
+            self.papers.retain(|p| !p.sources.is_empty());
+            stats.removed = before - self.papers.len();
+        }
+        self.unite();
+        if let Some(tags) = &s.tags {
+            self.tags = tags.clone();
+        }
+        if let Some(concerns) = &s.concerns {
+            self.concerns = concerns.clone();
+        }
+        self.annotate(kb);
+        self.syncs.push(SyncRecord {
+            at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            source: s.source.clone(),
+            base: s.base.clone(),
+            endpoint: s.endpoint.clone(),
+            received,
+            added: stats.added,
+            updated: stats.updated,
+            removed: stats.removed,
+            total: s.total,
+            error: s.problem(),
+        });
+        if self.syncs.len() > 50 {
+            let drop = self.syncs.len() - 50;
+            self.syncs.drain(..drop);
+        }
         stats
+    }
+
+    /// Joins records that turned out to be the same paper, when a link was
+    /// added to one of them.
+    fn unite(&mut self) {
+        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut out: Vec<Paper> = Vec::with_capacity(self.papers.len());
+        for p in std::mem::take(&mut self.papers) {
+            match at.get(&p.id) {
+                Some(&i) => {
+                    // The record the site edits is the one to keep.
+                    let q: &mut Paper = &mut out[i];
+                    let (mut keep, other) =
+                        if q.added.is_none() && p.added.is_some() { (p, q.clone()) } else { (q.clone(), p) };
+                    keep.absorb(other);
+                    *q = keep;
+                }
+                None => {
+                    at.insert(p.id.clone(), out.len());
+                    out.push(p);
+                }
+            }
+        }
+        self.papers = out;
     }
 
     /// Syncs a site into the corpus and records the outcome.
@@ -266,24 +395,23 @@ impl Corpus {
         opts: &SyncOptions,
     ) -> (SiteSync, MergeStats) {
         let s = snarkexpress::sync_any(f, base, snarkexpress::api_from_env().as_deref(), opts);
-        let stats = self.merge(s.papers.clone());
-        self.annotate(kb);
-        let error = (s.papers.is_empty()).then(|| s.summary());
-        self.syncs.push(SyncRecord {
-            at: chrono::Utc::now().to_rfc3339(),
-            source: s.source.clone(),
-            base: s.base.clone(),
-            endpoint: s.endpoint.clone(),
-            received: s.papers.len(),
-            added: stats.added,
-            updated: stats.updated,
-            error,
-        });
-        if self.syncs.len() > 50 {
-            let drop = self.syncs.len() - 50;
-            self.syncs.drain(..drop);
-        }
+        let stats = self.apply(kb, &s);
         (s, stats)
+    }
+
+    /// Whether it is time to sync `base` again: `every` has passed since a
+    /// sync that received everything, and the last attempt was not just now.
+    pub fn due(&self, base: &str, every: Duration) -> bool {
+        const PAUSE: Duration = Duration::from_secs(10 * 60);
+        let host = normalize::host_of(base);
+        let age = |r: &SyncRecord| {
+            let at = chrono::DateTime::parse_from_rfc3339(&r.at).ok()?;
+            // A clock that went back does not stop syncing for good.
+            (chrono::Utc::now() - at.with_timezone(&chrono::Utc)).to_std().ok()
+        };
+        let of_base = || self.syncs.iter().rev().filter(|r| normalize::host_of(&r.base) == host);
+        let recent = |r: Option<&SyncRecord>, limit: Duration| r.and_then(age).is_some_and(|a| a < limit);
+        !recent(of_base().next(), PAUSE.min(every)) && !recent(of_base().find(|r| r.error.is_none()), every)
     }
 
     /// Imports a feed, API response or page saved to a file.
@@ -300,130 +428,30 @@ impl Corpus {
         (parsed, stats)
     }
 
+    /// The paper with an id. A paper whose id changed, because it got an
+    /// ePrint number, is still found under its former identifier.
     pub fn get(&self, id: &str) -> Option<&Paper> {
-        self.by_id.get(id).map(|&i| &self.papers[i])
+        self.position(id).map(|i| &self.papers[i])
     }
 
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Paper> {
-        self.by_id.get(id).copied().map(move |i| &mut self.papers[i])
+        self.position(id).map(|i| &mut self.papers[i])
     }
 
-    /// Query terms, expanded with the concepts the query names.
-    pub fn query_terms(kb: Option<&KnowledgeBase>, q: &str) -> (Vec<(String, f64)>, Vec<String>) {
-        let mut terms: Vec<(String, f64)> = search::tokenize(q).into_iter().map(|t| (t, 1.0)).collect();
-        let mut concepts = Vec::new();
-        if let Some(kb) = kb {
-            let (_, mentions) = kb.lexicon().find(q);
-            for m in mentions {
-                if !concepts.contains(&m.concept) {
-                    terms.push((format!("concept:{}", m.concept), 2.0));
-                    concepts.push(m.concept);
-                }
-            }
+    fn position(&self, id: &str) -> Option<usize> {
+        if let Some(&i) = self.by_id.get(id) {
+            return Some(i);
         }
-        terms.dedup();
-        (terms, concepts)
-    }
-
-    fn passes(&self, p: &Paper, q: &SearchQuery) -> bool {
-        if let Some(a) = &q.area
-            && !p.areas.iter().any(|x| x == a)
-        {
-            return false;
-        }
-        if let Some(t) = &q.topic
-            && !p.topics.iter().any(|x| x == t)
-        {
-            return false;
-        }
-        if let Some(s) = &q.source
-            && !p.sources.iter().any(|x| x == s || x.starts_with(&format!("{s}:")))
-        {
-            return false;
-        }
-        if let Some(a) = &q.author {
-            let a = a.to_lowercase();
-            if !p.authors.iter().any(|x| x.to_lowercase().contains(&a)) {
-                return false;
-            }
-        }
-        let y = p.year();
-        if let Some(from) = q.year_from
-            && y.is_none_or(|y| y < from)
-        {
-            return false;
-        }
-        if let Some(to) = q.year_to
-            && y.is_none_or(|y| y > to)
-        {
-            return false;
-        }
-        true
-    }
-
-    pub fn search(&self, kb: Option<&KnowledgeBase>, q: &SearchQuery) -> SearchResults {
-        let (terms, concepts) = Corpus::query_terms(kb, &q.q);
-        let mut scored: Vec<(usize, f64)> =
-            if terms.is_empty() { (0..self.papers.len()).map(|i| (i, 0.0)).collect() } else { self.index.rank(&terms) };
-        scored.retain(|(i, _)| self.passes(&self.papers[*i], q));
-        let date = |i: usize| self.papers[i].date.clone().unwrap_or_default();
-        match (q.sort, terms.is_empty()) {
-            (Sort::Newest, _) | (Sort::Relevance, true) => {
-                scored.sort_by(|a, b| date(b.0).cmp(&date(a.0)).then(b.1.total_cmp(&a.1)))
-            }
-            (Sort::Oldest, _) => scored.sort_by(|a, b| date(a.0).cmp(&date(b.0)).then(b.1.total_cmp(&a.1))),
-            (Sort::Relevance, false) => {}
-        }
-        let total = scored.len();
-        let offset = q.offset.unwrap_or(0);
-        let limit = q.limit.unwrap_or(20).min(200);
-        let hits = scored
-            .into_iter()
-            .skip(offset)
-            .take(limit)
-            .map(|(i, score)| {
-                let p = &self.papers[i];
-                Hit {
-                    paper: p.clone(),
-                    score: (score * 1000.0).round() / 1000.0,
-                    snippet: if terms.is_empty() { String::new() } else { search::snippet(&p.summary, &terms) },
-                    matched: self.index.matched(i, &terms),
-                }
-            })
-            .collect();
-        SearchResults { total, hits, concepts }
-    }
-
-    /// Papers related to `id`: shared topics plus textual similarity.
-    pub fn related(&self, id: &str, k: usize) -> Vec<Hit> {
-        let Some(&me) = self.by_id.get(id) else { return Vec::new() };
-        let p = &self.papers[me];
-        let mut terms: Vec<(String, f64)> = search::tokenize(&p.title).into_iter().map(|t| (t, 1.0)).collect();
-        terms.extend(p.topics.iter().take(6).map(|c| (format!("concept:{c}"), 2.0)));
-        terms.dedup();
-        let mut out: Vec<(usize, f64)> = self
-            .index
-            .rank(&terms)
-            .into_iter()
-            .filter(|(i, _)| *i != me)
-            .map(|(i, s)| {
-                let q = &self.papers[i];
-                let shared = q.topics.iter().filter(|t| p.topics.contains(t)).count() as f64;
-                let union = (q.topics.len() + p.topics.len()) as f64 - shared;
-                let jaccard = if union > 0.0 { shared / union } else { 0.0 };
-                (i, s + 5.0 * jaccard)
-            })
-            .collect();
-        out.sort_by(|a, b| b.1.total_cmp(&a.1));
-        out.into_iter()
-            .take(k)
-            .map(|(i, score)| Hit {
-                paper: self.papers[i].clone(),
-                score: (score * 1000.0).round() / 1000.0,
-                snippet: String::new(),
-                matched: Vec::new(),
-            })
-            .collect()
+        let (kind, rest) = id.split_once(':')?;
+        let is = |slot: &Option<String>| slot.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(rest));
+        self.papers.iter().position(|p| match kind {
+            "eprint" => is(&p.eprint),
+            "arxiv" => is(&p.arxiv),
+            "doi" => is(&p.doi),
+            "kb" => is(&p.kb_ref),
+            "se" => p.snark_express_id.is_some_and(|n| n.to_string() == rest),
+            _ => false,
+        })
     }
 
     pub fn stats(&self, kb: &KnowledgeBase) -> CorpusStats {
@@ -508,54 +536,6 @@ impl Corpus {
         out.sort_by(|a, b| b.2.total_cmp(&a.2));
         out.into_iter().take(15).map(|(id, count, _)| Count { name: name_of(&id), id, count }).collect()
     }
-
-    /// Everything the corpus and the knowledge base say about a concept.
-    pub fn topic_report(&self, kb: &KnowledgeBase, concept: &str, limit: usize) -> Option<TopicReport> {
-        let c = kb.concept(concept)?;
-        let mut papers: Vec<&Paper> = self.papers.iter().filter(|p| p.topics.iter().any(|t| t == concept)).collect();
-        papers.sort_by(|a, b| b.date.cmp(&a.date).then(a.title.cmp(&b.title)));
-        let mut by_year: BTreeMap<String, usize> = BTreeMap::new();
-        let mut co: BTreeMap<String, usize> = BTreeMap::new();
-        for p in &papers {
-            if let Some(y) = p.year() {
-                *by_year.entry(y.to_string()).or_default() += 1;
-            }
-            for t in &p.topics {
-                if t != concept {
-                    *co.entry(t.clone()).or_default() += 1;
-                }
-            }
-        }
-        let mut cooccurring: Vec<Count> = co
-            .into_iter()
-            .map(|(id, count)| Count {
-                name: kb.concept(&id).map(|x| x.name.clone()).unwrap_or_else(|| id.clone()),
-                id,
-                count,
-            })
-            .collect();
-        cooccurring.sort_by(|a, b| b.count.cmp(&a.count).then(a.id.cmp(&b.id)));
-        cooccurring.truncate(15);
-        let mut facts = Vec::new();
-        for f in kb.theory().facts() {
-            if f.atom.args().iter().any(|a| matches!(a, kurt_kernel::Term::Sym(s) if s.as_ref() == concept)) {
-                facts.push(f.atom.pretty());
-            }
-        }
-        facts.truncate(60);
-        Some(TopicReport {
-            concept: concept.to_string(),
-            name: c.name.clone(),
-            kind: c.kind.as_str().to_string(),
-            summary: c.summary.clone(),
-            areas: topics::concept_areas(kb, concept).into_iter().map(String::from).collect(),
-            total: papers.len(),
-            papers: papers.into_iter().take(limit).cloned().collect(),
-            by_year: by_year.into_iter().map(|(id, count)| Count { name: id.clone(), id, count }).collect(),
-            cooccurring,
-            facts,
-        })
-    }
 }
 
 /// Keys under which a record can be matched to another record of the same
@@ -575,8 +555,14 @@ fn keys(p: &Paper) -> Vec<String> {
         k.push(format!("doi:{}", d.to_ascii_lowercase()));
     }
     let t = normalize::title_key(&p.title);
-    if t.len() >= 24 && !paper::looks_placeholder(&p.title) {
-        k.push(format!("title:{t}"));
+    if !paper::looks_placeholder(&p.title) {
+        // A short title needs an author to go with it.
+        if t.len() >= 24 {
+            k.push(format!("title:{t}"));
+        }
+        if let Some(by) = p.surname() {
+            k.push(format!("title:{t}|{by}"));
+        }
     }
     k
 }

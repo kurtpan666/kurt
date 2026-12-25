@@ -17,4 +17,6 @@ proof encrypt_then_mac_ind_cca {
   final G3 = 1/2
   advantage = |Pr[G0] - 1/2|
   claim Adv[SUF-CMA](B1) + Adv[IND-CPA](B2)
+
+  price SUF-CMA = 128, IND-CPA = 128
 }

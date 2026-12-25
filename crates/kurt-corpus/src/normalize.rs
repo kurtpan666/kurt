@@ -26,7 +26,29 @@ static DOI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\b(10\.\d{4,9}/[^\s
 static ISO_DATE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b((?:19|20)\d{2})-(\d{2})-(\d{2})").expect("valid regex"));
 static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b((?:19|20)\d{2})\b").expect("valid regex"));
-static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<[^>]*>").expect("valid regex"));
+/// Attributes of a tag; they need values, see [`TAG`].
+const ATTRS: &str = r#"(?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>=]+))*\s*/?>"#;
+/// The elements feeds, landing pages and publishers (HTML, JATS, MathML) put
+/// into titles and abstracts.
+const ELEMENTS: &str = "a|abbr|abstract|article|aside|b|bdi|big|blockquote|body|bold|br|center|cite|code|dd|del|dfn|\
+    disp-formula|div|dl|dt|em|ext-link|figcaption|figure|font|footer|h[1-6]|head|header|hr|html|i|img|inline-formula|\
+    ins|italic|kbd|label|li|list|list-item|main|mark|math|mfrac|mi|mn|mo|monospace|mover|mrow|mspace|msqrt|mstyle|\
+    msub|msubsup|msup|mtable|mtd|mtext|mtr|munder|munderover|nav|ol|p|pre|q|s|samp|sc|script|sec|section|small|span|\
+    strike|strong|style|sub|sup|svg|table|tbody|td|tex-math|th|thead|time|title|tr|tt|u|ul|var|wbr|xref";
+/// Markup. Only known elements count, and only with well-formed attributes:
+/// in `for $a < b$ and $c > d$` the angle brackets are mathematics.
+static TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"(?is)<!--.*?-->|<!\[CDATA\[|\]\]>|</?(?:jats:|mml:|m:)?(?:{ELEMENTS}){ATTRS}"))
+        .expect("valid regex")
+});
+/// Elements that end a paragraph.
+static PARAGRAPH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(?i)</?(?:jats:)?(?:p|div|li|ul|ol|sec|section|h[1-6]|blockquote){ATTRS}|<br\s*/?>\s*<br\s*/?>"
+    ))
+    .expect("valid regex")
+});
+static BLANK_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[ \t\r]*\n\s*").expect("valid regex"));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("valid regex"));
 
 /// An IACR ePrint identifier, `YYYY/NNN` with at least three digits.
@@ -281,6 +303,14 @@ pub fn plain_text(s: &str) -> String {
     SPACES.replace_all(decoded.trim(), " ").into_owned()
 }
 
+/// [`plain_text`] for an abstract: paragraphs (blank lines, `<p>`) stay
+/// apart, separated by an empty line.
+pub fn plain_paragraphs(s: &str) -> String {
+    let marked = if s.contains("&lt;p") { decode_entities(s) } else { s.to_string() };
+    let marked = PARAGRAPH.replace_all(&marked, "\n\n");
+    BLANK_LINE.split(&marked).map(plain_text).filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
 /// Splits an author field: "A, B and C", "A; B", "A & B", "A and B".
 /// Email-style fields ("a@b.org (Name)") keep the name.
 pub fn split_authors(s: &str) -> Vec<String> {
@@ -382,6 +412,15 @@ mod tests {
     fn text_and_authors() {
         assert_eq!(plain_text("<p>Succinct &amp; <b>non</b>-interactive</p>"), "Succinct & non -interactive");
         assert_eq!(plain_text("&lt;p&gt;Escaped&lt;/p&gt;"), "Escaped");
+        // Mathematics is not markup.
+        assert_eq!(
+            plain_text("for all $n < 2^{64}$ and $\\epsilon > 0$, $a<b$ and $c>d$"),
+            "for all $n < 2^{64}$ and $\\epsilon > 0$, $a<b$ and $c>d$"
+        );
+        assert_eq!(plain_paragraphs("if $n<p$ and $q>r$"), "if $n<p$ and $q>r$");
+        assert_eq!(plain_text(r#"<jats:p>We use <i class="x">it</i>.</jats:p><br/>"#), "We use it .");
+        assert_eq!(plain_paragraphs("One\nline.\n\n  Two $a<b$.\n"), "One line.\n\nTwo $a<b$.");
+        assert_eq!(plain_paragraphs("<p>One.</p><p>Two.</p>"), "One.\n\nTwo.");
         assert_eq!(
             split_authors("Alice Smith, Bob Jones and Carol King"),
             vec!["Alice Smith", "Bob Jones", "Carol King"]

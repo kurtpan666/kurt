@@ -12,15 +12,19 @@
 //! on the folder and are loaded once per process and data directory.
 
 pub mod api;
+pub mod downloads;
 pub mod error;
+pub mod explain;
 pub mod layout;
 pub mod memo;
+pub mod merge;
+pub mod shelf;
 pub mod workspace;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
+use std::time::{Duration, SystemTime};
 
 use axum::Router;
 use axum::body::Body;
@@ -64,6 +68,11 @@ impl Config {
     }
 }
 
+/// When a file was last written.
+pub(crate) fn modified(path: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
 /// What does not depend on the workspace, shared by every engine of the
 /// process that uses the same data directory and knowledge base.
 #[derive(Debug)]
@@ -71,12 +80,18 @@ pub struct Library {
     pub kb: Arc<KnowledgeBase>,
     pub corpus: RwLock<Corpus>,
     pub corpus_path: PathBuf,
+    /// Held while the corpus is being changed, so that no change is lost
+    /// to another. Readers do not need it. It keeps the time of the file as
+    /// this process last read or wrote it.
+    changing: Mutex<Option<SystemTime>>,
+    pub downloads: downloads::Downloads,
     /// The hypothesis-independent atlas, built on first use.
     pub atlas: OnceLock<api::atlas::AtlasBase>,
     /// Detected tools, cached because version probes take a while.
     pub tools: Mutex<Option<Vec<ToolStatus>>>,
     /// Installed TeX engines.
     pub engines: OnceLock<Vec<kurt_tex::Engine>>,
+    claude: OnceLock<Mutex<api::claude::Claude>>,
 }
 
 impl Library {
@@ -87,16 +102,45 @@ impl Library {
         };
         std::fs::create_dir_all(&config.data_dir)?;
         let corpus_path = config.data_dir.join("corpus.json");
-        let corpus = Corpus::open(&corpus_path, &kb)?;
-        corpus.save(&corpus_path)?;
+        // Kurt opens without its library if need be.
+        let (corpus, trouble) = Corpus::recover(&corpus_path, &kb);
+        let trouble = trouble.or_else(|| corpus.save(&corpus_path).err().map(|e| e.to_string()));
+        let saved = match trouble {
+            None => modified(&corpus_path),
+            // The file, if there is one, is looked at again before a sync.
+            Some(e) => {
+                tracing::warn!("the library: {e}");
+                None
+            }
+        };
         Ok(Library {
             kb: Arc::new(kb),
             corpus: RwLock::new(corpus),
             corpus_path,
+            changing: Mutex::new(saved),
+            downloads: downloads::Downloads::open(config.data_dir.join("downloads.json")),
             atlas: OnceLock::new(),
             tools: Mutex::new(None),
             engines: OnceLock::new(),
+            claude: OnceLock::new(),
         })
+    }
+
+    /// Kurt's access to Claude, looked for on first use.
+    pub(crate) fn claude(&self) -> &Mutex<api::claude::Claude> {
+        self.claude.get_or_init(|| Mutex::new(api::claude::Claude::from_env()))
+    }
+
+    /// Gives Kurt a way to Claude other than that of the environment, as for
+    /// tests.
+    pub fn reach_claude_with(&self, oracle: kurt_oracle::Oracle) {
+        self.claude().lock().unwrap_or_else(PoisonError::into_inner).reach_with(oracle);
+    }
+
+    /// Waits for the turn to change the corpus. A request that failed on its
+    /// way leaves the corpus as it was, so its turn is simply over.
+    pub fn turn(&self) -> MutexGuard<'_, Option<SystemTime>> {
+        self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The library for a configuration, loaded on first use.
@@ -134,8 +178,10 @@ pub struct AppState {
     pub workspace: Workspace,
     /// Analyses of the documents being edited.
     pub memo: memo::Memo,
-    /// The optional language-model oracle (proposals only, never trusted).
-    pub oracle: Option<kurt_oracle::Oracle>,
+    /// Their `.bib` files.
+    pub shelf: shelf::Shelf,
+    /// The explanation that Claude writes, or the last one it wrote.
+    pub explaining: Mutex<Option<api::claude::Job>>,
     pub config: Config,
 }
 
@@ -152,7 +198,14 @@ pub type Shared = Arc<AppState>;
 pub fn load_state(config: Config) -> anyhow::Result<AppState> {
     let library = Library::shared(&config)?;
     let workspace = Workspace::open(&config.workspace, &config.data_dir)?;
-    Ok(AppState { library, workspace, memo: memo::Memo::new(12), oracle: kurt_oracle::Oracle::from_env(), config })
+    Ok(AppState {
+        library,
+        workspace,
+        memo: memo::Memo::new(12),
+        shelf: shelf::Shelf::default(),
+        explaining: Mutex::new(None),
+        config,
+    })
 }
 
 pub fn router(state: Shared) -> Router {

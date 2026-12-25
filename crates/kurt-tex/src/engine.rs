@@ -13,6 +13,7 @@ use kurt_formal::run::run_command_env;
 use regex::Regex;
 use serde::Serialize;
 
+use crate::encoding;
 use crate::log::{self, LogSummary};
 
 #[derive(Clone, Debug, Serialize)]
@@ -141,7 +142,7 @@ pub fn compile(root: &Path, out_dir: &Path, timeout: Duration) -> Result<Compile
     let dir = root.parent().ok_or_else(|| CompileError::Io("the root file has no directory".into()))?;
     let file = root.file_name().ok_or_else(|| CompileError::Io("not a file".into()))?.to_string_lossy().into_owned();
     let stem = root.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let source = std::fs::read_to_string(root).map_err(io)?;
+    let source = encoding::read(root).map_err(io)?;
     let program = program_for(&source);
     std::fs::create_dir_all(out_dir).map_err(io)?;
     let out = out_dir.display().to_string();
@@ -209,7 +210,7 @@ pub fn compile(root: &Path, out_dir: &Path, timeout: Duration) -> Result<Compile
             if timed_out {
                 break;
             }
-            let aux = std::fs::read_to_string(out_dir.join(format!("{stem}.aux"))).unwrap_or_default();
+            let aux = encoding::read(&out_dir.join(format!("{stem}.aux"))).unwrap_or_default();
             if pass == 0
                 && aux.contains("\\bibdata")
                 && let Some(bibtex) = which("bibtex")
@@ -226,7 +227,7 @@ pub fn compile(root: &Path, out_dir: &Path, timeout: Duration) -> Result<Compile
                 );
                 continue;
             }
-            let log_text = std::fs::read_to_string(out_dir.join(format!("{stem}.log"))).unwrap_or_default();
+            let log_text = encoding::read(&out_dir.join(format!("{stem}.log"))).unwrap_or_default();
             if !log_text.contains("Rerun to get") && !log_text.contains("undefined references") {
                 break;
             }
@@ -234,9 +235,7 @@ pub fn compile(root: &Path, out_dir: &Path, timeout: Duration) -> Result<Compile
         (e.id.to_string(), std::iter::once(e.path.display().to_string()).chain(args).collect())
     };
 
-    let log_text = std::fs::read(out_dir.join(format!("{stem}.log")))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default();
+    let log_text = encoding::read(&out_dir.join(format!("{stem}.log"))).unwrap_or_default();
     let mut summary = log::parse(if log_text.is_empty() { &console } else { &log_text });
     if timed_out {
         summary.items.insert(

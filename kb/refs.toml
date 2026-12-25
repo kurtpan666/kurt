@@ -259,6 +259,32 @@ title = "How to Generate and Exchange Secrets"
 venue = "FOCS 1986"
 year = 1986
 
+[BGW88]
+authors = ["Michael Ben-Or", "Shafi Goldwasser", "Avi Wigderson"]
+title = "Completeness Theorems for Non-Cryptographic Fault-Tolerant Distributed Computation"
+venue = "STOC 1988"
+year = 1988
+
+[CCD88]
+authors = ["David Chaum", "Claude Crépeau", "Ivan Damgård"]
+title = "Multiparty Unconditionally Secure Protocols"
+venue = "STOC 1988"
+year = 1988
+
+[LP09]
+authors = ["Yehuda Lindell", "Benny Pinkas"]
+title = "A Proof of Security of Yao's Protocol for Two-Party Computation"
+venue = "Journal of Cryptology 22(2)"
+year = 2009
+eprint = "2004/175"
+
+[BHR12]
+authors = ["Mihir Bellare", "Viet Tung Hoang", "Phillip Rogaway"]
+title = "Foundations of Garbled Circuits"
+venue = "CCS 2012"
+year = 2012
+eprint = "2012/265"
+
 [BN00]
 authors = ["Mihir Bellare", "Chanathip Namprempre"]
 title = "Authenticated Encryption: Relations among Notions and Analysis of the Generic Composition Paradigm"
@@ -349,6 +375,12 @@ authors = ["Miklós Ajtai"]
 title = "Generating Hard Instances of Lattice Problems"
 venue = "STOC 1996"
 year = 1996
+
+[MR09]
+authors = ["Daniele Micciancio", "Oded Regev"]
+title = "Lattice-based Cryptography"
+venue = "Post-Quantum Cryptography, Springer"
+year = 2009
 
 [Reg05]
 authors = ["Oded Regev"]
@@ -583,6 +615,25 @@ authors = ["Mihir Bellare", "Phillip Rogaway"]
 title = "Random Oracles are Practical: A Paradigm for Designing Efficient Protocols"
 venue = "CCS 1993"
 year = 1993
+
+[BR94]
+authors = ["Mihir Bellare", "Phillip Rogaway"]
+title = "Optimal Asymmetric Encryption"
+venue = "EUROCRYPT 1994"
+year = 1994
+
+[BR96]
+authors = ["Mihir Bellare", "Phillip Rogaway"]
+title = "The Exact Security of Digital Signatures: How to Sign with RSA and Rabin"
+venue = "EUROCRYPT 1996"
+year = 1996
+
+[FOPS01]
+authors = ["Eiichiro Fujisaki", "Tatsuaki Okamoto", "David Pointcheval", "Jacques Stern"]
+title = "RSA-OAEP Is Secure under the RSA Assumption"
+venue = "CRYPTO 2001"
+year = 2001
+eprint = "2000/061"
 
 [CGH04]
 authors = ["Ran Canetti", "Oded Goldreich", "Shai Halevi"]
@@ -1239,6 +1290,13 @@ title = "The PCP Theorem by Gap Amplification"
 venue = "Journal of the ACM 54(3)"
 year = 2007
 
+[JN03]
+authors = ["Antoine Joux", "Kim Nguyen"]
+title = "Separating Decision Diffie-Hellman from Computational Diffie-Hellman in Cryptographic Groups"
+venue = "Journal of Cryptology 16(4)"
+year = 2003
+eprint = "2001/003"
+
 [JNVWY20]
 authors = ["Zhengfeng Ji", "Anand Natarajan", "Thomas Vidick", "John Wright", "Henry Yuen"]
 title = "MIP* = RE"
@@ -1396,6 +1454,69 @@ authors = ["Nimrod Megiddo", "Christos H. Papadimitriou"]
 title = "On Total Functions, Existence Theorems and Computational Complexity"
 venue = "Theoretical Computer Science 81(2)"
 year = 1991
+
+[vEB81]
+authors = ["Peter van Emde Boas"]
+title = "Another NP-Complete Partition Problem and the Complexity of Computing Short Vectors in a Lattice"
+venue = "Technical Report 81-04, Mathematisch Instituut, Universiteit van Amsterdam"
+year = 1981
+
+[ABSS97]
+authors = ["Sanjeev Arora", "László Babai", "Jacques Stern", "Z. Sweedyk"]
+title = "The Hardness of Approximate Optima in Lattices, Codes, and Systems of Linear Equations"
+venue = "Journal of Computer and System Sciences 54(2)"
+year = 1997
+
+# ------------------------------------------- machine-checked complexity theory
+[KMM00]
+authors = ["Matt Kaufmann", "Panagiotis Manolios", "J Strother Moore"]
+title = "Computer-Aided Reasoning: An Approach"
+venue = "Kluwer Academic Publishers"
+year = 2000
+
+[GC04]
+authors = ["Ruben Gamboa", "John Cowles"]
+title = "A Mechanical Proof of the Cook-Levin Theorem"
+venue = "TPHOLs 2004"
+year = 2004
+
+[GK21]
+authors = ["Lennard Gäher", "Fabian Kunze"]
+title = "Mechanising Complexity Theory: The Cook-Levin Theorem in Coq"
+venue = "ITP 2021"
+year = 2021
+
+[Bal23]
+authors = ["Frank J. Balbach"]
+title = "The Cook-Levin Theorem"
+venue = "Archive of Formal Proofs"
+year = 2023
+
+[KN23]
+authors = ["Katharina Kreuzer", "Tobias Nipkow"]
+title = "Verification of NP-Hardness Reduction Functions for Exact Lattice Problems"
+venue = "CADE 2023"
+year = 2023
+
+[SG26]
+authors = ["Pierre Senellart", "Anton Gnatenko"]
+title = "Descriptive Complexity in Lean: Completeness by First-Order Reductions"
+venue = "arXiv preprint"
+year = 2026
+arxiv = "2609.18261"
+
+[Sch26]
+authors = ["S. Schlesinger"]
+title = "Complexitylib V1"
+venue = "Lean 4 software library"
+year = 2026
+
+[HS26]
+authors = ["Setareh Harfi", "Hadi Shafei"]
+title = "Formalising Computability and Complexity Theory in Interactive Theorem Provers: Models, Methods, and Emerging Directions"
+venue = "arXiv preprint"
+year = 2026
+arxiv = "2612.18470"
 
 # --------------------------------------------------- computer-aided cryptography
 [BGHZ11]
@@ -1599,3 +1720,266 @@ authors = ["Jung Hee Cheon"]
 title = "Security Analysis of the Strong Diffie-Hellman Problem"
 venue = "EUROCRYPT 2006"
 year = 2006
+
+[Ale03]
+authors = ["Michael Alekhnovich"]
+title = "More on Average Case vs Approximation Complexity"
+venue = "FOCS 2003"
+year = 2003
+
+[AM09]
+authors = ["Divesh Aggarwal", "Ueli Maurer"]
+title = "Breaking RSA Generically Is Equivalent to Factoring"
+venue = "EUROCRYPT 2009"
+year = 2009
+eprint = "2008/260"
+
+[BKSV21]
+authors = ["Karim Baghery", "Markulf Kohlweiss", "Janno Siim", "Mikhail Volkhov"]
+title = "Another Look at Extraction and Randomization of Groth's zk-SNARK"
+venue = "Financial Cryptography 2021"
+year = 2021
+eprint = "2020/811"
+
+[BPRVW08]
+authors = ["Dan Boneh", "Periklis A. Papakonstantinou", "Charles Rackoff", "Yevgeniy Vahlis", "Brent Waters"]
+title = "On the Impossibility of Basing Identity Based Encryption on Trapdoor Permutations"
+venue = "FOCS 2008"
+year = 2008
+
+[BV98]
+authors = ["Dan Boneh", "Ramarathnam Venkatesan"]
+title = "Breaking RSA May Not Be Equivalent to Factoring"
+venue = "EUROCRYPT 1998"
+year = 1998
+
+[Cha04]
+authors = ["Yan-Cheng Chang"]
+title = "Single Database Private Information Retrieval with Logarithmic Communication"
+venue = "ACISP 2004"
+year = 2004
+eprint = "2004/036"
+
+[CJJQ23]
+authors = ["Geoffroy Couteau", "Abhishek Jain", "Zhengzhong Jin", "Willy Quach"]
+title = "A Note on Non-Interactive Zero-Knowledge from CDH"
+venue = "CRYPTO 2023"
+year = 2023
+eprint = "2023/970"
+
+[DG17]
+authors = ["Nico Döttling", "Sanjam Garg"]
+title = "Identity-Based Encryption from the Diffie-Hellman Assumption"
+venue = "CRYPTO 2017"
+year = 2017
+eprint = "2017/543"
+
+[DG23]
+authors = ["Quang Dao", "Paul Grubbs"]
+title = "Spartan and Bulletproofs are Simulation-Extractable (for Free!)"
+venue = "EUROCRYPT 2023"
+year = 2023
+eprint = "2023/494"
+
+[DGHMW20]
+authors = ["Nico Döttling", "Sanjam Garg", "Mohammad Hajiabadi", "Daniel Masny", "Daniel Wichs"]
+title = "Two-Round Oblivious Transfer from CDH or LPN"
+venue = "EUROCRYPT 2020"
+year = 2020
+eprint = "2019/414"
+
+[DGIMMO19]
+authors = ["Nico Döttling", "Sanjam Garg", "Yuval Ishai", "Giulio Malavolta", "Tamer Mour", "Rafail Ostrovsky"]
+title = "Trapdoor Hash Functions and Their Applications"
+venue = "CRYPTO 2019"
+year = 2019
+eprint = "2019/639"
+
+[FGKRS10]
+authors = ["David Mandell Freeman", "Oded Goldreich", "Eike Kiltz", "Alon Rosen", "Gil Segev"]
+title = "More Constructions of Lossy and Correlation-Secure Trapdoor Functions"
+venue = "PKC 2010"
+year = 2010
+
+[FIPS204]
+authors = ["National Institute of Standards and Technology"]
+title = "Module-Lattice-Based Digital Signature Standard"
+venue = "FIPS 204"
+year = 2024
+
+[GKKNZ22]
+authors = ["Chaya Ganesh", "Hamidreza Khoshakhlagh", "Markulf Kohlweiss", "Anca Nitulescu", "Michał Zając"]
+title = "What Makes Fiat-Shamir zkSNARKs (Updatable SRS) Simulation Extractable?"
+venue = "SCN 2022"
+year = 2022
+eprint = "2021/511"
+
+[GM17]
+authors = ["Jens Groth", "Mary Maller"]
+title = "Snarky Signatures: Minimal Signatures of Knowledge from Simulation-Extractable SNARKs"
+venue = "CRYPTO 2017"
+year = 2017
+eprint = "2017/540"
+
+[GOPTT22]
+authors = ["Chaya Ganesh", "Claudio Orlandi", "Mahak Pancholi", "Akira Takahashi", "Daniel Tschudi"]
+title = "Fiat-Shamir Bulletproofs are Non-Malleable (in the Algebraic Group Model)"
+venue = "EUROCRYPT 2022"
+year = 2022
+eprint = "2021/1393"
+
+[HJKS10]
+authors = ["Kristiyan Haralambiev", "Tibor Jager", "Eike Kiltz", "Victor Shoup"]
+title = "Simple and Efficient Public-Key Encryption from Computational Diffie-Hellman in the Standard Model"
+venue = "PKC 2010"
+year = 2010
+eprint = "2010/033"
+
+[JJ21]
+authors = ["Abhishek Jain", "Zhengzhong Jin"]
+title = "Non-Interactive Zero Knowledge from Sub-exponential DDH"
+venue = "EUROCRYPT 2021"
+year = 2021
+eprint = "2021/514"
+
+[KO97]
+authors = ["Eyal Kushilevitz", "Rafail Ostrovsky"]
+title = "Replication Is Not Needed: Single Database, Computationally-Private Information Retrieval"
+venue = "FOCS 1997"
+year = 1997
+
+[MW99]
+authors = ["Ueli Maurer", "Stefan Wolf"]
+title = "The Relationship Between Breaking the Diffie-Hellman Protocol and Computing Discrete Logarithms"
+venue = "SIAM Journal on Computing 28(5)"
+year = 1999
+
+[WW22]
+authors = ["Brent Waters", "David J. Wu"]
+title = "Batch Arguments for NP and More from Standard Bilinear Group Assumptions"
+venue = "CRYPTO 2022"
+year = 2022
+eprint = "2022/336"
+
+[YZ16]
+authors = ["Yu Yu", "Jiang Zhang"]
+title = "Cryptography with Auxiliary Input and Trapdoor from Constant-Noise LPN"
+venue = "CRYPTO 2016"
+year = 2016
+eprint = "2016/514"
+
+[GS22]
+authors = ["Jens Groth", "Victor Shoup"]
+title = "On the Security of ECDSA with Additive Key Derivation and Presignatures"
+venue = "EUROCRYPT 2022"
+year = 2022
+eprint = "2021/1330"
+
+[KMP16]
+authors = ["Eike Kiltz", "Daniel Masny", "Jiaxin Pan"]
+title = "Optimal Security Proofs for Signatures from Identification Schemes"
+venue = "CRYPTO 2016"
+year = 2016
+eprint = "2016/191"
+
+[Ped91]
+authors = ["Torben Pryds Pedersen"]
+title = "Non-Interactive and Information-Theoretic Secure Verifiable Secret Sharing"
+venue = "CRYPTO 1991"
+year = 1991
+
+[Sah99]
+authors = ["Amit Sahai"]
+title = "Non-Malleable Non-Interactive Zero Knowledge and Adaptive Chosen-Ciphertext Security"
+venue = "FOCS 1999"
+year = 1999
+
+[SPMS02]
+authors = ["Jacques Stern", "David Pointcheval", "John Malone-Lee", "Nigel P. Smart"]
+title = "Flaws in Applying Proof Methodologies to Signature Schemes"
+venue = "CRYPTO 2002"
+year = 2002
+
+[IKO05]
+authors = ["Yuval Ishai", "Eyal Kushilevitz", "Rafail Ostrovsky"]
+title = "Sufficient Conditions for Collision-Resistant Hashing"
+venue = "TCC 2005"
+year = 2005
+
+[Sha49]
+authors = ["Claude E. Shannon"]
+title = "Communication Theory of Secrecy Systems"
+venue = "Bell System Technical Journal 28(4)"
+year = 1949
+
+[BDJR97]
+authors = ["Mihir Bellare", "Anand Desai", "Eron Jokipii", "Phillip Rogaway"]
+title = "A Concrete Security Treatment of Symmetric Encryption"
+venue = "FOCS 1997"
+year = 1997
+
+[Ble98]
+authors = ["Daniel Bleichenbacher"]
+title = "Chosen Ciphertext Attacks Against Protocols Based on the RSA Encryption Standard PKCS #1"
+venue = "CRYPTO 1998"
+year = 1998
+
+[Vau02]
+authors = ["Serge Vaudenay"]
+title = "Security Flaws Induced by CBC Padding - Applications to SSL, IPSEC, WTLS ..."
+venue = "EUROCRYPT 2002"
+year = 2002
+
+[MV04]
+authors = ["David A. McGrew", "John Viega"]
+title = "The Security and Performance of the Galois/Counter Mode (GCM) of Operation"
+venue = "INDOCRYPT 2004"
+year = 2004
+eprint = "2004/193"
+
+[Bel06]
+authors = ["Mihir Bellare"]
+title = "New Proofs for NMAC and HMAC: Security without Collision-Resistance"
+venue = "CRYPTO 2006"
+year = 2006
+eprint = "2006/043"
+
+[BBO07]
+authors = ["Mihir Bellare", "Alexandra Boldyreva", "Adam O'Neill"]
+title = "Deterministic and Efficiently Searchable Encryption"
+venue = "CRYPTO 2007"
+year = 2007
+eprint = "2006/186"
+
+[BFO08]
+authors = ["Alexandra Boldyreva", "Serge Fehr", "Adam O'Neill"]
+title = "On Notions of Security for Deterministic Encryption, and Efficient Constructions without Random Oracles"
+venue = "CRYPTO 2008"
+year = 2008
+eprint = "2008/352"
+
+[BB08]
+authors = ["Dan Boneh", "Xavier Boyen"]
+title = "Short Signatures Without Random Oracles and the SDH Assumption in Bilinear Groups"
+venue = "Journal of Cryptology 21(2)"
+year = 2008
+
+[IOM12]
+authors = ["Tetsu Iwata", "Keisuke Ohashi", "Kazuhiko Minematsu"]
+title = "Breaking and Repairing GCM Security Proofs"
+venue = "CRYPTO 2012"
+year = 2012
+eprint = "2012/438"
+
+[BHKNRS19]
+authors = ["Daniel J. Bernstein", "Andreas Hülsing", "Stefan Kölbl", "Ruben Niederhagen", "Joost Rijneveld", "Peter Schwabe"]
+title = "The SPHINCS+ Signature Framework"
+venue = "CCS 2019"
+year = 2019
+eprint = "2019/1086"
+
+[FIPS205]
+authors = ["National Institute of Standards and Technology"]
+title = "Stateless Hash-Based Digital Signature Standard"
+venue = "FIPS 205"
+year = 2024

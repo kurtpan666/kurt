@@ -23,9 +23,10 @@ struct TextDocumentView: View {
         .task {
             let m = DocumentModel(path: path, workspace: workspace)
             do {
-                editor = try await m.loadEditor()
+                let e = try await m.loadEditor()
+                guard m.attach() else { return }
                 model = m
-                m.attach()
+                editor = e
             } catch {
                 failure = error.localizedDescription
             }
@@ -73,10 +74,8 @@ final class FormalModel: DocumentModel {
     }
 
     override var commands: [DocCommand] {
-        [DocCommand(label: "Check with \(toolInfo["tool"]["name"].string ?? tool)", symbol: "play") { [weak self] in self?.primary() }]
+        [DocCommand(label: "Check with \(toolInfo["tool"]["name"].string ?? tool)", symbol: "play", isMain: true) { [weak self] in Task { await self?.run() } }]
     }
-
-    override func primary() { Task { await run() } }
 
     func probe() async {
         let tools = await workspace.tools()
@@ -86,11 +85,8 @@ final class FormalModel: DocumentModel {
     }
 
     func updateToolbar() {
-        guard installed == true else {
-            workspace.toolbar.items = []
-            return
-        }
-        workspace.toolbar.items = [ToolbarAction(id: "check", label: "Check", symbol: "play.fill", busy: running, help: "Check with \(toolInfo["tool"]["name"].string ?? tool)  ⌘↵") { [weak self] in self?.primary() }]
+        let check = ToolbarAction(id: "check", label: "Check", symbol: "play.fill", busy: running, help: "Check with \(toolInfo["tool"]["name"].string ?? tool)  ⌘↵") { [weak self] in Task { await self?.run() } }
+        show(toolbar: installed == true ? [check] : [])
     }
 
     func run() async {
@@ -143,9 +139,10 @@ struct FormalDocumentView: View {
         .task {
             let m = FormalModel(path: path, workspace: workspace, tool: tool)
             do {
-                editor = try await m.loadEditor()
+                let e = try await m.loadEditor()
+                guard m.attach() else { return }
                 model = m
-                m.attach()
+                editor = e
                 await m.probe()
             } catch {
                 failure = error.localizedDescription

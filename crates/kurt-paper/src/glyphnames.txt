@@ -1,0 +1,1268 @@
+# Characters and the names that fonts have for them.
+#
+# Most names are those of the Adobe Glyph List 2.0 (Copyright 2002, 2010,
+# 2015 Adobe Systems Incorporated, https://github.com/adobe-type-tools/agl-aglfn),
+# used under the Apache License, Version 2.0
+# (http://www.apache.org/licenses/LICENSE-2.0.html), in part and rearranged.
+# The names that only the mathematical fonts of TeX use were added.
+0020 space spacehackarabic
+0021 exclam
+0022 quotedbl
+0023 numbersign
+0024 dollar
+0025 percent
+0026 ampersand
+0027 quotesingle
+0028 parenleft
+0029 parenright
+002A asterisk
+002B plus
+002C comma
+002D hyphen hyphenchar hyphendblchar
+002E period
+002F slash
+0030 zero
+0031 one
+0032 two
+0033 three
+0034 four
+0035 five
+0036 six
+0037 seven
+0038 eight
+0039 nine
+003A colon
+003B semicolon
+003C less
+003D equal
+003E greater
+003F question
+0040 at
+0041 A
+0042 B
+0043 C
+0044 D
+0045 E
+0046 F
+0047 G
+0048 H
+0049 I
+004A J
+004B K
+004C L
+004D M
+004E N
+004F O
+0050 P
+0051 Q
+0052 R
+0053 S
+0054 T
+0055 U
+0056 V
+0057 W
+0058 X
+0059 Y
+005A Z
+005B bracketleft
+005C backslash
+005D bracketright
+005E asciicircum
+005F underscore
+0060 grave
+0061 a
+0062 b
+0063 c
+0064 d
+0065 e
+0066 f
+0067 g
+0068 h
+0069 i
+006A j
+006B k
+006C l
+006D m
+006E n
+006F o
+0070 p
+0071 q
+0072 r
+0073 s
+0074 t
+0075 u
+0076 v
+0077 w
+0078 x
+0079 y
+007A z
+007B braceleft
+007C bar verticalbar vextendsingle
+007D braceright
+007E asciitilde
+007F controlDEL
+00A0 nbspace nonbreakingspace
+00A1 exclamdown
+00A2 cent
+00A3 sterling
+00A4 currency
+00A5 yen Yen
+00A6 brokenbar
+00A7 section
+00A8 dieresis
+00A9 copyright
+00AA ordfeminine
+00AB guillemotleft
+00AC logicalnot
+00AD sfthyphen softhyphen
+00AE registered circleR
+00AF macron overscore
+00B0 degree
+00B1 plusminus
+00B2 twosuperior
+00B3 threesuperior
+00B4 acute
+00B5 mu mu1
+00B6 paragraph
+00B7 middot periodcentered
+00B8 cedilla
+00B9 onesuperior
+00BA ordmasculine
+00BB guillemotright
+00BC onequarter
+00BD onehalf
+00BE threequarters
+00BF questiondown
+00C0 Agrave
+00C1 Aacute
+00C2 Acircumflex
+00C3 Atilde
+00C4 Adieresis
+00C5 Aring
+00C6 AE
+00C7 Ccedilla
+00C8 Egrave
+00C9 Eacute
+00CA Ecircumflex
+00CB Edieresis
+00CC Igrave
+00CD Iacute
+00CE Icircumflex
+00CF Idieresis
+00D0 Eth
+00D1 Ntilde
+00D2 Ograve
+00D3 Oacute
+00D4 Ocircumflex
+00D5 Otilde
+00D6 Odieresis
+00D7 multiply
+00D8 Oslash
+00D9 Ugrave
+00DA Uacute
+00DB Ucircumflex
+00DC Udieresis
+00DD Yacute
+00DE Thorn
+00DF germandbls
+00E0 agrave
+00E1 aacute
+00E2 acircumflex
+00E3 atilde
+00E4 adieresis
+00E5 aring
+00E6 ae
+00E7 ccedilla
+00E8 egrave
+00E9 eacute
+00EA ecircumflex
+00EB edieresis
+00EC igrave
+00ED iacute
+00EE icircumflex
+00EF idieresis
+00F0 eth
+00F1 ntilde
+00F2 ograve
+00F3 oacute
+00F4 ocircumflex
+00F5 otilde
+00F6 odieresis
+00F7 divide
+00F8 oslash
+00F9 ugrave
+00FA uacute
+00FB ucircumflex
+00FC udieresis
+00FD yacute
+00FE thorn
+00FF ydieresis
+0100 Amacron
+0101 amacron
+0102 Abreve
+0103 abreve
+0104 Aogonek
+0105 aogonek
+0106 Cacute
+0107 cacute
+0108 Ccircumflex
+0109 ccircumflex
+010A Cdot Cdotaccent
+010B cdot cdotaccent
+010C Ccaron
+010D ccaron
+010E Dcaron
+010F dcaron
+0110 Dcroat Dslash
+0111 dcroat dmacron dbar
+0112 Emacron
+0113 emacron
+0114 Ebreve
+0115 ebreve
+0116 Edot Edotaccent
+0117 edot edotaccent
+0118 Eogonek
+0119 eogonek
+011A Ecaron
+011B ecaron
+011C Gcircumflex
+011D gcircumflex
+011E Gbreve
+011F gbreve
+0120 Gdot Gdotaccent
+0121 gdot gdotaccent
+0122 Gcedilla Gcommaaccent
+0123 gcedilla gcommaaccent
+0124 Hcircumflex
+0125 hcircumflex
+0126 Hbar
+0127 hbar
+0128 Itilde
+0129 itilde
+012A Imacron
+012B imacron
+012C Ibreve
+012D ibreve
+012E Iogonek
+012F iogonek
+0130 Idot Idotaccent
+0131 dotlessi
+0132 IJ
+0133 ij
+0134 Jcircumflex
+0135 jcircumflex
+0136 Kcedilla Kcommaaccent
+0137 kcedilla kcommaaccent
+0138 kgreenlandic
+0139 Lacute
+013A lacute
+013B Lcedilla Lcommaaccent
+013C lcedilla lcommaaccent
+013D Lcaron
+013E lcaron
+013F Ldot Ldotaccent
+0140 ldot ldotaccent
+0141 Lslash
+0142 lslash
+0143 Nacute
+0144 nacute
+0145 Ncedilla Ncommaaccent
+0146 ncedilla ncommaaccent
+0147 Ncaron
+0148 ncaron
+0149 napostrophe quoterightn
+014A Eng Ng
+014B eng ng
+014C Omacron
+014D omacron
+014E Obreve
+014F obreve
+0150 Odblacute Ohungarumlaut
+0151 odblacute ohungarumlaut
+0152 OE
+0153 oe
+0154 Racute
+0155 racute
+0156 Rcedilla Rcommaaccent
+0157 rcedilla rcommaaccent
+0158 Rcaron
+0159 rcaron
+015A Sacute
+015B sacute
+015C Scircumflex
+015D scircumflex
+015E Scedilla
+015F scedilla
+0160 Scaron
+0161 scaron
+0162 Tcedilla Tcommaaccent
+0163 tcedilla tcommaaccent
+0164 Tcaron
+0165 tcaron
+0166 Tbar
+0167 tbar
+0168 Utilde
+0169 utilde
+016A Umacron
+016B umacron
+016C Ubreve
+016D ubreve
+016E Uring
+016F uring
+0170 Udblacute Uhungarumlaut
+0171 udblacute uhungarumlaut
+0172 Uogonek
+0173 uogonek
+0174 Wcircumflex
+0175 wcircumflex
+0176 Ycircumflex
+0177 ycircumflex
+0178 Ydieresis
+0179 Zacute
+017A zacute
+017B Zdot Zdotaccent
+017C zdot zdotaccent
+017D Zcaron
+017E zcaron
+017F longs slong
+0180 bstroke
+0181 Bhook
+0182 Btopbar
+0183 btopbar
+0184 Tonesix
+0185 tonesix
+0186 Oopen
+0187 Chook
+0188 chook
+0189 Dafrican
+018A Dhook
+018B Dtopbar
+018C dtopbar
+018D deltaturned
+018E Ereversed
+018F Schwa
+0190 Eopen
+0191 Fhook
+0192 florin
+0193 Ghook
+0194 Gammaafrican
+0195 hv
+0196 Iotaafrican
+0197 Istroke
+0198 Khook
+0199 khook
+019A lbar
+019B lambdastroke
+019C Mturned
+019D Nhookleft
+019E nlegrightlong
+019F Ocenteredtilde
+01A0 Ohorn
+01A1 ohorn
+01A2 Oi
+01A3 oi
+01A4 Phook
+01A5 phook
+01A6 yr
+01A7 Tonetwo
+01A8 tonetwo
+01A9 Esh
+01AA eshreversedloop
+01AB tpalatalhook
+01AC Thook
+01AD thook
+01AE Tretroflexhook
+01AF Uhorn
+01B0 uhorn
+01B1 Upsilonafrican
+01B2 Vhook
+01B3 Yhook
+01B4 yhook
+01B5 Zstroke
+01B6 zstroke
+01B7 Ezh
+01B8 Ezhreversed
+01B9 ezhreversed
+01BA ezhtail
+01BB twostroke
+01BC Tonefive
+01BD tonefive
+01BE glottalinvertedstroke
+01BF wynn
+01C0 clickdental
+01C1 clicklateral
+01C2 clickalveolar
+01C3 clickretroflex
+01C4 DZcaron
+01C5 Dzcaron
+01C6 dzcaron
+01C7 LJ
+01C8 Lj
+01C9 lj
+01CA NJ
+01CB Nj
+01CC nj
+01CD Acaron
+01CE acaron
+01CF Icaron
+01D0 icaron
+01D1 Ocaron
+01D2 ocaron
+01D3 Ucaron
+01D4 ucaron
+01D5 Udieresismacron
+01D6 udieresismacron
+01D7 Udieresisacute
+01D8 udieresisacute
+01D9 Udieresiscaron
+01DA udieresiscaron
+01DB Udieresisgrave
+01DC udieresisgrave
+01DD eturned
+01DE Adieresismacron
+01DF adieresismacron
+01E0 Adotmacron
+01E1 adotmacron
+01E2 AEmacron
+01E3 aemacron
+01E4 Gstroke
+01E5 gstroke
+01E6 Gcaron
+01E7 gcaron
+01E8 Kcaron
+01E9 kcaron
+01EA Oogonek
+01EB oogonek
+01EC Oogonekmacron
+01ED oogonekmacron
+01EE Ezhcaron
+01EF ezhcaron
+01F0 jcaron
+01F1 DZ
+01F2 Dz
+01F3 dz
+01F4 Gacute
+01F5 gacute
+01FA Aringacute
+01FB aringacute
+01FC AEacute
+01FD aeacute
+01FE Oslashacute Ostrokeacute
+01FF oslashacute ostrokeacute
+0200 Adblgrave
+0201 adblgrave
+0202 Ainvertedbreve
+0203 ainvertedbreve
+0204 Edblgrave
+0205 edblgrave
+0206 Einvertedbreve
+0207 einvertedbreve
+0208 Idblgrave
+0209 idblgrave
+020A Iinvertedbreve
+020B iinvertedbreve
+020C Odblgrave
+020D odblgrave
+020E Oinvertedbreve
+020F oinvertedbreve
+0210 Rdblgrave
+0211 rdblgrave
+0212 Rinvertedbreve
+0213 rinvertedbreve
+0214 Udblgrave
+0215 udblgrave
+0216 Uinvertedbreve
+0217 uinvertedbreve
+0218 Scommaaccent
+0219 scommaaccent
+0237 dotlessj
+02B0 hsuperior
+02B1 hhooksuperior
+02B2 jsuperior
+02B4 rturnedsuperior
+02B5 rhookturnedsuperior
+02B6 Rsmallinvertedsuperior
+02B7 wsuperior
+02B8 ysuperior
+02B9 primemod
+02BA dblprimemod
+02BB commaturnedmod
+02BC apostrophemod
+02BD commareversedmod
+02BE ringhalfright
+02BF ringhalfleft
+02C0 glottalstopmod
+02C1 glottalstopreversedmod
+02C2 arrowheadleftmod
+02C3 arrowheadrightmod
+02C4 arrowheadupmod
+02C5 arrowheaddownmod
+02C6 circumflex
+02C7 caron
+02C8 verticallinemod
+02C9 firsttonechinese
+02CA secondtonechinese
+02CB fourthtonechinese
+02CC verticallinelowmod
+02CD macronlowmod
+02CE gravelowmod
+02CF acutelowmod
+02D0 colontriangularmod
+02D1 colontriangularhalfmod
+02D2 ringhalfrightcentered
+02D3 ringhalfleftcentered
+02D4 uptackmod
+02D5 downtackmod
+02D6 plusmod
+02D7 minusmod
+02D8 breve
+02D9 dotaccent
+02DA ring
+02DB ogonek
+02DC ilde tilde
+02DD hungarumlaut
+02DE rhotichookmod
+02E0 gammasuperior
+02E3 xsuperior
+02E4 glottalstopreversedsuperior
+02E5 tonebarextrahighmod
+02E6 tonebarhighmod
+02E7 tonebarmidmod
+02E8 tonebarlowmod
+02E9 tonebarextralowmod
+0300 gravecmb gravecomb
+0301 acutecmb acutecomb
+0302 circumflexcmb hatwide hatwider hatwidest
+0303 tildecmb tildecomb tildewide tildewider tildewidest
+0304 macroncmb
+0305 overlinecmb
+0306 brevecmb
+0307 dotaccentcmb
+0308 dieresiscmb
+0309 hookabovecomb hookcmb
+030A ringcmb
+030B hungarumlautcmb
+030C caroncmb
+030D verticallineabovecmb
+030E dblverticallineabovecmb
+030F dblgravecmb
+0310 candrabinducmb
+0311 breveinvertedcmb
+0312 commaturnedabovecmb
+0313 commaabovecmb
+0314 commareversedabovecmb
+0315 commaaboverightcmb
+0316 gravebelowcmb
+0317 acutebelowcmb
+0318 lefttackbelowcmb
+0319 righttackbelowcmb
+031A leftangleabovecmb
+031B horncmb
+031C ringhalfleftbelowcmb
+031D uptackbelowcmb
+031E downtackbelowcmb
+031F plusbelowcmb
+0320 minusbelowcmb
+0321 hookpalatalizedbelowcmb
+0322 hookretroflexbelowcmb
+0323 dotbelowcmb dotbelowcomb
+0324 dieresisbelowcmb
+0325 ringbelowcmb
+0327 cedillacmb
+0328 ogonekcmb
+0329 verticallinebelowcmb
+032A bridgebelowcmb
+032B dblarchinvertedbelowcmb
+032C caronbelowcmb
+032D circumflexbelowcmb
+032E brevebelowcmb
+032F breveinvertedbelowcmb
+0330 tildebelowcmb
+0331 macronbelowcmb
+0332 lowlinecmb
+0333 dbllowlinecmb
+0334 tildeoverlaycmb
+0335 strokeshortoverlaycmb
+0336 strokelongoverlaycmb
+0337 solidusshortoverlaycmb
+0338 soliduslongoverlaycmb negationslash
+0339 ringhalfrightbelowcmb
+033A bridgeinvertedbelowcmb
+033B squarebelowcmb
+033C seagullbelowcmb
+033D xabovecmb
+033E tildeverticalcmb
+033F dbloverlinecmb
+0340 gravetonecmb
+0341 acutetonecmb
+0342 perispomenigreekcmb
+0343 koroniscmb
+0344 dialytikatonoscmb
+0345 ypogegrammenigreekcmb
+0360 tildedoublecmb
+0361 breveinverteddoublecmb tie
+0374 numeralsigngreek
+0375 numeralsignlowergreek
+037A ypogegrammeni
+037E questiongreek
+0384 tonos
+0385 dialytikatonos dieresistonos
+0386 Alphatonos
+0387 anoteleia
+0388 Epsilontonos
+0389 Etatonos
+038A Iotatonos
+038C Omicrontonos
+038E Upsilontonos
+038F Omegatonos
+0390 iotadieresistonos
+0391 Alpha
+0392 Beta
+0393 Gamma
+0394 Deltagreek
+0395 Epsilon
+0396 Zeta
+0397 Eta
+0398 Theta
+0399 Iota
+039A Kappa
+039B Lambda
+039C Mu
+039D Nu
+039E Xi
+039F Omicron
+03A0 Pi
+03A1 Rho
+03A3 Sigma
+03A4 Tau
+03A5 Upsilon
+03A6 Phi
+03A7 Chi
+03A8 Psi
+03A9 Omegagreek
+03AA Iotadieresis
+03AB Upsilondieresis
+03AC alphatonos
+03AD epsilontonos
+03AE etatonos
+03AF iotatonos
+03B0 upsilondieresistonos
+03B1 alpha
+03B2 beta
+03B3 gamma
+03B4 delta
+03B5 epsilon
+03B6 zeta
+03B7 eta
+03B8 theta
+03B9 iota
+03BA kappa
+03BB lambda
+03BC mugreek
+03BD nu
+03BE xi
+03BF omicron
+03C0 pi
+03C1 rho
+03C2 sigma1 sigmafinal
+03C3 sigma
+03C4 tau
+03C5 upsilon
+03C6 phi
+03C7 chi
+03C8 psi
+03C9 omega
+03CA iotadieresis
+03CB upsilondieresis
+03CC omicrontonos
+03CD upsilontonos
+03CE omegatonos
+03D0 betasymbolgreek
+03D1 theta1 thetasymbolgreek
+03D2 Upsilon1 Upsilonhooksymbol
+03D3 Upsilonacutehooksymbolgreek
+03D4 Upsilondieresishooksymbolgreek
+03D5 phi1 phisymbolgreek
+03D6 omega1 pisymbolgreek
+03DA Stigmagreek
+03DC Digammagreek
+03DD digamma
+03DE Koppagreek
+03E0 Sampigreek
+03E2 Sheicoptic
+03E3 sheicoptic
+03E4 Feicoptic
+03E5 feicoptic
+03E6 Kheicoptic
+03E7 kheicoptic
+03E8 Horicoptic
+03E9 horicoptic
+03EA Gangiacoptic
+03EB gangiacoptic
+03EC Shimacoptic
+03ED shimacoptic
+03EE Deicoptic
+03EF deicoptic
+03F0 kappasymbolgreek kappa1
+03F1 rhosymbolgreek
+03F2 sigmalunatesymbolgreek
+03F3 yotgreek
+03F5 epsilon1
+03F6 epsiloninv
+2002 enspace
+200B zerowidthspace
+200C zerowidthnonjoiner
+2010 hyphentwo
+2012 figuredash
+2013 endash rangedash
+2014 emdash punctdash
+2015 horizontalbar
+2016 dblverticalbar bardbl vextenddouble
+2017 dbllowline underscoredbl
+2018 quoteleft
+2019 quoteright
+201A quotesinglbase
+201B quoteleftreversed quotereversed
+201C quotedblleft
+201D quotedblright
+201E quotedblbase
+2020 dagger
+2021 daggerdbl
+2022 bullet
+2024 onedotenleader
+2025 twodotenleader twodotleader
+2026 ellipsis
+2030 perthousand
+2032 minute
+2033 second
+2035 primereversed primereverse
+2039 guilsinglleft
+203A guilsinglright
+203B referencemark
+203C exclamdbl
+203D interrobang
+203E overline
+2042 asterism
+2044 fraction
+2070 zerosuperior
+2074 foursuperior
+2075 fivesuperior
+2076 sixsuperior
+2077 sevensuperior
+2078 eightsuperior
+2079 ninesuperior
+207A plussuperior
+207C equalsuperior
+207D parenleftsuperior
+207E parenrightsuperior
+207F nsuperior
+2080 zeroinferior
+2081 oneinferior
+2082 twoinferior
+2083 threeinferior
+2084 fourinferior
+2085 fiveinferior
+2086 sixinferior
+2087 seveninferior
+2088 eightinferior
+2089 nineinferior
+208D parenleftinferior
+208E parenrightinferior
+20A1 colonmonetary colonsign
+20A2 cruzeiro
+20A3 franc
+20A4 lira
+20A7 peseta
+20A9 won
+20AA newsheqelsign sheqel sheqelhebrew
+20AB dong
+20AC Euro euro
+20D7 vector
+2103 centigrade
+2105 careof
+2109 fahrenheit
+210F planckover2pi planckover2pi1 hslash
+2111 Ifraktur
+2113 lsquare lscript
+2116 numero
+2118 weierstrass
+211C Rfraktur
+211E prescription
+2121 telephone
+2122 trademark
+2126 Ohm Omega
+2127 mho Omegainv
+212B angstrom
+212E estimated
+2132 Finv turnedcapF
+2135 aleph
+2136 beth
+2137 gimel
+2138 daleth
+2141 Gmir
+2153 onethird
+2154 twothirds
+215B oneeighth
+215C threeeighths
+215D fiveeighths
+215E seveneighths
+2160 Oneroman
+2161 Tworoman
+2162 Threeroman
+2163 Fourroman
+2164 Fiveroman
+2165 Sixroman
+2166 Sevenroman
+2167 Eightroman
+2168 Nineroman
+2169 Tenroman
+216A Elevenroman
+216B Twelveroman
+2170 oneroman
+2171 tworoman
+2172 threeroman
+2173 fourroman
+2174 fiveroman
+2175 sixroman
+2176 sevenroman
+2177 eightroman
+2178 nineroman
+2179 tenroman
+217A elevenroman
+217B twelveroman
+2190 arrowleft shortleftarrow
+2191 arrowup shortuparrow
+2192 arrowright shortrightarrow
+2193 arrowdown shortdownarrow
+2194 arrowboth
+2195 arrowupdn arrowbothv
+2196 arrowupleft arrownorthwest
+2197 arrowupright arrownortheast
+2198 arrowdownright arrowsoutheast
+2199 arrowdownleft arrowsouthwest
+219A notarrowleft
+219B notarrowright
+219E dblarrowheadleft
+21A0 dblarrowheadright
+21A2 arrowtailleft
+21A3 arrowtailright
+21A6 mapsto mapstochar
+21A8 arrowupdnbse arrowupdownbase
+21A9 arrowhookright
+21AA arrowhookleft
+21AB curlyleft
+21AC curlyright
+21AD squiggleleftright
+21AE notarrowboth
+21AF lightning
+21B0 shiftleft
+21B1 shiftright
+21B5 carriagereturn
+21B6 archleftdown
+21B7 archrightdown
+21BA anticlockwise
+21BB clockwise
+21BC harpoonleftbarbup arrowlefttophalf
+21BD arrowleftbothalf
+21BE harpoonupright
+21BF harpoonupleft
+21C0 harpoonrightbarbup arrowrighttophalf
+21C1 arrowrightbothalf
+21C2 harpoondownright
+21C3 harpoondownleft
+21C4 arrowrightoverleft arrowparrrightleft
+21C5 arrowupleftofdown
+21C6 arrowleftoverright arrowparrleftright
+21C7 dblarrowleft
+21C8 dblarrowup
+21C9 dblarrowright
+21CA dblarrowdwn
+21CB harpoonrightleft
+21CC harpoonleftright
+21CD arrowleftdblstroke notdblarrowleft
+21CE notdblarrowboth
+21CF arrowrightdblstroke notdblarrowright
+21D0 arrowdblleft arrowleftdbl
+21D1 arrowdblup
+21D2 arrowdblright
+21D3 arrowdbldown
+21D4 arrowdblboth
+21D5 arrowdblbothv
+21DA arrowtripleleft
+21DB arrowtripleright
+21DC squiggleleft
+21DD squiggleright
+21DE pageup
+21DF pagedown
+21E0 arrowdashleft
+21E1 arrowdashup
+21E2 arrowdashright
+21E3 arrowdashdown
+21E4 arrowtableft
+21E5 arrowtabright
+21E6 arrowleftwhite
+21E7 arrowupwhite
+21E8 arrowrightwhite
+21E9 arrowdownwhite
+21EA capslock
+21FD leftarrowtriangle
+21FE rightarrowtriangle
+2200 forall universal
+2201 complement
+2202 partialdiff
+2203 existential thereexists
+2204 notexistential
+2205 emptyset emptysetstress
+2206 Delta increment
+2207 gradient nabla
+2208 element
+2209 notelement notelementof nelement
+220B suchthat owner
+220C notcontains nowner
+220F product
+2210 coproductdisplay coproducttext
+2211 summation
+2212 minus
+2213 minusplus
+2214 dotplus
+2215 divisionslash upslope
+2216 downslope integerdivide
+2217 asteriskcentered asteriskmath
+2219 bulletoperator
+221A radical
+221D proportional
+221E infinity
+221F orthogonal rightangle
+2220 angle
+2221 measuredangle
+2222 sphericalangle
+2223 divides barshort
+2224 notbar notshortbar
+2225 parallel parallelshort
+2226 notparallel notshortparallel nparallel
+2227 logicaland
+2228 logicalor
+2229 intersection
+222A union
+222B integral
+222C dblintegral iintegtext iintegdisplay
+222D iiintegtext iiintegdisplay
+222E contourintegral contintegral
+2234 therefore
+2235 because
+2236 ratio
+2237 proportion
+223C tildeoperator similar
+223D reversedtilde revsimilar
+2240 wreathproduct
+2241 notsimilar nsimilar
+2242 equalorsimilar
+2243 asymptoticallyequal similarequal
+2244 nsimilarequal
+2245 approximatelyequal congruent
+2247 notapproxequal
+2248 approxequal
+2249 napproxequal
+224A approxorequal
+224C allequal
+224D equivasymptotic
+224E geomequivalent
+224F difference
+2250 approaches
+2251 geometricallyequal equalsdots
+2252 approxequalorimage equaldotleftright
+2253 imageorapproximatelyequal equaldotrightleft
+2254 colonequal
+2255 equalcolon
+2256 ringinequal
+2257 circleequal
+225C defines
+2260 notequal nequal
+2261 equivalence
+2262 notidentical nequivalence
+2264 lessequal
+2265 greaterequal
+2266 lessoverequal lessdblequal
+2267 greateroverequal greaterdblequal
+2268 lessornotequal lessornotdbleql
+2269 greaterornotequal greaterornotdbleql
+226A lessmuch
+226B greatermuch
+226C between
+226E notless
+226F notgreater
+2270 notlessnorequal notlessequal
+2271 notgreaternorequal notgreaterequal
+2272 lessorequivalent lessorsimilar
+2273 greaterorequivalent greaterorsimilar
+2276 lessorgreater
+2277 greaterorless
+2279 notgreaternorless
+227A precedes
+227B succeeds follows
+227C precedesorcurly
+227D followsorcurly
+227E precedesorequal
+227F followsorequal
+2280 notprecedes
+2281 notsucceeds notfollows
+2282 propersubset subset
+2283 propersuperset superset
+2284 notsubset npropersubset
+2285 notsuperset npropersuperset
+2286 reflexsubset subsetorequal
+2287 reflexsuperset supersetorequal
+2288 notsubsetoreql notsubsetequal notsubseteql
+2289 notsupersetoreql notsupersetequal notsuperseteql
+228A subsetnotequal subsetornotequal
+228B supersetnotequal supersetornotequal
+228E unionmulti
+228F squareimage
+2290 squareoriginal
+2291 subsetsqequal
+2292 supersetsqequal
+2293 intersectionsq squareintersection
+2294 unionsq squareunion
+2295 circleplus pluscircle
+2296 circleminus minuscircle
+2297 circlemultiply timescircle
+2298 circledivide
+2299 circleot circledot
+229A circlering
+229B circleasterisk
+229D circleminus1
+229E squareplus boxplus
+229F squareminus
+22A0 squaremultiply
+22A1 squaredot boxdot
+22A2 turnstileleft
+22A3 tackleft turnstileright
+22A4 tackdown latticetop
+22A5 perpendicular
+22A8 satisfies
+22A9 forces
+22AA forcesbar
+22AC notturnstile
+22AD notsatisfies
+22AE notforces
+22AF notforcesextra
+22B2 triangleleft
+22B3 triangleright
+22B4 triangleleftequal
+22B5 trianglerightequal
+22B8 multimap
+22BA intercal
+22BB orunderscore
+22BC nand
+22BF righttriangle
+22C0 logicalanddisplay logicalandtext
+22C1 logicalordisplay logicalortext
+22C2 intersectiondisplay intersectiontext
+22C3 uniondisplay uniontext
+22C4 diamondmath
+22C5 dotmath
+22C6 star
+22C7 divideontimes dividemultiply
+22C9 multicloseleft
+22CA multicloseright
+22CB multiopenleft
+22CC multiopenright
+22CD revasymptequal
+22CE curlyor downfall
+22CF curlyand uprise
+22D0 subsetdbl
+22D1 supersetdbl
+22D2 intersectiondbl
+22D3 uniondbl
+22D4 fork
+22D6 lessdot
+22D7 greaterdot
+22D8 muchless lessmuch3
+22D9 muchgreater
+22DA lessequalorgreater lessequalgreater
+22DB greaterequalorless greaterlessequal
+22DE equalorprecedes
+22DF equalorfollows
+22E6 lessornotsimilar
+22E7 greaterornotsimilar
+22E8 precedesornoteqvlnt
+22E9 followornoteqvlnt
+22EA nottriangleleft
+22EB nottriangleright
+22EC nottriangeqlleft
+22ED nottriangeqlright
+22EE ellipsisvertical
+2302 house
+2303 control
+2305 projective
+2306 perpcorrespond
+2308 ceilingleft llceil
+2309 ceilingright rrceil
+230A floorleft llfloor
+230B floorright rrfloor
+2310 logicalnotreversed revlogicalnot
+2312 arc
+2318 propellor
+231C rightanglenw
+231D rightanglene
+231E rightanglesw
+231F rightanglese
+2320 integraltop integraltp
+2321 integralbottom integralbt
+2322 slurabove frown
+2323 slurbelow smile
+2325 option
+2326 deleteright
+2327 clear
+232B deleteleft
+239B parenlefttp
+239C parenleftex
+239D parenleftbt
+239E parenrighttp
+239F parenrightex
+23A0 parenrightbt
+23A1 bracketlefttp
+23A2 bracketleftex
+23A3 bracketleftbt
+23A4 bracketrighttp
+23A5 bracketrightex
+23A6 bracketrightbt
+23A7 bracelefttp
+23A8 braceleftmid
+23A9 braceleftbt
+23AA braceex
+23AB bracerighttp
+23AC bracerightmid
+23AD bracerightbt
+23DE bracehtipupleft bracehtipupright
+23DF bracehtipdownleft bracehtipdownright
+24C8 circleS
+25A0 blacksquare filledbox squaresolid
+25A1 H22073 whitesquare square boxempty bigbox
+25A3 squarewhitewithsmallblack
+25A4 squarehorizontalfill
+25A5 squareverticalfill
+25A6 squareorthogonalcrosshatchfill
+25A7 squareupperlefttolowerrightfill
+25A8 squareupperrighttolowerleftfill
+25A9 squarediagonalcrosshatchfill
+25AA H18543 blacksmallsquare
+25AB H18551 whitesmallsquare
+25AC blackrectangle filledrect
+25B2 blackuppointingtriangle triagup trianglesolid
+25B3 whiteuppointingtriangle triangle
+25B4 blackuppointingsmalltriangle
+25B5 whiteuppointingsmalltriangle
+25B6 blackrightpointingtriangle
+25B7 whiterightpointingtriangle
+25B8 trianglerightsld
+25B9 whiterightpointingsmalltriangle
+25BA blackrightpointingpointer triagrt
+25BC blackdownpointingtriangle triagdn triangledownsld
+25BD whitedownpointingtriangle triangleinv
+25BF whitedownpointingsmalltriangle
+25C0 blackleftpointingtriangle
+25C1 whiteleftpointingtriangle
+25C2 triangleleftsld
+25C3 whiteleftpointingsmalltriangle
+25C4 blackleftpointingpointer triaglf
+25C6 blackdiamond
+25C7 whitediamond lozenge
+25C8 whitediamondcontainingblacksmalldiamond
+25C9 fisheye
+25CB circle whitecircle
+25CC dottedcircle
+25CE bullseye
+25CF H18533 blackcircle
+25D0 circlewithlefthalfblack
+25D1 circlewithrighthalfblack
+25D8 bulletinverse invbullet
+25D9 invcircle whitecircleinverse
+25E2 blacklowerrighttriangle
+25E3 blacklowerlefttriangle
+25E4 blackupperlefttriangle
+25E5 blackupperrighttriangle
+25E6 whitebullet openbullet
+25EF largecircle circlecopyrt
+2605 blackstar
+2606 whitestar
+260E telephoneblack
+260F whitetelephone
+261C pointingindexleftwhite
+261D pointingindexupwhite
+261E pointingindexrightwhite
+261F pointingindexdownwhite
+262F yinyang
+263A smileface whitesmilingface
+263B blacksmilingface invsmileface
+263C compass sun
+2640 female venus
+2641 earth
+2642 male mars
+2660 spade spadesuitblack
+2661 heartsuitwhite
+2662 diamondsuitwhite
+2663 club clubsuitblack
+2664 spadesuitwhite
+2665 heart heartsuitblack
+2666 diamond
+2667 clubsuitwhite
+2668 hotsprings
+2669 quarternote
+266A musicalnote
+266B eighthnotebeamed musicalnotedbl
+266C beamedsixteenthnotes
+266D musicflatsign flat
+266E natural
+266F musicsharpsign sharp
+2713 check checkmark
+2720 maltesecross
+27C2 Perpendicular
+27C5 lbag Lbag
+27C6 rbag Rbag
+27E6 llbracket openbracketleft dblbracketleft
+27E7 rrbracket openbracketright dblbracketright
+27E8 angbracketleft angleleft
+27E9 angbracketright angleright
+2987 llparenthesis
+2988 rrparenthesis
+29C4 boxslash
+29C5 boxbslash
+29EB lozengesolid
+2A00 circledotdisplay circledottext
+2A01 circleplusdisplay circleplustext
+2A02 circlemultiplydisplay circlemultiplytext
+2A04 unionmultidisplay unionmultitext
+2A06 unionsqdisplay unionsqtext
+2A1F fatsemi
+2A3F coproduct
+2A74 coloncolonequal
+2A7D lessorequalslant
+2A7E greaterorequalslant
+2A85 lessorapproxeql
+2A86 greaterorapproxeql
+2A87 lessnotequal
+2A88 greaternotequal
+2A89 lessnotdblequal
+2A8A greaternotdblequal
+2A8B lessdbleqlgreater
+2A8C greaterdbleqlless
+2A95 equalorless
+2A96 equalorgreater
+2AAF precedesequal
+2AB0 followsequal
+2AB5 precedesnotslnteql
+2AB6 follownotslnteql
+2AB8 followsorequal2
+2AB9 precedesnotdbleqv
+2ABA follownotdbleqv
+2AC5 subsetdblequal
+2AC6 supersetdblequal
+2ACB subsetnoteql subsetornotdbleql
+2ACC supersetnoteql supersetornotdbleql
+2AFD sslash
+FB00 ff
+FB01 fi
+FB02 fl
+FB03 ffi
+FB04 ffl

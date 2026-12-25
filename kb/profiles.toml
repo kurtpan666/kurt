@@ -16,10 +16,25 @@ name = "Algorithmica"
 description = "P = NP. Watch every computational primitive fail and the hierarchy collapse."
 hypotheses = ["subset(np, p)"]
 
+[heuristica]
+name = "Heuristica"
+description = "NP is hard in the worst case, yet easy on average."
+hypotheses = ["not_subset(np, bpp)", "fails(distnp_hard)"]
+
+[pessiland]
+name = "Pessiland"
+description = "NP is hard on average, yet there are no one-way functions."
+hypotheses = ["holds(distnp_hard)", "fails(owf)"]
+
 [minicrypt]
 name = "Minicrypt"
 description = "One-way functions exist but key agreement does not."
 hypotheses = ["holds(owf)", "fails(key_agreement)"]
+
+[cryptomania]
+name = "Cryptomania"
+description = "Two parties who never met can agree on a secret key."
+hypotheses = ["holds(key_agreement)"]
 
 [obfustopia]
 name = "Obfustopia"

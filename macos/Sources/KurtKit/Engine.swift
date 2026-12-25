@@ -29,6 +29,34 @@ public struct Reply: Sendable {
     public func json() throws -> JSON { try JSON(data: body) }
 }
 
+/// A request on its way. Its answer can be awaited, and it can be waited for
+/// where nothing can be awaited any more, as when the application ends.
+final class Request: @unchecked Sendable {
+    private let group = DispatchGroup()
+    private var answer = Reply(status: 500, headers: [:], body: Data())
+
+    init(on queue: DispatchQueue, _ work: @escaping @Sendable () -> Reply) {
+        group.enter()
+        queue.async {
+            self.answer = work()
+            self.group.leave()
+        }
+    }
+
+    func wait() -> Reply {
+        group.wait()
+        return answer
+    }
+
+    var reply: Reply {
+        get async {
+            await withCheckedContinuation { cont in
+                group.notify(queue: .global(qos: .userInitiated)) { cont.resume(returning: self.answer) }
+            }
+        }
+    }
+}
+
 /// Kurt's engine for one workspace folder, linked into the application.
 ///
 /// Requests go to the engine's API (`GET /api/status`, `POST /api/ask`, ...)
@@ -112,6 +140,11 @@ public final class Engine: @unchecked Sendable {
         }
     }
 
+    /// Sends a request whose answer can be waited for as well.
+    func start(_ method: String, _ uri: String, headers: [String: String] = [:], body: Data? = nil) -> Request {
+        Request(on: Engine.queue) { self.call(method, uri, headers: headers, body: body) }
+    }
+
     /// Sends a request and reads a JSON answer; an error status throws.
     public func json(_ method: String, _ path: String, query: [String: String?] = [:], body: JSON? = nil) async throws -> JSON {
         let reply = await send(method, Engine.uri(path, query), headers: body == nil ? [:] : ["content-type": "application/json"], body: body?.data())
@@ -126,6 +159,12 @@ public final class Engine: @unchecked Sendable {
         try await json("POST", path, query: query, body: body)
     }
 
+    /// Hands over a file as it is, such as a PDF.
+    public func post(_ path: String, data: Data, query: [String: String?] = [:]) async throws -> JSON {
+        let reply = await send("POST", Engine.uri(path, query), headers: ["content-type": "application/octet-stream"], body: data)
+        return try Engine.check(reply)
+    }
+
     /// Reads a file of the workspace with its version.
     public func read(_ path: String) async throws -> (data: Data, version: String) {
         let reply = await send("GET", Engine.uri("/api/fs/read", ["path": path]))
@@ -133,10 +172,19 @@ public final class Engine: @unchecked Sendable {
         return (reply.body, reply.headers["x-kurt-version"] ?? "")
     }
 
+    /// Reads a file as a text, and says how it is encoded.
+    public func text(_ path: String) async throws -> (text: String, version: String, encoding: String) {
+        let reply = await send("GET", Engine.uri("/api/fs/read", ["path": path, "text": "true"]))
+        if !reply.ok { _ = try Engine.check(reply) }
+        return (reply.text, reply.headers["x-kurt-version"] ?? "", reply.headers["x-kurt-encoding"] ?? "utf-8")
+    }
+
     /// Writes a file; with `base`, refuses (status 409) when the file
     /// changed on disk since that version. Returns the new version.
-    public func write(_ path: String, _ data: Data, base: String?) async throws -> String {
-        let reply = await send("PUT", Engine.uri("/api/fs/write", ["path": path, "base": base]), body: data)
+    /// The bytes are a text in UTF-8 when an `encoding` for the file is given.
+    @discardableResult
+    public func write(_ path: String, _ data: Data, base: String?, encoding: String? = nil) async throws -> String {
+        let reply = await send("PUT", Engine.uri("/api/fs/write", ["path": path, "base": base, "encoding": encoding]), body: data)
         return try Engine.check(reply)["version"].str
     }
 

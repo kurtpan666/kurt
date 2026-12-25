@@ -14,7 +14,7 @@ use axum::Json;
 use axum::extract::State;
 use kurt_kb::maps;
 use kurt_kb::reason::{self, Proof};
-use kurt_kb::{Kind, KnowledgeBase};
+use kurt_kb::{Kind, KnowledgeBase, nl};
 use kurt_kernel::{Justification, Term};
 use kurt_logic::Model;
 use serde::{Deserialize, Serialize};
@@ -561,13 +561,32 @@ pub async fn atlas(State(s): State<Shared>, Json(b): Json<AtlasBody>) -> ApiResu
     .await
 }
 
-/// Only the part that depends on the hypotheses.
-pub async fn atlas_state(State(s): State<Shared>, Json(b): Json<AtlasBody>) -> ApiResult<Value> {
+#[derive(Debug, Deserialize)]
+pub struct StateBody {
+    #[serde(default)]
+    hypotheses: Vec<String>,
+    /// One more assumption, in words or as an atom: `P = NP`, `holds(io)`.
+    assume: Option<String>,
+}
+
+/// Only the part that depends on the hypotheses, with `assumed`, the
+/// hypotheses and what they say.
+pub async fn atlas_state(State(s): State<Shared>, Json(b): Json<StateBody>) -> ApiResult<Value> {
     blocking(move || {
         let base = s.atlas.get_or_init(|| build(&s.kb));
-        let hyps = reason::parse_hypotheses(&b.hypotheses).map_err(ApiError::bad)?;
+        let mut hyps = reason::parse_hypotheses(&b.hypotheses).map_err(ApiError::bad)?;
+        if let Some(text) = &b.assume {
+            let more = nl::read_assumptions(&s.kb, text).map_err(|part| {
+                ApiError::bad(format!("“{part}” is no assumption Kurt can read. Try “P = NP” or “LWE is easy”."))
+            })?;
+            hyps.extend(more);
+        }
+        let mut seen = BTreeSet::new();
+        hyps.retain(|h| seen.insert(h.pretty()));
         let model = s.kb.model_with(&hyps).map_err(ApiError::bad)?;
-        Ok(Json(state(&s.kb, base, &model, hyps.is_empty())))
+        let mut out = state(&s.kb, base, &model, hyps.is_empty());
+        out["assumed"] = super::kb::assumed(&s.kb, &hyps).into();
+        Ok(Json(out))
     })
     .await
 }
@@ -578,8 +597,10 @@ fn state(kb: &KnowledgeBase, base: &AtlasBase, model: &Model, plain: bool) -> Va
     let mut status: BTreeMap<&str, &'static str> = BTreeMap::new();
     if !plain {
         for n in &base.nodes {
-            let holds = model.holds(&Term::app("holds", vec![Term::sym(&n.id)]));
-            let fails = model.holds(&Term::app("fails", vec![Term::sym(&n.id)]));
+            let is = |p: &str| model.holds(&Term::app(p, vec![Term::sym(&n.id)]));
+            // A construction stands and falls with what it rests on.
+            let holds = is("holds") || is("grounded");
+            let fails = is("fails") || is("undermined");
             let st = match (holds, fails) {
                 (true, true) => "conflict",
                 (true, false) => "holds",
@@ -745,8 +766,8 @@ pub async fn relation(State(s): State<Shared>, Json(b): Json<RelationBody>) -> A
                         "to": y,
                         "text": format!(
                             "The knowledge base has neither a construction of {} from {} nor a separation.",
-                            kb.display(&Term::sym(y)),
-                            kb.display(&Term::sym(x))
+                            maps::noun(kb, &Term::sym(y)).0,
+                            maps::noun(kb, &Term::sym(x)).0
                         ),
                     }));
                 }
@@ -819,15 +840,11 @@ pub fn open_questions(kb: &KnowledgeBase, concepts: &[String], limit: usize) -> 
             if score == 0 {
                 continue;
             }
-            let (nx, ny) = (kb.display(&Term::sym(x)), kb.display(&Term::sym(y)));
-            let text = if back {
-                format!(
-                    "{ny} yields {nx}. Does {nx} yield {ny}? No construction and no black-box separation is recorded."
-                )
-            } else {
-                format!("Is there a construction of {ny} from {nx}, or a separation? Neither is recorded.")
-            };
-            out.push((score, json!({ "from": x, "to": y, "converse_known": back, "text": text })));
+            let ((nx, many_x), (ny, many_y)) = (maps::noun(kb, &Term::sym(x)), maps::noun(kb, &Term::sym(y)));
+            let question = format!("{} {nx} yield {ny}?", if many_x { "Do" } else { "Does" });
+            let converse =
+                back.then(|| format!("{} {} {nx}.", maps::sentence(&ny), if many_y { "yield" } else { "yields" }));
+            out.push((score, json!({ "from": x, "to": y, "question": question, "converse": converse })));
         }
     }
     out.sort_by_key(|x| std::cmp::Reverse(x.0));

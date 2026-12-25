@@ -100,7 +100,14 @@ struct Parser {
     i: usize,
     end: usize,
     in_abs: bool,
+    /// Parentheses, signs and exponents the parser is in.
+    level: usize,
 }
+
+/// What is read at most: no bound of a proof comes near, and more would only
+/// be a tree too deep to walk.
+const MAX_TOKENS: usize = 2000;
+const MAX_LEVEL: usize = 100;
 
 impl Parser {
     fn peek(&self) -> Option<&Tok> {
@@ -154,11 +161,15 @@ impl Parser {
         }
     }
 
+    /// Whatever nests passes through here.
     fn unary(&mut self) -> Result<Ast, ExprError> {
-        if self.eat('-') {
-            return Ok(Ast::Neg { arg: Box::new(self.unary()?) });
+        if self.level == MAX_LEVEL {
+            return Err(ExprError::Syntax(self.pos(), "nested too deeply".into()));
         }
-        self.power()
+        self.level += 1;
+        let e = if self.eat('-') { self.unary().map(|e| Ast::Neg { arg: Box::new(e) }) } else { self.power() };
+        self.level -= 1;
+        e
     }
 
     fn power(&mut self) -> Result<Ast, ExprError> {
@@ -250,7 +261,10 @@ impl Parser {
 
 pub fn parse(src: &str) -> Result<Ast, ExprError> {
     let toks = lex(src)?;
-    let mut p = Parser { toks, i: 0, end: src.len(), in_abs: false };
+    if let Some((pos, _)) = toks.get(MAX_TOKENS) {
+        return Err(ExprError::Syntax(*pos, "too long".into()));
+    }
+    let mut p = Parser { toks, i: 0, end: src.len(), in_abs: false, level: 0 };
     let e = p.expr()?;
     if p.i != p.toks.len() {
         return Err(ExprError::Syntax(p.pos(), "unexpected trailing input".into()));
@@ -414,8 +428,8 @@ pub fn eval_log2(ast: &Ast, a: &Assignment) -> Result<f64, ExprError> {
     })
 }
 
-/// Evaluates an expression that may be negative (used for exponents).
-fn eval_signed(ast: &Ast, a: &Assignment) -> Result<f64, ExprError> {
+/// Evaluates an expression that may be negative (exponents, prices in bits).
+pub fn eval_signed(ast: &Ast, a: &Assignment) -> Result<f64, ExprError> {
     Ok(match ast {
         Ast::Num { value } => Q::parse(value).map(Q::to_f64).ok_or_else(|| ExprError::Semantic("bad number".into()))?,
         Ast::Var { name } => *a.vars.get(name).ok_or_else(|| ExprError::Semantic(format!("no value for `{name}`")))?,
@@ -435,6 +449,15 @@ mod tests {
 
     fn scope(vars: &[&str]) -> Scope {
         Scope { vars: vars.iter().map(|s| s.to_string()).collect(), default_adversary: "A".into() }
+    }
+
+    #[test]
+    fn what_no_proof_contains_is_refused() {
+        for s in ["(".repeat(50_000), "-".repeat(50_000), "2^(".repeat(50_000), "1+".repeat(50_000)] {
+            assert!(matches!(parse(&s), Err(ExprError::Syntax(..))));
+        }
+        assert!(parse(&format!("{}1{}", "(".repeat(60), ")".repeat(60))).is_ok());
+        assert!(parse(&format!("1{}", "+1".repeat(900))).is_ok());
     }
 
     #[test]

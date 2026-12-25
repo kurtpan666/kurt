@@ -37,6 +37,28 @@ public enum Paths {
         dir.isEmpty ? name : "\(dir)/\(name)"
     }
 
+    /// The path that `link`, written in a file of the folder `dir`, leads to:
+    /// `../papers/x.pdf`. Nil when it leads out of the workspace.
+    public static func resolve(_ link: String, from dir: String) -> String? {
+        guard !link.hasPrefix("/"), !link.hasPrefix("~") else { return nil }
+        var parts = dir.split(separator: "/").map(String.init)
+        for part in link.split(separator: "/") where part != "." {
+            if part != ".." {
+                parts.append(String(part))
+            } else if parts.popLast() == nil {
+                return nil
+            }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "/")
+    }
+
+    /// What `path` is called after `from`, which is this file or a folder it
+    /// is in, was renamed to `to`; nil when that does not concern it.
+    public static func moved(_ path: String, from: String, to: String) -> String? {
+        if path == from { return to }
+        return path.hasPrefix(from + "/") ? to + path.dropFirst(from.count) : nil
+    }
+
     public static func kind(_ path: String) -> FileKind {
         let e = ext(path)
         switch e {

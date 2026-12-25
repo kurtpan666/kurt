@@ -150,7 +150,7 @@
     .proofs h2 { font-weight: 500; font-size: clamp(30px, 3vw, 42px); line-height: 1.1; letter-spacing: -.035em; margin: 0 0 48px; max-width: 16ch; }
     .acc { list-style: none; margin: 0; padding: 0; }
     .acc li { padding: 12px 0; cursor: pointer; color: var(--night-ink-2); font-size: clamp(18px, 1.6vw, 22px); transition: color .25s; }
-    .acc li::before { content: "›"; display: inline-block; width: 30px; color: #5d5d63; transition: transform .25s; }
+    .acc li::before { content: "›"; display: inline-block; width: 12px; margin-right: 18px; text-align: center; color: #5d5d63; transition: transform .25s; }
     .acc li.on { color: var(--night-ink); }
     .acc li.on::before { transform: rotate(90deg); }
     .acc li .code { display: none; margin: 14px 0 6px 30px; padding: 14px 18px; border-radius: 12px; background: var(--night-3); border: 1px solid var(--night-rule); font: 15px/1.5 var(--mono); color: #d8d8dc; }
@@ -190,6 +190,19 @@
     .tex .sheet .badge { position: absolute; left: -11px; top: 21px; width: 22px; height: 22px; border-radius: 50%; padding: 0; text-align: center; line-height: 22px; transform: scale(0); transition: transform .4s cubic-bezier(.3, 1.6, .5, 1); }
     .tex .sheet .badge.in { transform: scale(1); }
     .tex .sheet .prf { margin-top: 12px; }
+
+    /* A proof read closely, sentence by sentence. */
+    .close { max-width: 520px; width: 100%; background: #fff; padding: 24px 26px; }
+    .close h4 { margin-bottom: 6px; }
+    .close .foot { color: #6e6e73; font-size: 13.5px; line-height: 1.5; }
+    .close .foot .badge { background: #f2f2f1; color: #6e6e73; margin-right: 6px; }
+    .close ol { list-style: none; margin: 16px 0 0; padding: 0; }
+    .close li { display: grid; grid-template-columns: 16px 1fr; gap: 10px; padding: 6px 0; font: 15.5px/1.45 var(--serif); opacity: 0; transform: translateY(4px); transition: opacity .4s, transform .4s; }
+    .close li.in { opacity: 1; transform: none; }
+    .close li .n { color: #b0b0b5; font: 10.5px/2.1 var(--mono); text-align: right; }
+    .close sub { font-size: .7em; line-height: 0; }
+    .close li em { display: block; font: 500 11.5px/1.5 var(--ui); color: var(--accent); }
+    .close li small { font: 12px/1.6 var(--ui); color: #8e8e93; }
 
     /* Games, hop by hop. */
     .games { width: 100%; max-width: 560px; background: #fff; border-radius: 14px; padding: 26px 28px; box-shadow: 0 0 0 .5px rgb(0 0 0 / .14), 0 30px 60px -24px rgb(0 0 0 / .3); font-family: var(--ui); }
@@ -285,6 +298,7 @@
   <nav class="top pad">
     <a class="brand" href="./"><img src="img/icon.png" alt="">Kurt</a>
     <div class="links">
+      <a href="#papers">Papers</a>
       <a href="#verify">Verify</a>
       <a href="#write">Write</a>
       <a href="#atlas">Atlas</a>
@@ -313,6 +327,7 @@
     <div class="panel grad stage" aria-hidden="true">
       <div class="window" id="window">
         <img class="on" src="img/app-write.jpg" alt="">
+        <img src="img/app-papers.jpg" alt="">
         <img src="img/app-read.jpg" alt="">
         <img src="img/app-games.jpg" alt="">
         <img src="img/app-atlas.jpg" alt="">
@@ -369,7 +384,7 @@
     </div>
     <div class="panel text">
       <h2>One input for everything.</h2>
-      <p class="lead">Press <b>⌘K</b> to open a file, fetch a paper from ePrint or arXiv, look up a concept, or ask a question. Kurt reads what you type and does the obvious thing.</p>
+      <p class="lead">Press <b>⌘K</b> to open a file, find a paper, look up a concept, or ask a question. Kurt reads what you type and does the obvious thing.</p>
       <div class="feats">
         <div>
           <svg viewBox="0 0 64 64"><rect x="10" y="14" width="34" height="42" rx="4"/><rect x="16" y="8" width="34" height="42" rx="4"/><rect x="22" y="2" width="34" height="42" rx="4" fill="var(--card)"/><path d="M29 14h20M29 21h20M29 28h12"/></svg>
@@ -382,7 +397,31 @@
           <p>Rest on a term such as “one-way function” in a paper or a preview and its card appears. Select a passage to ask about it.</p>
         </div>
       </div>
-      <p class="fine">No account, no server, no telemetry. The engine runs inside the app.</p>
+      <p class="fine">No account and no telemetry. The engine runs inside the app; it asks the net for papers and sends nothing about you or your files, unless you have Claude explain one of them.</p>
+    </div>
+  </section>
+
+  <!-- The library, and a proof read closely. -->
+  <section class="pair" id="papers">
+    <div class="panel">
+      <div class="vis"><div class="shot float"><img src="img/app-papers.jpg" alt="The library in Kurt: a list of papers, what they are about and where they appeared" loading="lazy" width="1800" height="855"></div></div>
+      <p class="lead"><b>The papers of SNARK Express, at hand.</b> Search by words, author or topic, read the discussion, bring a PDF into your folder, and cite it with ⇧⌘K. A paper that was reported broken says so wherever it turns up.</p>
+    </div>
+    <div class="panel">
+      <div class="vis">
+        <div class="card-ui close" id="close" aria-hidden="true">
+          <h4>Theorem 3.2</h4>
+          <div class="foot"><span class="badge">proof given</span>Rests on Lemma 2.4, which is taken from [HILL99].</div>
+          <ol>
+            <li><span class="n">1</span><span>Game G<sub>0</sub> is a commitment to b = 0, that is c = G(s).</span></li>
+            <li><span class="n">2</span><span><em>bounds a hop</em>In Game G<sub>1</sub> we replace G(s) by a uniform string u. <small>uses Lemma 2.4 and Definition 2.2</small></span></li>
+            <li><span class="n">3</span><span><em>changes nothing</em>In Game G<sub>2</sub> the sender sends c = u xor r, distributed exactly as in G<sub>1</sub>.</span></li>
+            <li><span class="n">4</span><span><em>bounds a hop</em>Game G<sub>3</sub> is a commitment to b = 1, that is c = G(s) xor r.</span></li>
+            <li><span class="n">5</span><span><em>adds up the steps</em>The claim follows by the triangle inequality.</span></li>
+          </ol>
+        </div>
+      </div>
+      <p class="lead"><b>A theorem, read closely.</b> What it rests on and how well that is established, its proof sentence by sentence, and first of all the places that deserve a second look. With your own Claude account, the main proof is also written out for you, with links back into the paper.</p>
     </div>
   </section>
 
@@ -398,11 +437,11 @@
         <li data-pane="2">Re-check it in Coq, Lean 4 or Isabelle.
           <div class="code"><span class="g">$</span> <span class="k">lean</span> Kurt/Certificate.lean <span class="o">✓</span></div></li>
         <li data-pane="3">Ask in plain English, or in Kurt Logic.
-          <div class="code"><span class="k">implies_bb</span>(<span class="v">owf</span>, <span class="v">X</span>) <span class="g">· 14 answers</span></div></li>
+          <div class="code"><span class="k">implies_bb</span>(<span class="v">owf</span>, <span class="v">X</span>) <span class="g">· 17 answers</span></div></li>
         <li data-pane="4">Assume something, and see what follows.
-          <div class="code"><span class="g">assume</span> <span class="k">holds</span>(<span class="v">lwe</span>) <span class="g">→ 31 concepts hold</span></div></li>
+          <div class="code"><span class="g">assume</span> <span class="k">holds</span>(<span class="v">lwe</span>) <span class="g">→ 39 concepts follow</span></div></li>
       </ul>
-      <p class="after">About 300 concepts, 1,450 facts and 255 references, and a kernel small enough to read.</p>
+      <p class="after">About 330 concepts, 1,750 facts and 300 references, and a kernel small enough to read.</p>
       <div class="ctas">
         <a class="pill soft" href="#write">Proofs by games →</a>
         <a class="pill soft" href="#atlas">The atlas →</a>
@@ -479,7 +518,7 @@
       <div>
         <svg viewBox="0 0 64 64"><circle cx="22" cy="40" r="6"/><circle cx="44" cy="18" r="6"/><circle cx="46" cy="46" r="4"/><path d="M26 35l13-12M27 42l15 3"/><path d="M10 54l6-6M54 10l-5 5" stroke-dasharray="2 4"/></svg>
         <b>Assume, and watch</b>
-        <p>Assume <code>holds(lwe)</code> or <code>subset(np, p)</code> and see what follows, which classes collapse and which of Impagliazzo's worlds remain.</p>
+        <p>Assume “P = NP” or “LWE is easy” and see what follows: which schemes lose their proof, which classes collapse, which of Impagliazzo's worlds remain.</p>
       </div>
       <div>
         <svg viewBox="0 0 64 64"><circle cx="16" cy="44" r="7"/><circle cx="48" cy="20" r="7"/><path d="M22 40c10-4 14-12 20-16" stroke-dasharray="3 3"/><circle cx="32" cy="32" r="2.5" fill="currentColor"/></svg>
@@ -497,8 +536,8 @@
     <div><svg viewBox="0 0 64 64"><rect x="8" y="10" width="22" height="44" rx="3"/><rect x="34" y="10" width="22" height="44" rx="3"/><path d="M13 20h12M13 27h9M13 34h12M39 20h12M39 27h12M39 34h8"/></svg><b>Live LaTeX</b><p>The page re-typeset on every keystroke.</p></div>
     <div><svg viewBox="0 0 64 64"><path d="M32 6l22 8v16c0 14-10 24-22 28C20 54 10 44 10 30V14z"/><path d="M22 32l7 7 13-14"/></svg><b>Proof tools</b><p>EasyCrypt, ProVerif, Tamarin, Coq, Lean, Z3 and more.</p></div>
     <div><svg viewBox="0 0 64 64"><path d="M26 38l12-12"/><path d="M30 20l5-5a9 9 0 0 1 13 13l-5 5M34 44l-5 5a9 9 0 0 1-13-13l5-5"/></svg><b>Linked to formal</b><p>Passages tied to the lines that formalize them.</p></div>
-    <div><svg viewBox="0 0 64 64"><path d="M10 12h16a6 6 0 0 1 6 6v36a5 5 0 0 0-5-5H10zM54 12H38a6 6 0 0 0-6 6v36a5 5 0 0 1 5-5h17z"/></svg><b>Literature</b><p>Papers from ePrint, arXiv and SNARK Express, by name.</p></div>
-    <div><svg viewBox="0 0 64 64"><rect x="14" y="28" width="36" height="28" rx="4"/><path d="M22 28v-8a10 10 0 0 1 20 0v8"/><circle cx="32" cy="42" r="3"/></svg><b>Local</b><p>No account and no server. Your folder stays yours.</p></div>
+    <div><svg viewBox="0 0 64 64"><path d="M10 12h16a6 6 0 0 1 6 6v36a5 5 0 0 0-5-5H10zM54 12H38a6 6 0 0 0-6 6v36a5 5 0 0 1 5-5h17z"/></svg><b>Citations</b><p>From the library into your source and its bibliography.</p></div>
+    <div><svg viewBox="0 0 64 64"><rect x="14" y="28" width="36" height="28" rx="4"/><path d="M22 28v-8a10 10 0 0 1 20 0v8"/><circle cx="32" cy="42" r="3"/></svg><b>Local</b><p>No account, no telemetry. Your folder stays yours.</p></div>
   </section>
 
   <!-- Download. -->
@@ -513,8 +552,8 @@
   <section class="notes pad" id="install">
     <div><b>Requirements</b>A Mac with Apple silicon (M1 or later) and macOS 14 Sonoma or later. Open the disk image and drag Kurt to Applications.</div>
     <div id="gatekeeper"><b>The first time</b>If macOS says it cannot check Kurt, open System Settings › Privacy &amp; Security and choose Open Anyway. Checksums are in <a href="download/SHA256SUMS">SHA256SUMS</a>.</div>
-    <div><b>Optional tools</b>For the best reading of PDFs and for compiling:<pre>brew install poppler z3
-brew install --cask mactex-no-gui</pre></div>
+    <div><b>Optional tools</b>Reading and asking need nothing else. For compiling LaTeX and checking bounds:<pre>brew install --cask mactex-no-gui
+brew install z3</pre></div>
   </section>
 
   <footer class="pad">
@@ -584,11 +623,21 @@ brew install --cask mactex-no-gui</pre></div>
       await sleep(4200);
     });
 
+    // A proof read closely, one sentence after another.
+    const close = $("close");
+    loop(close, async () => {
+      const lines = [...close.querySelectorAll("li")];
+      lines.forEach((l) => l.classList.remove("in"));
+      await sleep(600);
+      for (const l of lines) { await gate(close); l.classList.add("in"); await sleep(750); }
+      await sleep(4800);
+    });
+
     // The palette, typed into.
     const scenes = [
       { q: "one-way", rows: [["Concept"], ["◎", "One-way function", "primitive"], ["◎", "One-way permutation", "primitive"], ["◎", "Universal one-way hash function", "primitive"], ["Paper"], ["▤", "One-way functions are necessary and sufficient for secure signatures", "Rompel"], ["▤", "On one-way functions and Kolmogorov complexity", "Liu, Pass"]] },
       { q: "Does iO plus OWF give PKE?", rows: [["Ask"], ["?", "Does iO plus OWF give PKE?", "↵"], ["Concept"], ["◎", "Indistinguishability obfuscation", "primitive"], ["◎", "Public-key encryption (IND-CPA)", "primitive"]] },
-      { q: "2024/1234", rows: [["Fetch"], ["↓", "2024/1234", "download into papers/"], ["Ask"], ["?", "2024/1234", "↵"]] },
+      { q: "folding", rows: [["Concept"], ["◎", "Folding scheme", "primitive"], ["Paper"], ["▤", "Nova: Recursive Zero-Knowledge Arguments from Folding Schemes", "Kothapalli, Setty, Tzialla"], ["▤", "LatticeFold: A Lattice-based Folding Scheme", "Boneh, Chen"]] },
       { q: "hid", rows: [["File"], ["⑂", "hiding.hop", "kurt-example"], ["▤", "paper.pdf", "kurt-example"], ["Command"], ["▸", "Show the paper at a glance", ""]] },
     ];
     const typed = $("typed"), results = $("results");
@@ -616,9 +665,9 @@ brew install --cask mactex-no-gui</pre></div>
       { a: ["Kurt/Certificate.lean", [["acc2", "theorem no_bb_pke_from_owf"], ["", "    (h₁ : implies_bb OT OWF)"], ["", "    (h₂ : bb_separated OT PKE) :"], ["", "    bb_separated OWF PKE :="], ["", "  bb_sep_transfer h₁ h₂"]]],
         b: ["lean", [["dim", "$ lean Kurt/Certificate.lean"], ["ok", "✓ Lean accepted the proof · 412 ms"], ["dim", "$ coqc Certificate.v"], ["ok", "✓ Coq accepted the proof · 238 ms"]]] },
       { a: ["Question", [["q", "Does iO plus one-way functions give public-key encryption?"], ["", ""], ["dim", "query  holds(pke)   assuming holds(io), holds(owf)"], ["ok", "Yes"], ["", " 1  iO + OWF ⇒ PKE                          SW14"], ["hyp", " 2  holds(io)                            assumed"], ["hyp", " 3  holds(owf)                           assumed"]]],
-        b: ["implies_bb(owf, X)", [["", "prg   prf   commitment   signature"], ["", "mac   ske   ow-hash   uowhf   zk-np"], ["dim", "… 14 answers, each with its derivation"]]] },
-      { a: ["Atlas · assuming holds(lwe)", [["ok", "holds  pke, fhe, signature, ot, prf, prg, owf …"], ["dim", "31 concepts follow from the assumption"], ["", ""], ["", "worlds  Cryptomania  ✓ at least"], ["dim", "        Minicrypt    excluded"]]],
-        b: ["why", [["", "lwe ⇒ pke         Reg05"], ["", "pke ⇒ owf         folklore"], ["", "lwe ⇒ fhe         BV11"]]] },
+        b: ["implies_bb(owf, X)", [["", "prg   prf   commitment   signature"], ["", "mac   ske   ow-hash   uowhf   zk-np"], ["dim", "… 17 answers, each with its derivation"]]] },
+      { a: ["Atlas · assuming holds(lwe)", [["ok", "holds  pke, leveled fhe, signature, ot, prf, owf …"], ["dim", "39 concepts follow from the assumption"], ["", ""], ["", "worlds  Cryptomania  ✓ at least"], ["dim", "        Minicrypt    excluded"]]],
+        b: ["What breaks if LWE is easy?", [["bad", "lose their proof of security"], ["", "  Regev   ML-KEM   ML-DSA"], ["dim", "ml-kem rests on rlwe, and rlwe ⇒ lwe    LPR10"]]] },
     ];
     const items = [...$("acc").querySelectorAll("li")];
     let active = 0, chosen = -1;

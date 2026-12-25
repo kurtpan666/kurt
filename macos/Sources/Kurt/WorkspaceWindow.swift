@@ -34,7 +34,15 @@ struct WorkspaceRoot: View {
             }
         }
         .environment(workspace)
-        .focusedSceneValue(\.workspace, workspace)
+        .modifier(InFront(workspace: workspace))
+        .background {
+            WindowFinder { workspace.window = $0 }
+            // ⌘+ without the shift key, as people press it.
+            Button("Zoom In") { workspace.document?.zoom(.larger) }
+                .keyboardShortcut("=")
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         .navigationTitle(workspace.name)
         .navigationSubtitle(subtitle)
         .frame(minWidth: 820, minHeight: 520)
@@ -44,11 +52,17 @@ struct WorkspaceRoot: View {
             if let file = Launcher.shared.pendingFiles.removeValue(forKey: workspace.folder.standardizedFileURL) {
                 workspace.open(file)
             }
+            await Explanations.shared.tellRest(in: workspace)
             Snapshots.runIfAsked(workspace)
+            await workspace.papers.syncIfDue()
         }
         .onDisappear { Launcher.shared.unregister(workspace) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await workspace.refreshFiles() }
+            Task {
+                await (workspace.document as? DocumentModel)?.buffer?.refresh()
+                await workspace.refreshFiles()
+                await workspace.papers.syncIfDue()
+            }
         }
     }
 
@@ -58,8 +72,27 @@ struct WorkspaceRoot: View {
         case .file(let p): return p
         case .atlas: return "Atlas"
         case .ask: return "Question"
+        case .papers: return "Papers"
         }
     }
+}
+
+/// Says which window it is in.
+private struct WindowFinder: NSViewRepresentable {
+    let found: (NSWindow?) -> Void
+
+    final class Finder: NSView {
+        var found: ((NSWindow?) -> Void)?
+        override func viewDidMoveToWindow() { found?(window) }
+    }
+
+    func makeNSView(context: Context) -> Finder {
+        let view = Finder()
+        view.found = found
+        return view
+    }
+
+    func updateNSView(_ nsView: Finder, context: Context) {}
 }
 
 struct WorkspaceWindow: View {
@@ -75,6 +108,7 @@ struct WorkspaceWindow: View {
         case .file(let p): return p
         case .atlas: return "Atlas"
         case .ask(let q): return q
+        case .papers: return "Papers"
         }
     }
 
@@ -87,7 +121,9 @@ struct WorkspaceWindow: View {
             ZStack(alignment: .bottom) {
                 Stage()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .sheet(item: $workspace.errand) { PaperErrandSheet(errand: $0) }
                 Toasts()
+                    .sheet(item: $workspace.request) { ExplanationSheet(paper: $0.paper) }
             }
             .toolbar { WindowToolbar() }
             .searchable(text: $searchText, isPresented: $searching, placement: .toolbar, prompt: Text(crumb))
@@ -139,7 +175,7 @@ struct WorkspaceWindow: View {
     }
 }
 
-/// The document, the desk, the atlas or an answer.
+/// The document, the desk, the library, the atlas or an answer.
 struct Stage: View {
     @Environment(Workspace.self) private var workspace
 
@@ -153,6 +189,8 @@ struct Stage: View {
             AtlasScreen()
         case .ask(let q):
             AnswerSheet(question: q).id(q)
+        case .papers(let chosen):
+            PapersScreen(chosen: chosen)
         }
     }
 }
@@ -178,14 +216,23 @@ struct WindowToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button { workspace.goBack() } label: { Label("Back", systemImage: "chevron.left") }
-                .disabled(!workspace.canGoBack)
-                .help("Back  ⌘[")
+            ControlGroup {
+                Button { workspace.goBack() } label: { Label("Back", systemImage: "chevron.left") }
+                    .disabled(!workspace.canGoBack)
+                    .help("Back  ⌘[")
+                Button { workspace.goForward() } label: { Label("Forward", systemImage: "chevron.right") }
+                    .disabled(!workspace.canGoForward)
+                    .help("Forward  ⌘]")
+            }
+            .controlGroupStyle(.navigation)
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            if let work = Explanations.shared.running(in: workspace.folder) { ExplanationActivity(explanation: work) }
             DocumentActions()
+            Button { workspace.showPapers() } label: { Label("Papers", systemImage: "books.vertical") }
+                .help("The library of papers  ⌘L")
             Button { workspace.toggleAtlas() } label: { Label("Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
-                .help("The atlas of concepts  ⌘G")
+                .help("The atlas of concepts  ⇧⌘A")
             Button { workspace.inspectorShown.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
                 .help("Show or hide the inspector  ⌥⌘I")
         }
@@ -237,17 +284,19 @@ struct Toasts: View {
                 HStack(spacing: 10) {
                     Image(systemName: t.kind == .error ? "exclamationmark.circle.fill" : "info.circle.fill")
                         .foregroundStyle(t.kind == .error ? Color.bad : Color.kurtAccent)
-                    Text(t.message).lineLimit(3).textSelection(.enabled)
-                    if let label = t.actionLabel, let action = t.action {
-                        Button(label) {
-                            action()
-                            workspace.toasts.removeAll { $0.id == t.id }
+                    Text(t.message).lineLimit(5).textSelection(.enabled)
+                    ForEach(t.choices) { c in
+                        Button(c.label) {
+                            c.run()
+                            workspace.withdraw(t.id)
                         }
                         .buttonStyle(.link)
                     }
-                    Button { workspace.toasts.removeAll { $0.id == t.id } } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
+                    if !t.stays {
+                        Button { workspace.withdraw(t.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)) }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .font(.callout)
                 .padding(.horizontal, 14)

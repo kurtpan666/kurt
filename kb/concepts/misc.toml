@@ -3,6 +3,7 @@
 # ------------------------------------------------------------------ structures
 [[concept]]
 id = "bilinear_map"
+uid = "2Y82BP"
 name = "Bilinear map (pairing)"
 kind = "primitive"
 aliases = ["bilinear map", "bilinear maps", "bilinear pairing", "bilinear pairings", "bilinear group", "bilinear groups", "pairing-friendly curve", "pairing-friendly curves", "pairing-based"]
@@ -12,6 +13,7 @@ tags = ["pairing"]
 
 [[concept]]
 id = "szk_hard"
+uid = "5D3MFH"
 name = "Average-case hardness in SZK"
 kind = "assumption"
 aliases = ["hard-on-average problem in SZK", "average-case hard problem in SZK"]
@@ -21,6 +23,7 @@ tags = ["complexity", "zk"]
 
 [[concept]]
 id = "fs_sound_sumcheck"
+uid = "2ZQ351"
 name = "Sound Fiat-Shamir for sumcheck"
 kind = "assumption"
 aliases = ["Fiat-Shamir for the sumcheck protocol", "Fiat-Shamir for sumcheck"]
@@ -31,15 +34,18 @@ tags = ["fiat-shamir", "tfnp"]
 # ------------------------------------------------------------------ questions
 [[concept]]
 id = "p_vs_np"
+uid = "59VHF7"
 name = "P versus NP"
 kind = "question"
 aliases = ["P versus NP", "P vs NP", "P vs. NP", "P = NP", "P ≠ NP", "P != NP", "P=NP"]
 summary = "Is every efficiently verifiable problem efficiently solvable? Any resolution must be non-relativizing, non-naturalizing (if strong one-way functions exist) and non-algebrizing."
 refs = ["Coo71", "BGS75", "RR97", "AW09"]
 tags = ["complexity", "open"]
+same_as = { math2 = "MFN5GYZH5Z", wikidata = "Q746242", wikipedia = "P versus NP problem" }
 
 [[concept]]
 id = "np_vs_ppoly"
+uid = "81R1X2"
 name = "NP versus P/poly"
 kind = "question"
 aliases = ["NP ⊄ P/poly", "super-polynomial circuit lower bounds", "circuit lower bounds"]
@@ -49,6 +55,7 @@ tags = ["complexity", "open"]
 
 [[concept]]
 id = "bpp_vs_p"
+uid = "7QYYNN"
 name = "BPP versus P"
 kind = "question"
 aliases = ["BPP = P", "derandomization", "derandomisation"]
@@ -58,6 +65,7 @@ tags = ["complexity", "open", "derandomization"]
 
 [[concept]]
 id = "np_vs_conp"
+uid = "9NXG62"
 name = "NP versus coNP"
 kind = "question"
 aliases = ["NP = coNP", "NP ≠ coNP", "short proofs of unsatisfiability"]
@@ -67,6 +75,7 @@ tags = ["complexity", "open"]
 
 [[concept]]
 id = "owf_from_np_hardness"
+uid = "4VGZ5K"
 name = "One-way functions from NP-hardness"
 kind = "question"
 aliases = ["worst-case to average-case reduction", "worst-case to average-case reductions", "basing cryptography on NP-hardness", "base one-way functions on NP-hardness"]
@@ -76,6 +85,7 @@ tags = ["complexity", "open", "meta-complexity"]
 
 [[concept]]
 id = "cca_from_cpa"
+uid = "7VJHVA"
 name = "CCA security from CPA security"
 kind = "question"
 aliases = ["CCA from CPA", "CCA-secure encryption from CPA-secure encryption"]
@@ -84,7 +94,48 @@ refs = ["NY90", "DDN00", "CHK04", "PW08"]
 tags = ["open", "encryption"]
 
 [[concept]]
+id = "rsa_vs_factoring"
+uid = "45TJ7Y"
+name = "RSA versus factoring"
+kind = "question"
+aliases = ["RSA versus factoring", "RSA vs factoring", "RSA vs. factoring", "equivalence of RSA and factoring"]
+summary = "Is inverting RSA as hard as factoring the modulus? Who factors can invert, and no proof of the converse is known. For low exponents an algebraic reduction would itself factor (Boneh-Venkatesan); algorithms that only compute in the ring cannot do better than factoring (Aggarwal-Maurer)."
+refs = ["BV98", "AM09"]
+tags = ["open", "number-theory"]
+
+[[concept]]
+id = "cdh_vs_dl"
+uid = "6S7XFJ"
+name = "Diffie-Hellman versus discrete logarithms"
+kind = "question"
+aliases = ["CDH versus DL", "CDH vs DL", "CDH vs. DL", "Diffie-Hellman versus discrete logarithms", "equivalence of CDH and DL"]
+summary = "Is computing g^ab as hard as computing discrete logarithms? The two are equivalent in a group for whose order one knows a suitable auxiliary group of smooth order (Maurer-Wolf); that there always is one is an unproven assumption on smooth numbers."
+refs = ["MW99"]
+tags = ["open", "group"]
+
+[[concept]]
+id = "pke_from_lpn"
+uid = "5KAZP3"
+name = "Public-key encryption from constant-noise LPN"
+kind = "question"
+aliases = ["constant-noise LPN"]
+summary = "Does LPN with a constant noise rate give public-key encryption or oblivious transfer? Low noise, of rate about 1/√n, does (Alekhnovich), and so does constant noise with sub-exponential hardness (Yu-Zhang)."
+refs = ["Ale03", "YZ16"]
+tags = ["open", "code", "encryption"]
+
+[[concept]]
+id = "nizk_from_ddh"
+uid = "2NXYEJ"
+name = "NIZK from Diffie-Hellman without pairings"
+kind = "question"
+aliases = ["NIZK from DDH", "NIZKs from DDH", "NIZK from CDH", "NIZKs from CDH"]
+summary = "Do polynomially hard DDH or CDH, in groups without a pairing, give NIZK proofs or arguments for NP? Sub-exponential DDH does (Jain-Jin), and from sub-exponential CDH there are arguments that are sound for infinitely many security parameters against uniform provers (Couteau-Jain-Jin-Quach)."
+refs = ["JJ21", "CJJQ23"]
+tags = ["open", "zk", "group"]
+
+[[concept]]
 id = "pq_io"
+uid = "3SQNRC"
 name = "Post-quantum indistinguishability obfuscation"
 kind = "question"
 aliases = ["post-quantum iO", "lattice-based iO", "iO from LWE", "post-quantum indistinguishability obfuscation"]
@@ -94,6 +145,7 @@ tags = ["open", "obfuscation", "post-quantum"]
 
 [[concept]]
 id = "snark_from_falsifiable"
+uid = "3S9D7M"
 name = "SNARKs from falsifiable assumptions"
 kind = "question"
 aliases = ["SNARKs from standard assumptions", "SNARKs from falsifiable assumptions", "SNARGs from standard assumptions"]
@@ -103,6 +155,7 @@ tags = ["open", "snark"]
 
 [[concept]]
 id = "fs_standard_model"
+uid = "57RXW8"
 name = "Fiat-Shamir in the standard model"
 kind = "question"
 aliases = ["Fiat-Shamir in the standard model", "instantiating Fiat-Shamir", "sound Fiat-Shamir"]
@@ -112,6 +165,7 @@ tags = ["open", "fiat-shamir"]
 
 [[concept]]
 id = "proximity_beyond_johnson"
+uid = "2VBSGH"
 name = "Proximity gaps beyond the Johnson bound"
 kind = "question"
 aliases = ["proximity gaps conjecture", "up to capacity", "list-decoding capacity", "beyond the Johnson bound"]
@@ -121,6 +175,7 @@ tags = ["open", "coding", "snark"]
 
 [[concept]]
 id = "zk_constant_round"
+uid = "1MVV5E"
 name = "Constant-round public-coin zero knowledge"
 kind = "question"
 aliases = ["constant-round zero knowledge", "constant-round public-coin zero knowledge", "constant-round ZK"]
@@ -130,6 +185,7 @@ tags = ["zk"]
 
 [[concept]]
 id = "relativized_recursion"
+uid = "18W3GS"
 name = "Recursion relative to an oracle"
 kind = "question"
 aliases = ["relativized recursion", "recursion in the random oracle model", "IVC in the random oracle model"]
@@ -140,24 +196,29 @@ tags = ["snark", "recursion"]
 # -------------------------------------------------------------------- barriers
 [[concept]]
 id = "relativization_barrier"
+uid = "17DB0J"
 name = "Relativization barrier"
 kind = "barrier"
 aliases = ["relativization", "relativizing", "relativize", "oracle separation", "oracle separations"]
 summary = "There are oracles A, B with P^A = NP^A and P^B ≠ NP^B, so no relativizing technique (e.g. pure diagonalization or simulation) can settle P vs NP."
 refs = ["BGS75"]
 tags = ["complexity", "barrier"]
+close_to = [{ math2 = "BST2RKE12N", note = "The theorem behind it: there are oracles relative to which P = NP and others relative to which P is not NP." }]
 
 [[concept]]
 id = "natural_proofs_barrier"
+uid = "6N4PE5"
 name = "Natural proofs barrier"
 kind = "barrier"
 aliases = ["natural proofs", "natural proof", "naturalizing"]
 summary = "If sub-exponentially hard one-way functions (hence PRFs in P/poly) exist, no natural property useful against P/poly exists; most known circuit lower-bound arguments are natural."
 refs = ["RR97"]
 tags = ["complexity", "barrier"]
+same_as = { math2 = "THPBBYSDP1", wikidata = "Q6980761", wikipedia = "Natural proof" }
 
 [[concept]]
 id = "algebrization_barrier"
+uid = "9A957Z"
 name = "Algebrization barrier"
 kind = "barrier"
 aliases = ["algebrization", "algebrizing", "algebrizes"]
@@ -167,15 +228,17 @@ tags = ["complexity", "barrier"]
 
 [[concept]]
 id = "bb_falsifiable_barrier"
-name = "Black-box reductions to falsifiable assumptions"
+uid = "6N20D1"
+name = "Gentry-Wichs barrier"
 kind = "barrier"
-aliases = ["black-box reduction to a falsifiable assumption", "black-box reductions to falsifiable assumptions"]
+aliases = ["Gentry-Wichs", "black-box reduction to a falsifiable assumption", "black-box reductions to falsifiable assumptions"]
 summary = "Gentry-Wichs: adaptive soundness of SNARGs for NP (with sub-exponentially hard subset membership) cannot be proven by a black-box reduction to any falsifiable assumption."
 refs = ["GW11"]
 tags = ["snark", "barrier"]
 
 [[concept]]
 id = "bb_simulation_barrier"
+uid = "7P4EDC"
 name = "Black-box simulation barrier"
 kind = "barrier"
 aliases = ["black-box simulation", "black-box simulator", "black-box zero knowledge"]
@@ -185,16 +248,18 @@ tags = ["zk", "barrier"]
 
 [[concept]]
 id = "nonadaptive_reduction_barrier"
-name = "Non-adaptive worst-to-average reductions"
+uid = "1VC605"
+name = "Bogdanov-Trevisan barrier"
 kind = "barrier"
-aliases = ["non-adaptive reduction", "non-adaptive reductions", "nonadaptive reductions"]
+aliases = ["Bogdanov-Trevisan", "non-adaptive worst-to-average reductions", "non-adaptive reduction", "non-adaptive reductions", "nonadaptive reductions"]
 summary = "Bogdanov-Trevisan: a non-adaptive worst-case to average-case reduction for an NP-complete problem implies coNP ⊆ NP/poly, collapsing PH."
 refs = ["BT06"]
 tags = ["complexity", "barrier", "average-case"]
 
 [[concept]]
 id = "relativized_rom_barrier"
-name = "Relativized succinct arguments in the ROM"
+uid = "3NJQ17"
+name = "Relativized-argument barrier"
 kind = "barrier"
 aliases = ["relativized succinct arguments"]
 summary = "Succinct arguments whose security holds relative to the random oracle while the verifier is itself proven relative to it (as needed for recursion) do not exist in the ROM (Barbara-Chiesa-Guan)."
@@ -203,6 +268,7 @@ tags = ["snark", "barrier", "recursion"]
 
 [[concept]]
 id = "black_box_separation"
+uid = "634RHE"
 name = "Black-box separation"
 kind = "barrier"
 aliases = ["black-box separation", "black-box separations", "fully black-box construction", "fully black-box constructions", "black-box construction", "black-box constructions", "impossibility of black-box"]
@@ -213,6 +279,7 @@ tags = ["barrier"]
 # -------------------------------------------------------------------- protocols
 [[concept]]
 id = "tls13"
+uid = "25RANH"
 name = "TLS 1.3"
 kind = "protocol"
 aliases = ["TLS 1.3", "TLS1.3", "Transport Layer Security 1.3"]
@@ -222,6 +289,7 @@ tags = ["protocol"]
 
 [[concept]]
 id = "signal_protocol"
+uid = "2R4E46"
 name = "Signal protocol"
 kind = "protocol"
 aliases = ["Signal protocol", "X3DH", "double ratchet", "Double Ratchet"]
@@ -231,6 +299,7 @@ tags = ["protocol"]
 
 [[concept]]
 id = "wireguard"
+uid = "6CVMPG"
 name = "WireGuard"
 kind = "protocol"
 aliases = ["WireGuard"]
@@ -240,6 +309,7 @@ tags = ["protocol"]
 
 [[concept]]
 id = "fiveg_aka"
+uid = "5T3BPY"
 name = "5G AKA"
 kind = "protocol"
 aliases = ["5G AKA", "5G authentication", "5G-AKA"]
@@ -249,6 +319,7 @@ tags = ["protocol"]
 
 [[concept]]
 id = "emv"
+uid = "66AZW2"
 name = "EMV"
 kind = "protocol"
 aliases = ["EMV", "EMV contactless", "chip-and-PIN"]

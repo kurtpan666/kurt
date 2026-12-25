@@ -61,7 +61,8 @@ public enum JSON: Equatable, Sendable {
         }
     }
 
-    public var int: Int? { double.map { Int($0) } }
+    /// None for a number that is too large, as for no number at all.
+    public var int: Int? { double.flatMap { Int(exactly: $0.rounded(.towardZero)) } }
 
     public var bool: Bool? {
         if case .bool(let b) = self { return b }
@@ -83,6 +84,13 @@ public enum JSON: Equatable, Sendable {
 
     /// The keys of an object, in a stable order.
     public var keys: [String] { object.keys.sorted() }
+
+    /// The object with another value under `key`.
+    public func with(_ key: String, _ value: JSON) -> JSON {
+        var d = object
+        d[key] = value
+        return .object(d)
+    }
 
     public var strings: [String] { array.compactMap(\.string) }
 

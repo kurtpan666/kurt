@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::normalize::{self, host_of, resolve_url};
 use crate::paper::{Paper, looks_placeholder};
 use crate::parse::{Format, Parsed, parse_document};
+use crate::snarkexpress::{Concern, Tag};
 
 pub const USER_AGENT: &str = concat!(
     "Kurt/",
@@ -74,6 +75,8 @@ pub enum FetchError {
     Connection { detail: String },
     #[error("HTTP status {status}")]
     Status { status: u16 },
+    #[error("{host} asks for fewer requests; try again in {seconds} seconds")]
+    RateLimited { host: String, seconds: u64 },
     #[error("the response exceeds {limit} bytes")]
     TooLarge { limit: u64 },
     #[error("not a PDF document")]
@@ -99,6 +102,26 @@ impl FetchError {
                 | FetchError::Timeout
         )
     }
+
+    /// The site may still give the file to a person in a browser: it checks
+    /// who asks, wants somebody to sign in, or answers with a page that
+    /// leads to the file.
+    pub fn a_person_may_get_it(&self) -> bool {
+        matches!(
+            self,
+            FetchError::Challenged { .. } | FetchError::NotPdf | FetchError::Status { status: 401 | 402 | 403 | 406 }
+        )
+    }
+
+    /// How long to wait before the same request may succeed: the server said
+    /// so, or it is restarting.
+    pub fn retry_after(&self) -> Option<Duration> {
+        match self {
+            FetchError::RateLimited { seconds, .. } => Some(Duration::from_secs(*seconds)),
+            FetchError::Status { status: 502..=504 } => Some(Duration::from_secs(3)),
+            _ => None,
+        }
+    }
 }
 
 pub trait Fetcher: Send + Sync {
@@ -113,7 +136,9 @@ mod http {
     use std::time::Duration;
 
     use ureq::ResponseExt;
+    use ureq::config::ConfigBuilder;
     use ureq::tls::{RootCerts, TlsConfig};
+    use ureq::typestate::AgentScope;
 
     use super::{FetchError, Fetched, Fetcher, USER_AGENT};
     use crate::normalize::host_of;
@@ -126,15 +151,30 @@ mod http {
         limit: u64,
     }
 
+    fn settings() -> ConfigBuilder<AgentScope> {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .user_agent(USER_AGENT)
+            .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
+    }
+
     impl HttpFetcher {
         pub fn new(timeout: Duration) -> HttpFetcher {
-            let config = ureq::Agent::config_builder()
-                .timeout_global(Some(timeout))
-                .http_status_as_error(false)
-                .user_agent(USER_AGENT)
-                .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
-                .build();
+            let config = settings().timeout_global(Some(timeout)).build();
             HttpFetcher { agent: config.into(), limit: 64 << 20 }
+        }
+
+        /// For files, which may be large and the connection slow: they take
+        /// the time they need, as long as something keeps coming.
+        pub fn for_files(patience: Duration) -> HttpFetcher {
+            let config = settings()
+                .timeout_global(Some(patience.max(Duration::from_secs(600))))
+                .timeout_resolve(Some(patience))
+                .timeout_connect(Some(patience))
+                .timeout_recv_response(Some(patience))
+                .timeout_per_read(Some(patience))
+                .build();
+            HttpFetcher { agent: config.into(), limit: 256 << 20 }
         }
 
         /// Maximum response size in bytes.
@@ -178,7 +218,14 @@ mod http {
                 .map_err(|e| classify(url, e))?;
             let status = res.status().as_u16();
             let final_url = res.get_uri().to_string();
-            let content_type = res.headers().get("content-type").and_then(|v| v.to_str().ok()).map(String::from);
+            let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).map(String::from);
+            let content_type = header("content-type");
+            if status == 429 {
+                // Seconds, in both; a date in Retry-After is read as a minute.
+                let seconds = header("retry-after").or_else(|| header("ratelimit-reset"));
+                let seconds = seconds.map_or(60, |s| s.trim().parse().unwrap_or(60));
+                return Err(FetchError::RateLimited { host: host_of(&final_url), seconds });
+            }
             let body = res.body_mut().with_config().limit(self.limit).read_to_vec().map_err(|e| classify(url, e))?;
             if status >= 400 {
                 if super::is_challenge(&body) {
@@ -214,6 +261,19 @@ pub fn default_fetcher(timeout: Duration) -> Box<dyn Fetcher> {
     }
 }
 
+/// The fetcher for papers: HTTP when built with networking. `patience` is
+/// how long nothing may come.
+pub fn file_fetcher(patience: Duration) -> Box<dyn Fetcher> {
+    #[cfg(feature = "net")]
+    {
+        Box::new(HttpFetcher::for_files(patience))
+    }
+    #[cfg(not(feature = "net"))]
+    {
+        default_fetcher(patience)
+    }
+}
+
 // ----------------------------------------------------------------- discovery
 
 #[derive(Clone, Debug)]
@@ -224,11 +284,14 @@ pub struct SyncOptions {
     pub probe_well_known: bool,
     /// Stop after this many papers.
     pub max_papers: usize,
+    /// The pause between requests made one after another. Zero, as in tests,
+    /// also means not to wait when a server asks for it.
+    pub pace: Duration,
 }
 
 impl Default for SyncOptions {
     fn default() -> Self {
-        SyncOptions { max_pages: 5, probe_well_known: true, max_papers: 5000 }
+        SyncOptions { max_pages: 5, probe_well_known: true, max_papers: 50_000, pace: Duration::from_millis(650) }
     }
 }
 
@@ -256,9 +319,57 @@ pub struct SiteSync {
     pub reachable: bool,
     pub papers: Vec<Paper>,
     pub attempts: Vec<Attempt>,
+    /// The papers are the site's own records, read through its API rather
+    /// than from a feed: they replace what it said before.
+    pub curated: bool,
+    /// How many papers the site has, when it says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<usize>,
+    /// Every paper of the site was received, so one that is missing here is
+    /// no longer listed there.
+    pub complete: bool,
+    /// Every relation between those papers was received.
+    pub relations_complete: bool,
+    /// What could not be received, in words.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    /// The site's tag taxonomy, when it has one.
+    #[serde(skip)]
+    pub tags: Option<Vec<Tag>>,
+    /// Its unanswered questions, when it keeps them.
+    #[serde(skip)]
+    pub concerns: Option<Vec<Concern>>,
 }
 
 impl SiteSync {
+    pub fn new(base: &str, source: &str) -> SiteSync {
+        SiteSync {
+            base: base.to_string(),
+            source: source.to_string(),
+            endpoint: None,
+            format: None,
+            reachable: false,
+            papers: Vec::new(),
+            attempts: Vec::new(),
+            curated: false,
+            total: None,
+            complete: false,
+            relations_complete: false,
+            warnings: Vec::new(),
+            tags: None,
+            concerns: None,
+        }
+    }
+
+    /// Why nothing, or not everything, was received.
+    pub fn problem(&self) -> Option<String> {
+        if self.papers.is_empty() {
+            Some(self.summary())
+        } else {
+            (!self.warnings.is_empty()).then(|| self.warnings.join("; "))
+        }
+    }
+
     /// A one-line account for logs and the interface.
     pub fn summary(&self) -> String {
         if !self.reachable {
@@ -304,15 +415,7 @@ pub fn sync_site(f: &dyn Fetcher, base: &str, opts: &SyncOptions) -> SiteSync {
     let base = base.trim().trim_end_matches('/').to_string();
     let base = if base.contains("://") { base } else { format!("https://{base}") };
     let source = host_of(&base);
-    let mut out = SiteSync {
-        base: base.clone(),
-        source: source.clone(),
-        endpoint: None,
-        format: None,
-        reachable: false,
-        papers: Vec::new(),
-        attempts: Vec::new(),
-    };
+    let mut out = SiteSync::new(&base, &source);
     let (attempt, first) = fetch_parsed(f, &base, &source);
     let fatal = attempt.error.as_ref().is_some_and(FetchError::host_unreachable);
     out.reachable = attempt.error.is_none() || !fatal;
@@ -495,11 +598,11 @@ pub fn is_challenge(body: &[u8]) -> bool {
         || head.contains("<title>attention required")
 }
 
-/// Downloads a PDF, checking its signature.
+/// Downloads a PDF, checking its signature, which may come after something
+/// else but not late.
 pub fn download_pdf(f: &dyn Fetcher, url: &str) -> Result<Vec<u8>, FetchError> {
     let r = f.get(url)?;
-    let head: Vec<u8> = r.body.iter().copied().skip_while(|b| b.is_ascii_whitespace()).take(5).collect();
-    if head != b"%PDF-" {
+    if !r.body.windows(5).take(1024).any(|w| w == b"%PDF-") {
         if is_challenge(&r.body) {
             return Err(FetchError::Challenged { host: crate::normalize::host_of(&r.url) });
         }
@@ -520,6 +623,45 @@ mod tests {
         }
     }
 
+    /// Serves the same slow answer to everyone: its head, then five pieces
+    /// with a pause before each, or no more after the first.
+    #[cfg(feature = "net")]
+    fn slow_server(pause: Duration, stalls: bool) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let _ = s.read(&mut [0; 4096]);
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 25\r\nConnection: close\r\n\r\n");
+                    for i in 0..5 {
+                        std::thread::sleep(if stalls && i > 0 { pause * 20 } else { pause });
+                        if s.write_all(b"%PDF-").is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        format!("http://{address}/a.pdf")
+    }
+
+    #[cfg(feature = "net")]
+    #[test]
+    fn a_large_file_may_take_its_time() {
+        let (pause, patience) = (Duration::from_millis(200), Duration::from_millis(800));
+        let url = slow_server(pause, false);
+        assert_eq!(download_pdf(&HttpFetcher::new(patience), &url), Err(FetchError::Timeout));
+        assert_eq!(download_pdf(&HttpFetcher::for_files(patience), &url).map(|b| b.len()), Ok(25));
+        let start = std::time::Instant::now();
+        assert_eq!(
+            download_pdf(&HttpFetcher::for_files(patience), &slow_server(pause, true)),
+            Err(FetchError::Timeout)
+        );
+        assert!(start.elapsed() < pause * 20, "it gives up when nothing comes");
+    }
+
     #[test]
     fn a_browser_check_is_reported_as_such() {
         let page = Page(
@@ -527,8 +669,9 @@ mod tests {
         );
         let e = download_pdf(&page, "https://eprint.iacr.org/2004/332.pdf").unwrap_err();
         assert_eq!(e, FetchError::Challenged { host: "eprint.iacr.org".into() });
-        assert!(e.to_string().contains("browser"));
+        assert!(e.to_string().contains("browser") && e.a_person_may_get_it());
         assert_eq!(download_pdf(&Page("<html>hello</html>"), "https://x.org/a.pdf"), Err(FetchError::NotPdf));
         assert!(download_pdf(&Page("%PDF-1.5 ..."), "https://x.org/a.pdf").is_ok());
+        assert!(download_pdf(&Page("Received: by mail\n\n%PDF-1.5 ..."), "https://x.org/a.pdf").is_ok());
     }
 }

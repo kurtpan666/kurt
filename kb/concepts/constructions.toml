@@ -3,24 +3,191 @@
 # ------------------------------------------------------- classic constructions
 [[concept]]
 id = "ggm_construction"
+uid = "4VZ34K"
 name = "GGM tree construction"
 kind = "construction"
-aliases = ["GGM construction", "GGM tree", "Goldreich-Goldwasser-Micali construction"]
+aliases = ["GGM construction", "GGM tree", "Goldreich-Goldwasser-Micali", "Goldreich-Goldwasser-Micali construction"]
 summary = "Builds a PRF from a length-doubling PRG by walking a binary tree along the input bits; naturally puncturable."
 refs = ["GGM86"]
 tags = ["minicrypt"]
 
 [[concept]]
+id = "one_time_pad"
+uid = "1RAJD6"
+name = "One-time pad"
+kind = "construction"
+aliases = ["one-time pad", "one time pad", "one-time pads", "Vernam cipher"]
+summary = "Adds to the message a random key that is as long. Perfectly secret if the key is used once; to encrypt more than the key is long takes one-way functions. Whoever flips a bit of the ciphertext flips that of the message."
+refs = ["Sha49", "KL20"]
+tags = ["symmetric", "encryption"]
+same_as = { math2 = "MATWVFGKTD", wikidata = "Q150474", wikipedia = "One-time pad" }
+
+[[concept]]
+id = "ecb_mode"
+uid = "6AGXZD"
+name = "ECB mode"
+kind = "construction"
+aliases = ["ECB mode", "electronic codebook", "electronic codebook mode"]
+summary = "Applies the block cipher to every block by itself. Equal blocks have equal ciphertexts, so it hides less than a single encryption should."
+refs = ["KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "cbc_mode"
+uid = "3AV4WW"
+name = "CBC mode"
+kind = "construction"
+aliases = ["CBC mode", "CBC encryption", "CBC-mode encryption", "cipher block chaining"]
+summary = "Adds each block to the ciphertext of the last one before the block cipher is applied. IND-CPA with a random initial vector. It says nothing of who wrote the ciphertext: whether its padding is right is enough of an oracle to decrypt it (Vaudenay)."
+refs = ["BDJR97", "Vau02", "KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "ctr_mode"
+uid = "9AZQN3"
+name = "CTR mode"
+kind = "construction"
+aliases = ["CTR mode", "counter mode", "CTR encryption", "counter-mode encryption"]
+summary = "Adds the PRF of a counter to each block, as a pad. IND-CPA if no counter comes twice; whoever flips a bit of the ciphertext flips that of the message."
+refs = ["BDJR97", "KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "gcm"
+uid = "97GDXY"
+name = "GCM"
+kind = "construction"
+aliases = ["Galois/Counter Mode", "Galois/counter mode", "AES-GCM", "GCM mode"]
+acronyms = ["GCM"]
+summary = "Counter mode with a tag from universal hashing. Authenticated encryption as long as no nonce comes twice; Iwata, Ohashi and Minematsu repaired the first proof, with a larger bound."
+refs = ["MV04", "IOM12"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "encrypt_then_mac"
+uid = "1FSPPS"
+name = "Encrypt-then-MAC"
+kind = "construction"
+aliases = ["encrypt-then-MAC", "encrypt then MAC", "encrypt-then-authenticate"]
+summary = "Encrypts, and authenticates the ciphertext under a key of its own. From an IND-CPA scheme and a strongly unforgeable MAC it is authenticated encryption, which neither MAC-then-encrypt nor encrypt-and-MAC is in general."
+refs = ["BN00", "KL20"]
+tags = ["symmetric", "encryption"]
+
+[[concept]]
+id = "hmac"
+uid = "5NEWBK"
+name = "HMAC"
+kind = "construction"
+acronyms = ["HMAC"]
+summary = "Hashes the message with a key in front, twice. A PRF if the compression function of the hash is one, whether or not collisions can be found."
+refs = ["Bel06"]
+tags = ["symmetric", "hash"]
+
+[[concept]]
+id = "goldwasser_micali"
+uid = "8NYH9V"
+name = "Goldwasser-Micali encryption"
+kind = "construction"
+aliases = ["Goldwasser-Micali", "Goldwasser–Micali", "Goldwasser-Micali cryptosystem", "GM encryption"]
+summary = "Encrypts a bit as a random square modulo N or as a random non-square with Jacobi symbol 1. The first scheme that was proven semantically secure, under quadratic residuosity; ciphertexts multiply to one of the exclusive or."
+refs = ["GM84"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
+id = "textbook_rsa"
+uid = "2H6TVE"
+name = "Textbook RSA"
+kind = "construction"
+aliases = ["textbook RSA", "textbook RSA encryption", "plain RSA", "raw RSA", "unpadded RSA", "RSA without padding"]
+summary = "Enc(m) = m^e mod N. Nothing about it is random and ciphertexts multiply to one of the product, so it is not semantically secure and easily altered. What is used pads the message with randomness first, as RSA-OAEP does. Signatures m^d mod N are no better: s signs s^e. RSA-FDH hashes the message first."
+refs = ["RSA78", "GM84", "KL20"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
+id = "paillier"
+uid = "9G9WRZ"
+name = "Paillier encryption"
+kind = "construction"
+aliases = ["Paillier encryption", "Paillier cryptosystem", "Paillier's cryptosystem"]
+summary = "Enc(m) = g^m · r^N mod N^2, IND-CPA under decisional composite residuosity. The product of two ciphertexts decrypts to the sum of the messages."
+refs = ["Pai99"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
+id = "rsa_oaep"
+uid = "59XC8P"
+name = "RSA-OAEP"
+kind = "construction"
+aliases = ["RSA-OAEP", "OAEP", "optimal asymmetric encryption padding"]
+summary = "RSA applied to a message padded with randomness and two hash functions. IND-CCA2 in the ROM under the RSA assumption. That a trapdoor permutation is one-way is not known to be enough in general: the proof uses the algebra of RSA."
+refs = ["BR94", "FOPS01"]
+tags = ["number-theory", "encryption", "rom"]
+
+[[concept]]
+id = "rsa_pkcs1"
+uid = "7ENM13"
+name = "RSA PKCS#1 v1.5 encryption"
+kind = "construction"
+aliases = ["PKCS#1 v1.5", "PKCS #1 v1.5", "PKCS#1 v1.5 encryption", "PKCS #1 v1.5 encryption", "RSA PKCS#1 v1.5", "RSA PKCS#1 v1.5 encryption", "RSAES-PKCS1-v1_5"]
+summary = "RSA applied to a message padded with random bytes. Whoever learns of ciphertexts of their choice whether they decrypt to something of the right form can decrypt every other one (Bleichenbacher's attack), so it is not IND-CCA2. RSA-OAEP took its place."
+refs = ["Ble98"]
+tags = ["number-theory", "encryption"]
+
+[[concept]]
+id = "rsa_fdh"
+uid = "244Q3K"
+name = "RSA full-domain hash"
+kind = "construction"
+aliases = ["RSA-FDH", "RSA full-domain hash", "FDH signature", "FDH signatures", "full-domain hash signature", "full-domain hash signatures"]
+summary = "Signs m as H(m)^d mod N, with a hash onto the whole of Z_N. EUF-CMA in the ROM under the RSA assumption; the reduction loses a factor of the number of signatures or hash queries, which PSS avoids with a salt."
+refs = ["BR93", "BR96"]
+tags = ["number-theory", "signature", "rom"]
+
+[[concept]]
+id = "ecdsa"
+uid = "3F6ZQH"
+name = "ECDSA"
+kind = "construction"
+aliases = ["elliptic curve digital signature algorithm"]
+acronyms = ["ECDSA"]
+summary = "The signature standard on elliptic curves. It rests on the discrete logarithm, but its proofs are in the generic group model; and with (r, s) the pair (r, −s) is a signature of the same message, so it is not strongly unforgeable."
+refs = ["GS22", "SPMS02"]
+tags = ["group", "signature"]
+
+[[concept]]
+id = "pedersen"
+uid = "7EZFVZ"
+name = "Pedersen commitment"
+kind = "construction"
+aliases = ["Pedersen commitment", "Pedersen commitments", "Pedersen vector commitment", "Pedersen vector commitments"]
+summary = "Com(m; r) = g^m · h^r, where nobody knows the discrete logarithm of h to the base g. Perfectly hiding, binding under DL, and additively homomorphic; with more generators it commits to vectors."
+refs = ["Ped91"]
+tags = ["group", "commitment"]
+
+[[concept]]
+id = "naor_commitment"
+uid = "3AKJNC"
+name = "Naor's commitment"
+kind = "construction"
+aliases = ["Naor's commitment", "Naor's bit commitment", "Naor commitment", "Naor commitments", "Naor bit commitment"]
+summary = "The receiver sends a random string; the sender answers with the output of a pseudorandom generator, masked with that string to commit to a one. Statistically binding, hiding as far as the generator is pseudorandom, so that one-way functions are enough for commitments."
+refs = ["Nao91"]
+tags = ["commitment"]
+
+[[concept]]
 id = "elgamal"
+uid = "4XJT5J"
 name = "ElGamal encryption"
 kind = "construction"
 aliases = ["ElGamal", "ElGamal encryption", "El Gamal"]
 summary = "Enc(m) = (g^r, h^r · m) with public key h = g^x; IND-CPA under DDH. The canonical first example in EasyCrypt, SSProve and CryptHOL."
 refs = ["Elg85"]
 tags = ["group", "encryption"]
+same_as = { math2 = "FXBNZNG7X3", wikidata = "Q1162410", wikipedia = "ElGamal encryption" }
 
 [[concept]]
 id = "cramer_shoup"
+uid = "7WFARX"
 name = "Cramer-Shoup encryption"
 kind = "construction"
 aliases = ["Cramer-Shoup", "Cramer–Shoup", "hash proof system", "hash proof systems"]
@@ -30,6 +197,7 @@ tags = ["group", "encryption"]
 
 [[concept]]
 id = "fujisaki_okamoto"
+uid = "4B92MG"
 name = "Fujisaki-Okamoto transform"
 kind = "construction"
 aliases = ["Fujisaki-Okamoto", "Fujisaki–Okamoto", "FO transform", "FO transformation"]
@@ -39,24 +207,47 @@ tags = ["encryption", "rom"]
 
 [[concept]]
 id = "naor_yung"
+uid = "1QMR22"
 name = "Naor-Yung double encryption"
 kind = "construction"
 aliases = ["Naor-Yung", "Naor–Yung", "double encryption", "Dolev-Dwork-Naor"]
 summary = "Encrypt twice under independent keys and prove consistency with a NIZK; gives CCA1 (Naor-Yung) and, with simulation-sound NIZK, CCA2 security."
-refs = ["NY90", "DDN00"]
+refs = ["NY90", "DDN00", "Sah99"]
 tags = ["encryption", "zk"]
 
 [[concept]]
+id = "boneh_franklin"
+uid = "7CSRJP"
+name = "Boneh-Franklin identity-based encryption"
+kind = "construction"
+aliases = ["Boneh-Franklin", "Boneh–Franklin", "Boneh-Franklin IBE", "Boneh-Franklin encryption", "Boneh-Franklin scheme"]
+summary = "The first practical identity-based encryption: the secret key of an identity is H(id)^s, and a pairing takes the place of the Diffie-Hellman key exchange. Secure in the ROM under bilinear Diffie-Hellman."
+refs = ["BF01"]
+tags = ["pairing", "encryption", "rom"]
+
+[[concept]]
+id = "gpv_ibe"
+uid = "6SHC36"
+name = "GPV identity-based encryption"
+kind = "construction"
+aliases = ["GPV IBE", "GPV encryption", "GPV identity-based encryption", "Gentry-Peikert-Vaikuntanathan", "dual Regev encryption"]
+summary = "Dual Regev encryption whose secret keys are short preimages of H(id), sampled with a lattice trapdoor. Secure in the ROM under LWE."
+refs = ["GPV08"]
+tags = ["lattice", "encryption", "rom"]
+
+[[concept]]
 id = "chk"
+uid = "62XH7R"
 name = "Canetti-Halevi-Katz transform"
 kind = "construction"
-aliases = ["Canetti-Halevi-Katz", "CHK transform", "CHK transformation"]
+aliases = ["Canetti-Halevi-Katz", "Boneh-Canetti-Halevi-Katz", "CHK transform", "CHK transformation", "BCHK transform", "BCHK transformation"]
 summary = "IND-CCA2 PKE from any selectively secure IBE and a strongly unforgeable one-time signature."
 refs = ["CHK04"]
 tags = ["encryption"]
 
 [[concept]]
 id = "schnorr"
+uid = "8K04XY"
 name = "Schnorr identification and signatures"
 kind = "construction"
 aliases = ["Schnorr signature", "Schnorr signatures", "Schnorr protocol", "Schnorr identification", "Schnorr's protocol"]
@@ -66,15 +257,17 @@ tags = ["group", "signature", "zk"]
 
 [[concept]]
 id = "lamport"
+uid = "4VFS06"
 name = "Lamport one-time signature"
 kind = "construction"
-aliases = ["Lamport one-time signature", "Lamport's scheme"]
+aliases = ["Lamport one-time signature", "Lamport one-time signatures", "Lamport signature", "Lamport signatures", "Lamport's signature", "Lamport's scheme"]
 summary = "Sign each message bit by revealing one of two preimages of a one-way function."
 refs = ["Lam79"]
 tags = ["minicrypt", "signature", "hash"]
 
 [[concept]]
 id = "regev_pke"
+uid = "66EVZR"
 name = "Regev encryption"
 kind = "construction"
 aliases = ["Regev encryption", "Regev's cryptosystem", "Regev's encryption scheme"]
@@ -84,6 +277,7 @@ tags = ["lattice", "encryption"]
 
 [[concept]]
 id = "ml_kem"
+uid = "2T0WTH"
 name = "ML-KEM (Kyber)"
 kind = "construction"
 aliases = ["ML-KEM", "CRYSTALS-Kyber", "Kyber"]
@@ -93,6 +287,7 @@ tags = ["lattice", "encryption", "post-quantum", "standard"]
 
 [[concept]]
 id = "ml_dsa"
+uid = "30QPCX"
 name = "ML-DSA (Dilithium)"
 kind = "construction"
 aliases = ["ML-DSA", "CRYSTALS-Dilithium", "Dilithium", "Fiat-Shamir with aborts"]
@@ -101,7 +296,28 @@ refs = ["BS23"]
 tags = ["lattice", "signature", "post-quantum", "standard"]
 
 [[concept]]
+id = "slh_dsa"
+uid = "14GYPE"
+name = "SLH-DSA (SPHINCS+)"
+kind = "construction"
+aliases = ["SLH-DSA", "SPHINCS+", "SPHINCS", "stateless hash-based signature", "stateless hash-based signatures"]
+summary = "The NIST-standardised stateless hash-based signature: trees of one-time signatures, with few-time signatures at the leaves. Its proof takes only properties of the hash function, such as pseudorandomness and resistance to second preimages."
+refs = ["BHKNRS19", "FIPS205"]
+tags = ["hash", "signature", "post-quantum", "standard"]
+
+[[concept]]
+id = "boneh_boyen_signature"
+uid = "8VZAN1"
+name = "Boneh-Boyen signatures"
+kind = "construction"
+aliases = ["Boneh-Boyen signature", "Boneh-Boyen signatures", "Boneh–Boyen signature", "Boneh–Boyen signatures", "Boneh-Boyen signature scheme"]
+summary = "Short signatures (r, g^(1/(x + m + yr))) that a pairing verifies. Strongly unforgeable under q-SDH, without random oracles."
+refs = ["BB04", "BB08"]
+tags = ["pairing", "signature"]
+
+[[concept]]
 id = "bls_signature"
+uid = "2V1Q08"
 name = "BLS signatures"
 kind = "construction"
 aliases = ["BLS signature", "BLS signatures", "Boneh-Lynn-Shacham"]
@@ -112,6 +328,7 @@ tags = ["pairing", "signature"]
 # --------------------------------------------------- proof-system compilers
 [[concept]]
 id = "fiat_shamir"
+uid = "641YBT"
 name = "Fiat-Shamir transform"
 kind = "construction"
 aliases = ["Fiat-Shamir", "Fiat–Shamir", "Fiat Shamir", "Fiat-Shamir transform", "Fiat-Shamir transformation", "Fiat-Shamir heuristic"]
@@ -122,6 +339,7 @@ tags = ["fiat-shamir", "rom"]
 
 [[concept]]
 id = "bcs_transform"
+uid = "4RZ7ZV"
 name = "BCS transformation"
 kind = "construction"
 aliases = ["BCS transformation", "BCS transform", "BCS compiler", "Ben-Sasson-Chiesa-Spooner"]
@@ -131,6 +349,7 @@ tags = ["snark", "rom", "hash"]
 
 [[concept]]
 id = "kilian_micali"
+uid = "1N3JYM"
 name = "Kilian / Micali arguments"
 kind = "construction"
 aliases = ["CS proofs", "computationally sound proofs", "Micali's construction", "Kilian's argument"]
@@ -140,6 +359,7 @@ tags = ["snark", "hash"]
 
 [[concept]]
 id = "sumcheck_protocol"
+uid = "7ESPS8"
 name = "Sumcheck protocol"
 kind = "construction"
 aliases = ["sumcheck protocol", "sum-check protocol", "sumcheck", "sum-check"]
@@ -149,6 +369,7 @@ tags = ["snark", "information-theoretic"]
 
 [[concept]]
 id = "gkr"
+uid = "2R3KPY"
 name = "GKR protocol"
 kind = "construction"
 aliases = ["GKR protocol", "GKR", "Goldwasser-Kalai-Rothblum", "doubly-efficient interactive proof", "doubly efficient interactive proofs"]
@@ -159,6 +380,7 @@ tags = ["snark", "information-theoretic"]
 # ------------------------------------------------------ pairing-based SNARKs
 [[concept]]
 id = "kzg"
+uid = "4G4BBZ"
 name = "KZG polynomial commitment"
 kind = "construction"
 aliases = ["KZG", "KZG commitment", "KZG commitments", "Kate-Zaverucha-Goldberg", "Kate commitment", "Kate commitments"]
@@ -168,6 +390,7 @@ tags = ["pairing", "snark", "pcs"]
 
 [[concept]]
 id = "groth16"
+uid = "85Z2G9"
 name = "Groth16"
 kind = "construction"
 aliases = ["Groth16", "Groth's SNARK", "Groth 2016"]
@@ -177,6 +400,7 @@ tags = ["pairing", "snark"]
 
 [[concept]]
 id = "pinocchio"
+uid = "1TC7RM"
 name = "Pinocchio / GGPR"
 kind = "construction"
 aliases = ["Pinocchio", "GGPR", "quadratic arithmetic program", "quadratic arithmetic programs", "quadratic span program"]
@@ -187,6 +411,7 @@ tags = ["pairing", "snark"]
 
 [[concept]]
 id = "groth_sahai"
+uid = "5KXGMF"
 name = "Groth-Sahai proofs"
 kind = "construction"
 aliases = ["Groth-Sahai", "Groth–Sahai", "GS proofs"]
@@ -196,6 +421,7 @@ tags = ["pairing", "zk"]
 
 [[concept]]
 id = "plonk"
+uid = "84QWKT"
 name = "PLONK"
 kind = "construction"
 aliases = ["PLONK", "Plonk", "PlonK", "Plonkish"]
@@ -205,6 +431,7 @@ tags = ["pairing", "snark", "universal-setup"]
 
 [[concept]]
 id = "marlin"
+uid = "8H2VJV"
 name = "Marlin"
 kind = "construction"
 aliases = ["Marlin"]
@@ -214,6 +441,7 @@ tags = ["pairing", "snark", "universal-setup"]
 
 [[concept]]
 id = "sonic"
+uid = "1RY0K2"
 name = "Sonic"
 kind = "construction"
 aliases = ["Sonic"]
@@ -224,6 +452,7 @@ tags = ["pairing", "snark", "universal-setup"]
 # ----------------------------------------------------- discrete-log / transparent
 [[concept]]
 id = "ipa"
+uid = "45JXN6"
 name = "Inner-product argument"
 kind = "construction"
 aliases = ["inner product argument", "inner-product argument", "inner product arguments"]
@@ -234,6 +463,7 @@ tags = ["group", "snark", "transparent", "pcs"]
 
 [[concept]]
 id = "bulletproofs"
+uid = "8HQMYZ"
 name = "Bulletproofs"
 kind = "construction"
 aliases = ["Bulletproofs", "Bulletproof"]
@@ -243,6 +473,7 @@ tags = ["group", "snark", "transparent"]
 
 [[concept]]
 id = "halo"
+uid = "51AGDQ"
 name = "Halo"
 kind = "construction"
 aliases = ["Halo", "Halo2", "Halo 2"]
@@ -252,6 +483,7 @@ tags = ["group", "snark", "recursion"]
 
 [[concept]]
 id = "spartan"
+uid = "8WBT4W"
 name = "Spartan"
 kind = "construction"
 aliases = ["Spartan"]
@@ -261,6 +493,7 @@ tags = ["snark", "transparent", "sumcheck"]
 
 [[concept]]
 id = "hyrax"
+uid = "4X3FH3"
 name = "Hyrax"
 kind = "construction"
 aliases = ["Hyrax"]
@@ -270,6 +503,7 @@ tags = ["group", "snark", "transparent"]
 
 [[concept]]
 id = "hyperplonk"
+uid = "5TD6T7"
 name = "HyperPlonk"
 kind = "construction"
 aliases = ["HyperPlonk"]
@@ -280,6 +514,7 @@ tags = ["snark", "sumcheck"]
 # --------------------------------------------------------- folding / recursion
 [[concept]]
 id = "nova"
+uid = "3GBQX2"
 name = "Nova"
 kind = "construction"
 aliases = ["Nova", "relaxed R1CS"]
@@ -289,6 +524,7 @@ tags = ["group", "snark", "recursion", "folding"]
 
 [[concept]]
 id = "supernova"
+uid = "6KGZ8H"
 name = "SuperNova"
 kind = "construction"
 aliases = ["SuperNova"]
@@ -298,6 +534,7 @@ tags = ["snark", "recursion", "folding"]
 
 [[concept]]
 id = "hypernova"
+uid = "6AF83Y"
 name = "HyperNova"
 kind = "construction"
 aliases = ["HyperNova", "customizable constraint system", "customizable constraint systems"]
@@ -308,6 +545,7 @@ tags = ["snark", "recursion", "folding", "sumcheck"]
 
 [[concept]]
 id = "cyclefold"
+uid = "4G9S9B"
 name = "CycleFold"
 kind = "construction"
 aliases = ["CycleFold"]
@@ -317,6 +555,7 @@ tags = ["group", "snark", "recursion", "folding"]
 
 [[concept]]
 id = "protostar"
+uid = "8PSQZH"
 name = "ProtoStar"
 kind = "construction"
 aliases = ["ProtoStar", "ProtoGalaxy"]
@@ -327,6 +566,7 @@ tags = ["snark", "recursion", "folding"]
 # ------------------------------------------------------------ hash-based IOPs
 [[concept]]
 id = "fri"
+uid = "26JJ8F"
 name = "FRI"
 kind = "construction"
 aliases = ["FRI", "Fast Reed-Solomon IOP of proximity", "FRI protocol", "DEEP-FRI", "Reed-Solomon proximity test", "Reed-Solomon proximity testing"]
@@ -336,6 +576,7 @@ tags = ["hash", "snark", "transparent", "post-quantum", "pcs"]
 
 [[concept]]
 id = "stark"
+uid = "1TEDC3"
 name = "STARK"
 kind = "construction"
 aliases = ["STARK", "STARKs", "scalable transparent argument of knowledge", "AIR", "algebraic intermediate representation"]
@@ -345,6 +586,7 @@ tags = ["hash", "snark", "transparent", "post-quantum"]
 
 [[concept]]
 id = "circle_stark"
+uid = "4HR05C"
 name = "Circle STARKs"
 kind = "construction"
 aliases = ["Circle STARK", "Circle STARKs", "circle FFT", "Mersenne-31"]
@@ -354,6 +596,7 @@ tags = ["hash", "snark", "transparent"]
 
 [[concept]]
 id = "aurora"
+uid = "9NT54Q"
 name = "Aurora"
 kind = "construction"
 aliases = ["Aurora"]
@@ -363,6 +606,7 @@ tags = ["hash", "snark", "transparent", "post-quantum"]
 
 [[concept]]
 id = "fractal"
+uid = "3G8ZFX"
 name = "Fractal"
 kind = "construction"
 aliases = ["Fractal", "holography", "holographic IOP"]
@@ -372,6 +616,7 @@ tags = ["hash", "snark", "transparent", "post-quantum", "recursion"]
 
 [[concept]]
 id = "brakedown"
+uid = "24SBYX"
 name = "Brakedown"
 kind = "construction"
 aliases = ["Brakedown", "Shockwave"]
@@ -381,6 +626,7 @@ tags = ["hash", "snark", "transparent", "post-quantum", "pcs"]
 
 [[concept]]
 id = "binius"
+uid = "2PVCY6"
 name = "Binius"
 kind = "construction"
 aliases = ["Binius", "binary tower fields", "towers of binary fields"]
@@ -390,6 +636,7 @@ tags = ["hash", "snark", "transparent", "pcs"]
 
 [[concept]]
 id = "basefold"
+uid = "6RX7QB"
 name = "BaseFold"
 kind = "construction"
 aliases = ["BaseFold", "Basefold", "foldable codes", "foldable code"]
@@ -399,6 +646,7 @@ tags = ["hash", "snark", "transparent", "pcs"]
 
 [[concept]]
 id = "stir"
+uid = "121WKQ"
 name = "STIR"
 kind = "construction"
 aliases = ["STIR"]
@@ -408,6 +656,7 @@ tags = ["hash", "snark", "transparent", "pcs"]
 
 [[concept]]
 id = "whir"
+uid = "5D75VZ"
 name = "WHIR"
 kind = "construction"
 aliases = ["WHIR"]
@@ -418,6 +667,7 @@ tags = ["hash", "snark", "transparent", "pcs"]
 # ------------------------------------------------------------------- lookups
 [[concept]]
 id = "plookup"
+uid = "5TVRBQ"
 name = "Plookup"
 kind = "construction"
 aliases = ["plookup", "Plookup"]
@@ -427,6 +677,7 @@ tags = ["snark", "lookup"]
 
 [[concept]]
 id = "logup"
+uid = "7CP4A1"
 name = "LogUp"
 kind = "construction"
 aliases = ["LogUp", "logarithmic derivative lookup", "logarithmic derivatives"]
@@ -436,6 +687,7 @@ tags = ["snark", "lookup", "sumcheck"]
 
 [[concept]]
 id = "caulk"
+uid = "3ESFTN"
 name = "Caulk"
 kind = "construction"
 aliases = ["Caulk"]
@@ -445,6 +697,7 @@ tags = ["pairing", "snark", "lookup"]
 
 [[concept]]
 id = "lasso"
+uid = "5QP38Z"
 name = "Lasso"
 kind = "construction"
 aliases = ["Lasso"]
@@ -454,6 +707,7 @@ tags = ["snark", "lookup", "sumcheck"]
 
 [[concept]]
 id = "jolt"
+uid = "4CX97T"
 name = "Jolt"
 kind = "construction"
 aliases = ["Jolt", "zkVM", "zkVMs"]
@@ -464,6 +718,7 @@ tags = ["snark", "lookup", "zkvm"]
 # --------------------------------------------------------------- lattice-based
 [[concept]]
 id = "labrador"
+uid = "926R7T"
 name = "LaBRADOR"
 kind = "construction"
 aliases = ["LaBRADOR", "Labrador"]
@@ -473,6 +728,7 @@ tags = ["lattice", "snark", "post-quantum"]
 
 [[concept]]
 id = "latticefold"
+uid = "8J1C56"
 name = "LatticeFold"
 kind = "construction"
 aliases = ["LatticeFold"]
@@ -482,6 +738,7 @@ tags = ["lattice", "snark", "recursion", "folding", "post-quantum"]
 
 [[concept]]
 id = "greyhound"
+uid = "5KQQW4"
 name = "Greyhound"
 kind = "construction"
 aliases = ["Greyhound"]

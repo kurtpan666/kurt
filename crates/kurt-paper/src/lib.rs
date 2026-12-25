@@ -3,19 +3,27 @@
 //! Reading a cryptography paper the way a careful referee would: extract the
 //! text, decompose it into definitions, theorems, lemmas and proofs, recover
 //! the dependency graph, recognise the concepts, assumptions, models and
-//! techniques it uses, extract its claims, and confront them with the
-//! knowledge base. The output is a [`PaperAnalysis`] that the web interface
-//! renders next to the PDF.
+//! techniques it uses, extract its claims, confront them with the knowledge
+//! base, and go through each proof sentence by sentence. The output is a
+//! [`PaperAnalysis`], which the application shows beside the paper.
 
 /// Changes whenever the reading of a PDF changes, so that cached analyses
 /// made by an older reader are not reused.
-pub const READER_VERSION: u32 = 2;
+pub const READER_VERSION: u32 = 6;
 
+pub mod arrange;
 pub mod claims;
 pub mod critique;
+pub mod explain;
 pub mod extract;
+pub mod file;
+mod font;
 pub mod games;
+pub mod glyphs;
 pub mod layout;
+mod lexer;
+mod math;
+mod page;
 pub mod segment;
 pub mod tex;
 
@@ -26,9 +34,10 @@ use kurt_kernel::Term;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-pub use claims::{Claim, extract_claim};
+pub use claims::{Claim, Piece, extract_claim};
 pub use critique::{AdviceItem, CheckStatus, ClaimCheck, ClaimReport, Direction};
-pub use extract::{ExtractError, ExtractedText, PdfMeta, extract, has_pdftotext};
+pub use explain::{Explanation, Footing, Reading};
+pub use extract::{ExtractError, ExtractedText, PdfMeta, extract, has_pdftotext, page_count};
 pub use games::{GameSketch, SketchCheck, game_names};
 pub use segment::{Anchor, BibEntry, Element, ElementKind, ProofBlock, Section, Structure, segment};
 pub use tex::{analyze_tex, structure_of};
@@ -116,6 +125,9 @@ pub struct PaperAnalysis {
     pub advice: Vec<AdviceItem>,
     pub directions: Vec<Direction>,
     pub game_sketches: Vec<GameSketch>,
+    /// A close reading of every statement: what it rests on and how its proof
+    /// goes.
+    pub reading: Reading,
     pub bibliography: Vec<BibEntry>,
     pub warnings: Vec<String>,
     pub kb_digest: String,
@@ -218,8 +230,9 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let claim = if e.kind.is_provable() || e.kind == ElementKind::Construction {
-            let c = extract_claim(kb, &e.id, &e.statement);
+        let claim = if e.kind.is_provable() || [ElementKind::Construction, ElementKind::Conjecture].contains(&e.kind) {
+            let mut c = extract_claim(kb, &e.id, &e.statement);
+            c.open |= e.kind == ElementKind::Conjecture;
             (!c.is_empty()).then_some(c)
         } else {
             None
@@ -304,6 +317,11 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
     for e in &elements {
         let Some(c) = &e.claim else { continue };
         let k = critique::claim_symbol(&c.element);
+        let report = critique::check_claim(kb, c);
+        claim_reports.push(report.clone());
+        if c.open {
+            continue;
+        }
         for a in &c.assumptions {
             push(&mut facts, "uses_assumption", vec![a.clone()]);
         }
@@ -313,6 +331,10 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
         for s in c.subjects.iter().chain(c.uses.iter()) {
             push(&mut facts, "uses_construction", vec![s.clone()]);
         }
+        // A separation is no attempt at the construction.
+        if c.negative {
+            continue;
+        }
         for p in &c.achieves {
             push(&mut facts, "targets", vec![p.clone()]);
             push(&mut facts, "claim_achieves", vec![k.clone(), p.clone()]);
@@ -320,11 +342,9 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
         if c.black_box == Some(true) {
             push(&mut facts, "claim_black_box", vec![k.clone()]);
         }
-        let report = critique::check_claim(kb, c);
         for z in &report.sources {
             push(&mut facts, "claim_source", vec![k.clone(), z.clone()]);
         }
-        claim_reports.push(report);
     }
 
     let hyp_strings = critique::hypothesis_strings(&facts);
@@ -339,6 +359,8 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
     };
     let mentioned: Vec<String> = uses.keys().cloned().collect();
     let directions = critique::directions(kb, &claim_reports, &mentioned);
+
+    let reading = explain::read(kb, &elements, &sketches, &structure.bibliography);
 
     let mut concepts: Vec<ConceptUse> = uses.into_values().collect();
     concepts.sort_by(|a, b| b.in_statements.cmp(&a.in_statements).then(b.count.cmp(&a.count)));
@@ -366,6 +388,7 @@ pub fn analyze_structure(kb: &KnowledgeBase, structure: Structure, id: &str, ori
         advice,
         directions,
         game_sketches: sketches,
+        reading,
         bibliography: structure.bibliography.clone(),
         warnings,
         kb_digest: kb.theory().digest().to_string(),
@@ -407,15 +430,18 @@ pub fn analyze_snippet(kb: &KnowledgeBase, text: &str) -> SnippetAnalysis {
             }
         }
     }
-    for p in &claim.achieves {
-        hyps.push(Term::app("targets", vec![Term::sym(p)]));
-        hyps.push(Term::app("claim_achieves", vec![Term::sym("selection"), Term::sym(p)]));
-    }
-    for z in &check.sources {
-        hyps.push(Term::app("claim_source", vec![Term::sym("selection"), Term::sym(z)]));
-    }
-    if claim.black_box == Some(true) {
-        hyps.push(Term::app("claim_black_box", vec![Term::sym("selection")]));
+    // A separation is no attempt at the construction.
+    if !claim.negative && !claim.open {
+        for p in &claim.achieves {
+            hyps.push(Term::app("targets", vec![Term::sym(p)]));
+            hyps.push(Term::app("claim_achieves", vec![Term::sym("selection"), Term::sym(p)]));
+        }
+        for z in &check.sources {
+            hyps.push(Term::app("claim_source", vec![Term::sym("selection"), Term::sym(z)]));
+        }
+        if claim.black_box == Some(true) {
+            hyps.push(Term::app("claim_black_box", vec![Term::sym("selection")]));
+        }
     }
     let advice = kb.model_with(&hyps).map(|m| critique::advice(kb, &m)).unwrap_or_default();
     SnippetAnalysis { games: game_names(&norm), text: norm, mentions, claim, check, advice }

@@ -15,6 +15,10 @@ fails(owf) :- subset(np, bpp).
 @note("Average-case hardness over a samplable distribution implies worst-case hardness.")
 not_subset(np, bpp) :- holds(distnp_hard).
 
+@id(eth_np_hard) @cite("AB09")
+@note("A polynomial-time algorithm for 3-SAT runs in time 2^(o(n)).")
+not_subset(np, p) :- holds(eth).
+
 @id(easy_np_easy_avg) @cite("Imp95") @status(folklore)
 fails(distnp_hard) :- subset(np, bpp).
 
@@ -49,6 +53,33 @@ fails(A) :- broken_classically(A).
 @id(construction_quantum_vulnerable) @status(folklore)
 quantum_vulnerable(C) :- relies_on(C, A), broken_by_quantum(A).
 
+% A construction whose proof of security assumes what fails: the proof says
+% nothing any more, which alone is no attack.
+@id(proof_assumes_what_fails) @status(definition)
+undermined(C) :- based_on(C, A), fails(A), neq(C, groth_sahai).
+
+@id(component_undermined) @status(definition)
+undermined(C) :- uses(C, D), undermined(D).
+
+% The other way round: what the proof assumes holds, by what is supposed.
+@id(proof_assumes_what_holds) @status(definition)
+grounded(C) :- based_on(C, A), holds(A).
+
+@id(component_grounded) @status(definition)
+grounded(C) :- uses(C, D), grounded(D).
+
+% Two instantiations, each under an assumption of its own.
+@id(both_instantiations_undermined) @status(definition) @cite("GS08")
+undermined(groth_sahai) :- fails(sxdh), fails(dlin).
+
+@id(pq_assumption) @status(conjecture)
+@note("No efficient quantum algorithm for it is known. That is a belief, not a theorem.")
+pq_plausible(A) :- tagged(A, post_quantum), kind(A, assumption).
+
+@id(pq_construction) @status(conjecture)
+@note("It rests on lattices, codes or hash functions, for which no efficient quantum attack is known.")
+pq_plausible(C) :- tagged(C, post_quantum), kind(C, construction).
+
 % ---------------------------------------------------------- Impagliazzo's worlds
 @id(world_algorithmica_excluded) @cite("Imp95")
 excluded(algorithmica) :- not_subset(np, bpp).
@@ -65,8 +96,14 @@ excluded(pessiland) :- holds(owf).
 @id(world_pessiland_excluded_easy) @cite("Imp95")
 excluded(pessiland) :- fails(distnp_hard).
 
+@id(world_pessiland_excluded_if_owf_follow) @cite("Imp95")
+excluded(pessiland) :- implies(distnp_hard, owf).
+
 @id(world_minicrypt_excluded_ka) @cite("Imp95")
 excluded(minicrypt) :- holds(key_agreement).
+
+@id(world_minicrypt_excluded_if_ka_follows) @cite("Imp95")
+excluded(minicrypt) :- implies(owf, key_agreement).
 
 @id(world_minicrypt_excluded_owf) @cite("Imp95")
 excluded(minicrypt) :- fails(owf).

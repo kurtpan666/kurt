@@ -3,11 +3,22 @@
 % security is proven in, setup requirements and post-quantum alternatives.
 %
 %   achieves(C, P)        C is an instance of primitive P
-%   based_on(C, A)        C's security proof reduces to assumption A
+%   based_on(C, A)        C's security proof reduces to assumption A; of
+%                         several, each is enough by itself
+%   relies_on(C, A)       the proof takes A besides, which follows from what
+%                         C is based on (derived for all the others)
 %   uses(C, D)            C is built from component construction D
-%   proved_in(C, M)       the security proof lives in model M
+%   proved_in(C, M)       the security proof lives in model M, which goes
+%                         without saying if it is the standard model
 %   setup(C, S)           S ∈ {transparent, universal, circuit_specific}
 %   pq_plausible(C)       built only from hashing or lattices
+%   homomorphic(C, K)     two ciphertexts or commitments combine to one of the
+%                         sum (additive) or product (multiplicative), or many
+%                         to one of what a circuit computes (full, or bounded
+%                         where its depth is)
+%   malleable(C)          a ciphertext or proof is easily turned into another
+%                         one that has to do with it
+%   deterministic(C)      encrypts without randomness
 %   pq_alternative(X, Y)  Y is a post-quantum replacement for X
 % ============================================================================
 
@@ -20,34 +31,158 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, A).
 @id(construction_via_stronger) @status(definition)
 construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 
+% What a stronger primitive is by definition.
+@id(zk_snark_is_snark) @status(definition)
+achieves(C, snark) :- achieves(C, zk_snark).
+
+@id(snark_is_snarg) @status(definition)
+achieves(C, snarg) :- achieves(C, snark).
+
+@id(cca_is_cpa) @status(definition)
+achieves(C, pke) :- achieves(C, pke_cca).
+
+@id(adds_ciphertexts) @status(definition)
+achieves(C, ahe) :- achieves(C, pke), homomorphic(C, additive).
+
+@id(ae_is_ske) @status(definition)
+achieves(C, ske) :- achieves(C, ae).
+
+@id(hiding_commitment_is_commitment) @status(definition)
+achieves(C, commitment) :- achieves(C, commitment_sh).
+
+@id(binding_commitment_is_commitment) @status(definition)
+achieves(C, commitment) :- achieves(C, commitment_sb).
+
 % ------------------------------------------------------------ classic schemes
 @cite("GGM86") achieves(ggm_construction, prf).
+@cite("GGM86") based_on(ggm_construction, prg).
+@cite("GGM86") proved_in(ggm_construction, standard_model).
+@cite("Sha49", "KL20") @note("The key takes the place of randomness. Used twice, it gives the sum of the messages away.")
+deterministic(one_time_pad).
+@cite("KL20") malleable(one_time_pad).
+@cite("KL20") deterministic(ecb_mode).
+@cite("BDJR97") achieves(cbc_mode, ske).
+@cite("BDJR97") based_on(cbc_mode, prp).
+@cite("BDJR97") proved_in(cbc_mode, standard_model).
+@cite("KL20") @note("Flipping a bit of the initial vector flips that of the first block.")
+malleable(cbc_mode).
+@cite("BDJR97") achieves(ctr_mode, ske).
+@cite("BDJR97") based_on(ctr_mode, prf).
+@cite("BDJR97") proved_in(ctr_mode, standard_model).
+@cite("KL20") @note("Flipping a bit of the ciphertext flips that of the message.")
+malleable(ctr_mode).
+@cite("MV04", "IOM12") @note("As long as no nonce comes twice.") achieves(gcm, ae).
+@cite("MV04", "IOM12") based_on(gcm, prp).
+@cite("MV04", "IOM12") proved_in(gcm, standard_model).
+@cite("BN00") @note("With a strongly unforgeable MAC.") achieves(encrypt_then_mac, ae).
+@cite("BN00") uses(encrypt_then_mac, ske).
+@cite("BN00") uses(encrypt_then_mac, mac).
+@cite("BN00") proved_in(encrypt_then_mac, standard_model).
+@cite("Bel06") achieves(hmac, prf).
+@cite("Bel06") achieves(hmac, mac).
+@cite("Bel06") @note("The compression function is one, with a fixed length of input.") based_on(hmac, prf).
+@cite("Bel06") proved_in(hmac, standard_model).
+@cite("GM84") achieves(goldwasser_micali, pke).
+@cite("GM84") based_on(goldwasser_micali, qr).
+@cite("GM84") proved_in(goldwasser_micali, standard_model).
+@cite("GM84") @note("The product of two ciphertexts encrypts the exclusive or of the bits.")
+homomorphic(goldwasser_micali, additive).
+@cite("RSA78") achieves(textbook_rsa, tdp).
+@cite("RSA78") relies_on(textbook_rsa, rsa).
+@cite("RSA78") @note("The product of two ciphertexts encrypts the product of the messages.")
+homomorphic(textbook_rsa, multiplicative).
+@cite("RSA78") deterministic(textbook_rsa).
+@cite("KL20") @note("Any s is a signature of s^e.") lacks(textbook_rsa, euf_cma).
+@cite("Ble98") lacks(rsa_pkcs1, ind_cca2).
 @cite("Elg85") achieves(elgamal, pke).
 @cite("Elg85") based_on(elgamal, ddh).
+@cite("BS23") proved_in(elgamal, standard_model).
+@cite("Elg85") @note("Two ciphertexts multiply, component by component, to one of the product of the messages.")
+homomorphic(elgamal, multiplicative).
 @cite("CS98") achieves(cramer_shoup, pke_cca).
 @cite("CS98") based_on(cramer_shoup, ddh).
+@cite("CS98") proved_in(cramer_shoup, standard_model).
+@cite("Pai99") achieves(paillier, pke).
+@cite("Pai99") based_on(paillier, dcr).
+@cite("Pai99") proved_in(paillier, standard_model).
+@cite("Pai99") @note("The product of two ciphertexts encrypts the sum of the messages.")
+homomorphic(paillier, additive).
+@cite("FOPS01") achieves(rsa_oaep, pke_cca).
+@cite("FOPS01") based_on(rsa_oaep, rsa).
+@cite("BR94", "FOPS01") proved_in(rsa_oaep, rom).
+@cite("BR93", "BR96") achieves(rsa_fdh, signature).
+@cite("BR93", "BR96") based_on(rsa_fdh, rsa).
+@cite("BR93", "BR96") proved_in(rsa_fdh, rom).
+@cite("BS23") @note("A message has one valid signature.") has_notion(rsa_fdh, suf_cma).
+@cite("BR93") deterministic(rsa_fdh).
+@cite("FO99", "HHK17") @note("From any scheme that is IND-CPA secure, or only one-way.")
+achieves(fujisaki_okamoto, pke_cca).
 @cite("FO99", "HHK17") proved_in(fujisaki_okamoto, rom).
 @cite("HHK17") proved_in(fujisaki_okamoto, qrom).
+@cite("NY90") has_notion(naor_yung, ind_cca1).
+@cite("Sah99") @note("With a NIZK that is simulation sound. With any other, only IND-CCA1 is known.")
+achieves(naor_yung, pke_cca).
+@cite("NY90", "DDN00") uses(naor_yung, pke).
 @cite("NY90", "DDN00") uses(naor_yung, nizk_np).
+@cite("NY90", "DDN00") proved_in(naor_yung, standard_model).
+@cite("BF01") achieves(boneh_franklin, ibe).
+@cite("BF01") based_on(boneh_franklin, bdh).
+@cite("BF01") proved_in(boneh_franklin, rom).
+@cite("GPV08") achieves(gpv_ibe, ibe).
+@cite("GPV08") based_on(gpv_ibe, lwe).
+@cite("GPV08") proved_in(gpv_ibe, rom).
+@cite("GPV08") pq_plausible(gpv_ibe).
+@cite("CHK04") achieves(chk, pke_cca).
 @cite("CHK04") uses(chk, ibe).
+@cite("CHK04") proved_in(chk, standard_model).
 @cite("Sch91", "PS00") achieves(schnorr, signature).
 @cite("Sch91", "PS00") based_on(schnorr, dl).
 @cite("PS00") proved_in(schnorr, rom).
+@cite("KMP16") has_notion(schnorr, suf_cma).
 @cite("FS86") uses(schnorr, fiat_shamir).
 @cite("Lam79") achieves(lamport, ots).
 @cite("Lam79") based_on(lamport, owf).
+@cite("KL20") proved_in(lamport, standard_model).
+@cite("Lam79") pq_plausible(lamport).
 @cite("Reg05") achieves(regev_pke, pke).
 @cite("Reg05") based_on(regev_pke, lwe).
+@cite("Reg05") proved_in(regev_pke, standard_model).
+@cite("Reg05") @status(folklore)
+@note("The sum of two ciphertexts encrypts the sum of the bits, as long as the noise stays small.")
+homomorphic(regev_pke, additive).
+@cite("Reg05") pq_plausible(regev_pke).
 @cite("ABBGLOPS24") achieves(ml_kem, pke_cca).
 @cite("ABBGLOPS24") based_on(ml_kem, rlwe).
 @cite("HHK17") uses(ml_kem, fujisaki_okamoto).
 @cite("BS23") achieves(ml_dsa, signature).
 @cite("BS23") based_on(ml_dsa, rlwe).
-@cite("BS23") based_on(ml_dsa, sis).
+@cite("BS23") relies_on(ml_dsa, sis).
 @cite("BS23") proved_in(ml_dsa, qrom).
+@cite("FIPS204") has_notion(ml_dsa, suf_cma).
+@cite("BHKNRS19", "FIPS205") achieves(slh_dsa, signature).
+@cite("BHKNRS19", "FIPS205") pq_plausible(slh_dsa).
+@cite("BB04", "BB08") achieves(boneh_boyen_signature, signature).
+@cite("BB04", "BB08") based_on(boneh_boyen_signature, q_sdh).
+@cite("BB04", "BB08") proved_in(boneh_boyen_signature, standard_model).
+@cite("BB08") has_notion(boneh_boyen_signature, suf_cma).
 @cite("BS23") achieves(bls_signature, signature).
 @cite("BS23") based_on(bls_signature, cdh).
 @cite("BS23") proved_in(bls_signature, rom).
+@cite("BS23") @note("A message has one valid signature.") has_notion(bls_signature, suf_cma).
+@cite("BS23") deterministic(bls_signature).
+@cite("GS22") achieves(ecdsa, signature).
+@cite("GS22") relies_on(ecdsa, dl).
+@cite("GS22") proved_in(ecdsa, ggm).
+@cite("SPMS02") @note("With (r, s), the pair (r, −s) is a signature of the same message.")
+malleable(ecdsa).
+@cite("Nao91") achieves(naor_commitment, commitment_sb).
+@cite("Nao91") based_on(naor_commitment, prg).
+@cite("Nao91") proved_in(naor_commitment, standard_model).
+@cite("Ped91") @note("Even perfectly hiding.") achieves(pedersen, commitment_sh).
+@cite("Ped91") based_on(pedersen, dl).
+@cite("Ped91") proved_in(pedersen, standard_model).
+@cite("Ped91") @note("The product of two commitments is one to the sum of the values.")
+homomorphic(pedersen, additive).
 
 % -------------------------------------------------------- proof-system compilers
 @cite("FS86", "PS00") proved_in(fiat_shamir, rom).
@@ -64,12 +199,19 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 % ------------------------------------------------------- pairing-based SNARKs
 @cite("KZG10") achieves(kzg, pcs).
 @cite("KZG10") based_on(kzg, q_sdh).
+@cite("KZG10") @note("That an opening binds; that the prover knows the polynomial takes the algebraic group model.")
+proved_in(kzg, standard_model).
 @cite("CHMMVW20", "GWC19") proved_in(kzg, agm).
+@cite("KZG10") @note("The product of two commitments is one to the sum of the polynomials.")
+homomorphic(kzg, additive).
 @cite("KZG10") setup(kzg, universal).
 
 @cite("Gro16") achieves(groth16, zk_snark).
 @cite("Gro16") proved_in(groth16, ggm).
 @cite("FKL18") proved_in(groth16, agm).
+@cite("GM17", "BKSV21")
+@note("Whoever has a proof can make another one of the same statement. A proof of another statement does not come of it.")
+malleable(groth16).
 @cite("FKL18") based_on(groth16, q_dlog).
 @cite("Gro16") setup(groth16, circuit_specific).
 @cite("Gro16") uses(groth16, bilinear_map).
@@ -81,21 +223,25 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 @cite("GS08") achieves(groth_sahai, nizk_np).
 @cite("GS08") based_on(groth_sahai, sxdh).
 @cite("GS08") based_on(groth_sahai, dlin).
+@cite("GS08") proved_in(groth_sahai, crs_model).
 
 @cite("GWC19") achieves(plonk, zk_snark).
 @cite("GWC19") uses(plonk, kzg).
 @cite("GWC19") proved_in(plonk, agm).
 @cite("GWC19") proved_in(plonk, rom).
+@cite("GKKNZ22") has_notion(plonk, simulation_extractability).
 @cite("GWC19") setup(plonk, universal).
 
 @cite("CHMMVW20") achieves(marlin, zk_snark).
 @cite("CHMMVW20") uses(marlin, kzg).
 @cite("CHMMVW20") proved_in(marlin, agm).
 @cite("CHMMVW20") proved_in(marlin, rom).
+@cite("GKKNZ22") has_notion(marlin, simulation_extractability).
 @cite("CHMMVW20") setup(marlin, universal).
 
 @cite("MBKM19") achieves(sonic, zk_snark).
 @cite("MBKM19") proved_in(sonic, agm).
+@cite("GKKNZ22") has_notion(sonic, simulation_extractability).
 @cite("MBKM19") setup(sonic, universal).
 @cite("MBKM19") uses(sonic, bilinear_map).
 
@@ -104,11 +250,15 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 
 % ---------------------------------------------------- discrete-log, transparent
 @cite("BCCGP16") achieves(ipa, pcs).
+@cite("BCCGP16") @note("Pedersen commitments to vectors.")
+homomorphic(ipa, additive).
+@cite("BCCGP16") uses(ipa, pedersen).
 @cite("BCCGP16") based_on(ipa, dl).
 @cite("BCCGP16") setup(ipa, transparent).
 @cite("BBBPWM18") achieves(bulletproofs, nizk_np).
 @cite("BBBPWM18") uses(bulletproofs, ipa).
 @cite("BBBPWM18") proved_in(bulletproofs, rom).
+@cite("GOPTT22", "DG23") has_notion(bulletproofs, simulation_extractability).
 @cite("BBBPWM18") setup(bulletproofs, transparent).
 @cite("BGH19") uses(halo, ipa).
 @cite("BGH19", "BCMS20") achieves(halo, ivc).
@@ -123,6 +273,7 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 @cite("Set20") achieves(spartan, zk_snark).
 @cite("Set20") uses(spartan, sumcheck_protocol).
 @cite("Set20") proved_in(spartan, rom).
+@cite("DG23") has_notion(spartan, simulation_extractability).
 @cite("Set20") setup(spartan, transparent).
 @cite("CBBZ23") achieves(hyperplonk, zk_snark).
 @cite("CBBZ23") uses(hyperplonk, sumcheck_protocol).
@@ -159,7 +310,8 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 @cite("BBHR18") setup(fri, transparent).
 @cite("BBHR18") pq_plausible(fri).
 @cite("BCIKS20") proximity_parameters(fri).
-@cite("BBHR18b") achieves(stark, snark).
+@cite("BBHR18b") @note("As designed. Implementations may leave zero knowledge out.")
+achieves(stark, zk_snark).
 @cite("BBHR18b") uses(stark, fri).
 @cite("BBHR18b") uses(stark, bcs_transform).
 @cite("BBHR18b") setup(stark, transparent).
@@ -167,10 +319,12 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 @cite("HLP24") uses(circle_stark, fri).
 @cite("HLP24") achieves(circle_stark, snark).
 @cite("HLP24") setup(circle_stark, transparent).
-@cite("BCRSVW19") achieves(aurora, snark).
+@cite("HLP24") pq_plausible(circle_stark).
+@cite("BCRSVW19") achieves(aurora, zk_snark).
 @cite("BCRSVW19") uses(aurora, fri).
 @cite("BCRSVW19") setup(aurora, transparent).
 @cite("BCRSVW19") pq_plausible(aurora).
+@cite("COS20") achieves(fractal, zk_snark).
 @cite("COS20") achieves(fractal, ivc).
 @cite("COS20") uses(fractal, fri).
 @cite("COS20") setup(fractal, transparent).
@@ -217,8 +371,10 @@ construction_from(C, P, A) :- achieves(C, P), based_on(C, B), implies(A, B).
 @cite("BC24") pq_alternative(nova, latticefold).
 @cite("BC24") pq_alternative(hypernova, latticefold).
 @cite("Reg05") pq_alternative(elgamal, regev_pke).
+@cite("GPV08") pq_alternative(boneh_franklin, gpv_ibe).
 @cite("BS23") pq_alternative(schnorr, ml_dsa).
 @cite("BS23") pq_alternative(bls_signature, ml_dsa).
+@cite("BS23") pq_alternative(ecdsa, ml_dsa).
 @cite("Reg05", "PW08") pq_alternative(ddh, lwe).
 @cite("Reg05") pq_alternative(factoring, lwe).
 @cite("Ajt96") pq_alternative(dl, sis).

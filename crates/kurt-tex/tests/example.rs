@@ -107,7 +107,11 @@ fn structure_of_the_example() {
     // The bibliography comes from refs.bib.
     assert_eq!(doc.bib_files, vec!["refs.bib"]);
     assert_eq!(doc.cited, vec!["HILL99", "Nao91", "GMW91", "PS00"]);
-    assert!(doc.bibliography.iter().any(|b| b.key == "IR89" && b.year == "1989"));
+    // Listed is what is cited, as the style `alpha` prints it; the rest of
+    // the file is at hand.
+    let listed: Vec<(&str, &str)> = doc.bibliography.iter().map(|b| (b.key.as_str(), b.label.as_str())).collect();
+    assert_eq!(listed, [("GMW91", "GMW91"), ("HILL99", "HILL99"), ("Nao91", "Nao91"), ("PS00", "PS00")]);
+    assert_eq!(doc.bibs[0].get("IR89").unwrap().year, "1989");
     assert!(doc.words > 400);
     assert!(doc.chunks.iter().any(|c| c.text.contains("Polynomial commitments such as KZG")));
 }
@@ -130,6 +134,29 @@ fn diagnostics_without_compiling() {
         "{:#?}",
         doc.diagnostics
     );
+}
+
+#[test]
+fn bibliographies() {
+    let bib = "@misc{b, author={Berta Bee}, title={B}, year=2002}\n@misc{a, author={Ada Ay}, title={A}, year=2001}\n\
+               @misc{b, author={Berta Bee}, title={Once more}, year=2003}";
+    let load = |p: &str| (p == "dir/refs.bib").then(|| bib.to_string());
+    let list = |body: &str| {
+        let doc = parse("dir/x.tex", &format!("\\usepackage[numbers]{{natbib}}\\begin{{document}}{body}"), &load);
+        let missing = doc.diagnostics.iter().filter(|d| d.code == "cite").count();
+        let items = doc.bibliography.iter().map(|b| format!("{}={} {}", b.key, b.label, b.text));
+        (items.collect::<Vec<_>>().join(" "), missing)
+    };
+    let files = "\\bibliographystyle{plainnat}\\bibliography{refs}";
+    assert_eq!(list(&format!("\\cite{{b}} {files}")), ("b=1 Berta Bee. B. 2002.".into(), 0));
+    assert_eq!(list(&format!("\\cite{{b,a,x}} {files}")).0, "a=1 Ada Ay. A. 2001. b=2 Berta Bee. B. 2002.");
+    assert_eq!(list(&format!("\\cite{{x}} {files}")), (String::new(), 1), "not one key is there");
+    assert_eq!(list(&format!("\\nocite{{*}} {files}")).0, "a=1 Ada Ay. A. 2001. b=2 Berta Bee. B. 2002.");
+    assert_eq!(list("\\cite{x} \\bibliography{lost}"), (String::new(), 0), "the file is not there");
+    // Written out in the document: all of it, cited or not.
+    let own = "\\cite{q}\\begin{thebibliography}{9}\\bibitem[Nao91]{n} Naor.\\bibitem{m} Micali.\
+               \\bibitem[Bee et~al.(2002)Bee, Ay]{q} Q.\\end{thebibliography}";
+    assert_eq!(list(own), ("n=Nao91 Naor. m=2 Micali. q=Bee et al., 2002 Q.".into(), 0));
 }
 
 #[test]

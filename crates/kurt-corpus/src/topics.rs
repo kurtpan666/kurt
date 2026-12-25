@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use kurt_kb::{Kind, KnowledgeBase};
+use kurt_kb::maps::render_fact;
+use kurt_kb::{Kind, KnowledgeBase, Mention};
 use kurt_kernel::Term;
 use serde::Serialize;
 
@@ -139,20 +140,16 @@ pub fn concept_areas(kb: &KnowledgeBase, concept: &str) -> Vec<&'static str> {
 /// Concepts mentioned in a paper's title, abstract and tags, by weight.
 pub fn classify(kb: &KnowledgeBase, p: &Paper) -> Vec<(String, u32)> {
     let mut weight: BTreeMap<String, (u32, usize)> = BTreeMap::new();
-    let mut add = |text: &str, w: u32, offset: usize| {
-        if text.is_empty() {
-            return;
-        }
-        let (_, mentions) = kb.lexicon().find(text);
+    let mut add = |(_, mentions): (String, Vec<Mention>), w: u32, offset: usize| {
         for m in mentions {
             let e = weight.entry(m.concept.clone()).or_insert((0, usize::MAX));
             e.0 += w;
             e.1 = e.1.min(offset + m.start);
         }
     };
-    add(&p.title, 3, 0);
-    add(&p.summary, 1, 10_000);
-    add(&p.tags.join(". "), 2, 100_000);
+    add(kb.lexicon().find(&p.title), 3, 0);
+    add(kb.lexicon().find(&p.summary), 1, 10_000);
+    add(kb.lexicon().find_typed(&p.tags.join(". ")), 2, 100_000);
     if let Some(key) = &p.kb_ref {
         for c in kb.concepts() {
             if c.refs.iter().any(|r| r == key) {
@@ -231,7 +228,7 @@ pub fn facts_citing(kb: &KnowledgeBase, key: &str) -> Vec<CitingFact> {
             out.push(CitingFact {
                 id: f.id.clone(),
                 statement: f.atom.pretty(),
-                display: describe(kb, &f.atom),
+                display: render_fact(kb, &f.atom),
                 concepts: syms,
                 rule: false,
             });
@@ -253,42 +250,11 @@ pub fn facts_citing(kb: &KnowledgeBase, key: &str) -> Vec<CitingFact> {
                 } else {
                     format!("{} :- {}", r.head.pretty(), body.join(", "))
                 },
-                display: describe(kb, &r.head),
+                display: render_fact(kb, &r.head),
                 concepts: syms,
                 rule: true,
             });
         }
     }
     out
-}
-
-/// "implies(owf, prg)" → "One-way functions → Pseudorandom generators".
-fn describe(kb: &KnowledgeBase, t: &Term) -> String {
-    match t {
-        Term::App(f, args) if args.len() == 2 => {
-            let (a, b) = (kb.display(&args[0]), kb.display(&args[1]));
-            let rel = match f.as_ref() {
-                "implies" => "implies",
-                "implies_bb" => "implies (black-box)",
-                "bb_separated" => "has no black-box construction of",
-                "subset" => "is contained in",
-                "proper_subset" => "is strictly contained in",
-                "not_subset" => "is not contained in",
-                "equal" | "equivalent" => "is equivalent to",
-                "complement" => "has complement class",
-                "complete" => "is complete for",
-                "member" => "is a member of",
-                "joint_implies" => "jointly imply",
-                "barrier" => "is a barrier for",
-                "based_on" => "is based on",
-                "uses" => "uses",
-                "formalized" => "is formalized in",
-                "notion_implies" => "implies the notion",
-                "has_notion" => "achieves",
-                other => other,
-            };
-            format!("{a} {rel} {b}")
-        }
-        _ => kb.display(t),
-    }
 }

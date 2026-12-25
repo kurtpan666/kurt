@@ -8,15 +8,25 @@
 //!
 //! Loading also generates the facts `kind(C, K)`, `tagged(C, T)` and
 //! `in_world(C, W)` from concept metadata so that rules can refer to them.
+//!
+//! Every concept has a permanent ID besides its symbol (see [`ids`]), and
+//! `kb/ids.toml` registers every ID ever given (see [`register`]);
+//! [`KnowledgeBase::resolve`] finds a concept by whatever names it.
 
 pub mod advice;
+pub mod card;
 pub mod concepts;
+pub mod evidence;
+pub mod ids;
 pub mod lexicon;
 pub mod lint;
 pub mod maps;
 pub mod nl;
 pub mod reason;
 pub mod refs;
+pub mod register;
+pub mod resolve;
+pub mod verdict;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -27,10 +37,12 @@ use kurt_logic::{Annotations, Clause, ClauseKind, Diagnostic, EngineError, Limit
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 
-pub use advice::{AdviceTemplate, Severity};
-pub use concepts::{Concept, Kind, Refines};
+pub use advice::{AdviceTemplate, Severity, Words};
+pub use concepts::{Concept, Kind, Near, Refines, System};
 pub use lexicon::{AliasClash, Lexicon, Mention, normalize};
 pub use refs::{Link, Reference};
+pub use register::{Reason, Register, Retired};
+pub use resolve::{By, Resolution};
 
 #[derive(RustEmbed)]
 #[folder = "../../kb/"]
@@ -67,6 +79,8 @@ pub enum KbError {
     DuplicateConcept(String, String, String),
     #[error("concept id `{0}` in {1} is not a valid symbol")]
     BadConceptId(String, String),
+    #[error("the ID `{0}` is given to two concepts, `{1}` and `{2}`")]
+    DuplicateUid(String, String, String),
     #[error("reading {0}: {1}")]
     Io(String, String),
 }
@@ -78,6 +92,13 @@ pub struct KnowledgeBase {
     base: Arc<Model>,
     concepts: Vec<Concept>,
     concept_index: HashMap<String, usize>,
+    /// Concepts by their IDs, by the symbols they went by, and by their
+    /// entries in other systems, the same and the near.
+    uids: HashMap<String, usize>,
+    former: HashMap<String, usize>,
+    same_as: HashMap<(System, String), usize>,
+    close: HashMap<(System, String), Vec<usize>>,
+    register: Register,
     refs: BTreeMap<String, Reference>,
     advice: BTreeMap<String, AdviceTemplate>,
     profiles: BTreeMap<String, Profile>,
@@ -105,10 +126,12 @@ impl KnowledgeBase {
 
     /// Builds a knowledge base from explicit sources. Paths decide the role
     /// of each file: `*.kl` are rules, `refs.toml`, `advice.toml` and
-    /// `profiles.toml` are special, and any other `*.toml` holds concepts.
+    /// `profiles.toml` are special, `kb/ids.toml` is the register of concept
+    /// IDs, and any other `*.toml` holds concepts.
     pub fn from_sources(files: Vec<SourceFile>) -> Result<KnowledgeBase, KbError> {
         let mut concepts: Vec<Concept> = Vec::new();
         let mut concept_index: HashMap<String, usize> = HashMap::new();
+        let mut register = Register::default();
         let mut refs = BTreeMap::new();
         let mut advice = BTreeMap::new();
         let mut profiles = BTreeMap::new();
@@ -118,6 +141,8 @@ impl KnowledgeBase {
             let name = f.path.rsplit('/').next().unwrap_or(&f.path);
             if f.path.ends_with(".kl") {
                 program.add_file(&f.path, &f.text)?;
+            } else if f.path == "kb/ids.toml" {
+                register = toml::from_str(&f.text).map_err(|e| KbError::Toml(f.path.clone(), e.to_string()))?;
             } else if name == "refs.toml" {
                 let table: BTreeMap<String, Reference> =
                     toml::from_str(&f.text).map_err(|e| KbError::Toml(f.path.clone(), e.to_string()))?;
@@ -180,6 +205,34 @@ impl KnowledgeBase {
             }
         }
 
+        // IDs must name one concept each; the rest of what may be wrong with
+        // them is for the lint to say.
+        let mut uids: HashMap<String, usize> = HashMap::new();
+        let mut former: HashMap<String, usize> = HashMap::new();
+        let mut same_as: HashMap<(System, String), usize> = HashMap::new();
+        let mut close: HashMap<(System, String), Vec<usize>> = HashMap::new();
+        for (i, c) in concepts.iter().enumerate() {
+            if let Some(uid) = &c.uid
+                && ids::is_id(uid)
+                && let Some(prev) = uids.insert(uid.clone(), i)
+            {
+                return Err(KbError::DuplicateUid(uid.clone(), concepts[prev].id.clone(), c.id.clone()));
+            }
+            for w in &c.was {
+                if !concept_index.contains_key(w) {
+                    former.entry(w.clone()).or_insert(i);
+                }
+            }
+            for (&system, id) in &c.same_as {
+                same_as.entry((system, system.key(id))).or_insert(i);
+            }
+            for near in &c.close_to {
+                for (&system, id) in &near.ids {
+                    close.entry((system, system.key(id))).or_default().push(i);
+                }
+            }
+        }
+
         let theory = Arc::new(program.into_theory()?);
         let base = Arc::new(Model::saturate(Arc::clone(&theory), Limits::default())?);
         let (lexicon, alias_clashes) = Lexicon::build(&concepts);
@@ -189,6 +242,11 @@ impl KnowledgeBase {
             base,
             concepts,
             concept_index,
+            uids,
+            former,
+            same_as,
+            close,
+            register,
             refs,
             advice,
             profiles,
@@ -213,6 +271,81 @@ impl KnowledgeBase {
 
     pub fn concept(&self, id: &str) -> Option<&Concept> {
         self.concept_index.get(id).map(|&i| &self.concepts[i])
+    }
+
+    /// The concept with the ID `uid`, written in canonical form.
+    pub fn concept_by_uid(&self, uid: &str) -> Option<&Concept> {
+        self.uids.get(uid).map(|&i| &self.concepts[i])
+    }
+
+    /// The concept that went by the symbol `was` before.
+    pub fn concept_formerly(&self, was: &str) -> Option<&Concept> {
+        self.former.get(was).map(|&i| &self.concepts[i])
+    }
+
+    /// The concept that is the same as `id` of `system`.
+    pub fn same_as(&self, system: System, id: &str) -> Option<&Concept> {
+        self.same_as.get(&(system, system.key(id))).map(|&i| &self.concepts[i])
+    }
+
+    /// The concepts that `id` of `system` is near, but not the same as.
+    pub fn close_to(&self, system: System, id: &str) -> Vec<&Concept> {
+        let found = self.close.get(&(system, system.key(id)));
+        found.into_iter().flatten().map(|&i| &self.concepts[i]).collect()
+    }
+
+    /// The register of concept IDs.
+    pub fn register(&self) -> &Register {
+        &self.register
+    }
+
+    /// Whether `uid` is not to be given to a new concept: given before, or
+    /// the ID of a concept loaded now.
+    pub fn uid_taken(&self, uid: &str) -> bool {
+        self.register.given.contains_key(uid) || self.uids.contains_key(uid)
+    }
+
+    /// Concepts whose id, name, alias or acronym fits what was typed, best
+    /// first: the id or name itself, then an alias or acronym, then names
+    /// and words that begin with it, then names that contain it.
+    pub fn search_concepts(&self, typed: &str) -> Vec<&Concept> {
+        let needle = typed.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let mut found: Vec<(u32, &Concept)> = self
+            .concepts
+            .iter()
+            .filter_map(|c| {
+                let name = c.name.to_lowercase();
+                let mut score = if c.id == needle || name == needle {
+                    100
+                } else if name.starts_with(&needle) {
+                    70
+                } else if name.split([' ', '-', '(']).any(|w| w.starts_with(&needle)) {
+                    50
+                } else if name.contains(&needle) {
+                    30
+                } else {
+                    0
+                };
+                for form in c.aliases.iter().chain(c.acronyms.iter()).map(|a| a.to_lowercase()) {
+                    let s = if form == needle {
+                        95
+                    } else if form.starts_with(&needle) {
+                        60
+                    } else if needle.len() >= 3 && form.contains(&needle) {
+                        25
+                    } else {
+                        0
+                    };
+                    score = score.max(s);
+                }
+                (score > 0).then_some((score, c))
+            })
+            .collect();
+        found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.len().cmp(&b.1.name.len())));
+        found.into_iter().map(|(_, c)| c).collect()
     }
 
     /// The display name of a term: the concept name for concept symbols, the

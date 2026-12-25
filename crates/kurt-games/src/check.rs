@@ -7,7 +7,9 @@ use serde::Serialize;
 
 use crate::dsl::{Advantage, DslError, GameDecl, Justification, ProofSpec, Relation, parse_proofs};
 use crate::export;
-use crate::expr::{Assignment, Ast, Scope, eval_log2, parse, to_poly};
+use crate::expr::{Assignment, Ast, Scope, eval_log2, eval_signed, parse, to_poly};
+use crate::margins::{Margins, margins, problem_key};
+use crate::planted::{Planted, plant};
 use crate::poly::{Mono, Poly};
 use crate::rational::Q;
 
@@ -18,6 +20,9 @@ pub struct Step {
     pub justification: String,
     pub bound: String,
     pub comment: Option<String>,
+    /// The lemma behind the hop. Kurt adds up the bounds; it does not prove
+    /// this.
+    pub lemma: String,
     pub line: usize,
 }
 
@@ -76,6 +81,10 @@ pub struct Report {
     pub negligibility: Negligibility,
     pub claim: Option<ClaimCheck>,
     pub concrete: Option<ConcreteReport>,
+    /// The security level, when the proof prices its problems.
+    pub margins: Option<Margins>,
+    /// Whether the claim notices errors planted in the proof.
+    pub planted: Vec<Planted>,
     pub easycrypt: String,
     pub smtlib: Option<String>,
     pub warnings: Vec<String>,
@@ -128,6 +137,7 @@ pub fn check_proof(spec: &ProofSpec) -> Result<Report, DslError> {
     }
 
     let concrete = concrete(&analysis, &mut warnings);
+    let margins = margins(&analysis, &mut warnings);
 
     let steps = analysis
         .hop_bounds
@@ -140,6 +150,7 @@ pub fn check_proof(spec: &ProofSpec) -> Result<Report, DslError> {
                 justification: describe(&h.justification),
                 bound: b.to_string(),
                 comment: h.comment.clone(),
+                lemma: lemma(&h.from, &h.to, &h.justification),
                 line: h.line,
             }
         })
@@ -161,6 +172,8 @@ pub fn check_proof(spec: &ProofSpec) -> Result<Report, DslError> {
         negligibility,
         claim,
         concrete,
+        margins,
+        planted: plant(&analysis),
         easycrypt: export::easycrypt(&analysis),
         smtlib: analysis.claim.as_ref().and_then(|c| export::smtlib_claim(&analysis, c).ok()),
         warnings,
@@ -179,6 +192,27 @@ fn describe(j: &Justification) -> String {
         Justification::Bad { bound } => format!("identical until bad, Pr[bad] ≤ {bound}"),
         Justification::Statistical { bound } => format!("statistical distance ≤ {bound}"),
         Justification::Bound { bound } => format!("bounded by {bound}"),
+    }
+}
+
+fn lemma(from: &str, to: &str, j: &Justification) -> String {
+    match j {
+        Justification::Identical => format!("{from} and {to} give the adversary exactly the same view"),
+        Justification::Reduction { assumption, adversary, times: None } => {
+            format!("if the adversary tells {from} from {to} with advantage ε, {adversary} breaks {assumption} with ε")
+        }
+        Justification::Reduction { assumption, adversary, times: Some(t) } => {
+            format!(
+                "if the adversary tells {from} from {to} with advantage ε, {adversary} breaks {assumption} with ε/({t})"
+            )
+        }
+        Justification::Bad { bound } => {
+            format!("{from} and {to} agree until a bad event, and the event has probability at most {bound}")
+        }
+        Justification::Statistical { bound } => {
+            format!("no adversary, however powerful, tells {from} from {to} with more than {bound}")
+        }
+        Justification::Bound { bound } => format!("{from} and {to} differ by at most {bound}"),
     }
 }
 
@@ -452,23 +486,31 @@ fn concrete(a: &Analysis, warnings: &mut Vec<String>) -> Option<ConcreteReport> 
     let mut shown = Vec::new();
     for c in &a.spec.concrete {
         let target = c.target.trim();
-        if let Some(rest) = target.strip_prefix("Adv[") {
-            match eval_log2(&c.value, &asg) {
-                Ok(v) => {
-                    let key = rest.replacen(']', "", 1);
-                    asg.advs.insert(key, v);
-                }
-                Err(err) => warnings.push(format!("line {}: {err}", c.line)),
+        match eval_log2(&c.value, &asg) {
+            Ok(v) if target.starts_with("Adv[") => {
+                asg.advs.insert(problem_key(target), v);
             }
-        } else {
-            match eval_log2(&c.value, &asg) {
-                Ok(v) => {
-                    asg.vars.insert(target.to_string(), v.exp2());
-                }
-                Err(err) => warnings.push(format!("line {}: {err}", c.line)),
+            Ok(v) => {
+                asg.vars.insert(target.to_string(), v.exp2());
             }
+            Err(err) => warnings.push(format!("line {}: {err}", c.line)),
         }
         shown.push((target.to_string(), c.value.to_string()));
+    }
+    // A priced problem gives way at the rate of the work stated. Without a
+    // stated amount of work the level says what there is to say.
+    if !a.spec.prices.is_empty() {
+        let work = a.spec.work_vars.iter().filter_map(|v| asg.vars.get(v)).copied().fold(0.0, f64::max);
+        if work <= 0.0 {
+            return None;
+        }
+        for p in &a.spec.prices {
+            if let (false, Ok(price)) = (asg.advs.contains_key(&p.target), eval_signed(&p.value, &asg)) {
+                asg.advs.insert(p.target.clone(), work.log2() - price);
+            }
+        }
+    } else if a.spec.work_vars.iter().any(|v| !asg.vars.contains_key(v)) {
+        return None;
     }
     let eval = |p: &Poly, warnings: &mut Vec<String>| -> Option<(f64, Vec<(String, f64)>)> {
         let mut pos = Vec::new();

@@ -45,14 +45,13 @@ pub async fn analyze(State(s): State<Shared>, Json(b): Json<PdfBody>) -> ApiResu
             }
         };
         // The corpus record of the same paper, for what was reported about
-        // it (broken, fixed, superseded).
-        let title = out["analysis"]["title"].as_str().unwrap_or("").to_string();
-        let key = kurt_corpus::normalize::title_key(&title);
+        // it (broken, fixed, superseded): known from the download, or by
+        // its title; and what was reported about the works it cites.
         let corpus = {
             let c = s.corpus.read().map_err(ApiError::internal)?;
-            (key.len() >= 24)
-                .then(|| c.papers.iter().find(|p| kurt_corpus::normalize::title_key(&p.title) == key).cloned())
-                .flatten()
+            super::evidence::confront(&c, &mut out);
+            let title = out["analysis"]["title"].as_str().unwrap_or("");
+            s.downloads.id_of(&digest).and_then(|id| c.get(&id)).or_else(|| c.by_title(title)).map(super::corpus::shown)
         };
         out["path"] = json!(b.path);
         out["corpus"] = json!(corpus);

@@ -99,6 +99,30 @@ enum Fonts {
     }
 }
 
+enum Zoom { case larger, smaller, usual }
+
+/// How large sources and typeset pages are set, as a multiple of the usual
+/// size. The same for all documents, and kept.
+@MainActor
+enum TextSize {
+    static let changed = Notification.Name("KurtTextSizeChanged")
+    private static let steps: [Double] = [0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2, 2.5]
+    private(set) static var scale = steps.first { $0 == UserDefaults.standard.double(forKey: "textSize") } ?? 1
+
+    static func change(_ way: Zoom) {
+        let next: Double?
+        switch way {
+        case .larger: next = steps.first { $0 > scale }
+        case .smaller: next = steps.last { $0 < scale }
+        case .usual: next = 1
+        }
+        guard let next, next != scale else { return }
+        scale = next
+        UserDefaults.standard.set(next, forKey: "textSize")
+        NotificationCenter.default.post(name: changed, object: nil)
+    }
+}
+
 /// A small coloured label: `known`, `ruled out`, `open`, `p. 3`.
 struct Badge: View {
     let text: String
@@ -154,17 +178,23 @@ struct KurtMark: View {
     }
 }
 
-/// Text with the sub- and superscripts of a statement set as such.
-func scripted(_ s: String, size: CGFloat = 15) -> Text {
+/// Text with the sub- and superscripts of a statement set as such; with
+/// `prose`, those of a title, an abstract or a comment, and its links; with
+/// `names`, those of the names in what Kurt says.
+func scripted(_ s: String, size: CGFloat = 15, prose: Bool = false, names: Bool = false, font: @escaping (CGFloat) -> Font = { Fonts.serif($0) }) -> Text {
     func build(_ parts: [ScriptPart], level: Int) -> Text {
         parts.reduce(Text("")) { acc, p in
             switch p {
             case .text(let t):
-                return acc + Text(t).font(Fonts.serif(level == 0 ? size : size * 0.72))
+                return acc + Text(t).font(font(level == 0 ? size : size * 0.72))
             case .script(let sup, let body):
-                return acc + build(body, level: level + 1).baselineOffset(sup ? size * 0.38 : -size * 0.18)
+                return acc + build(body, level: level + 1).baselineOffset(sup ? size * 0.32 : -size * 0.13)
+            case .link(let words, let url):
+                var link = AttributedString(words)
+                link.link = url
+                return acc + Text(link).font(font(size))
             }
         }
     }
-    return build(scriptParts(s), level: 0)
+    return build(scriptParts(s, prose: prose, names: names), level: 0)
 }

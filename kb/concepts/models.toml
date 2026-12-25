@@ -2,6 +2,7 @@
 
 [[concept]]
 id = "rom"
+uid = "5J1XF7"
 name = "Random oracle model"
 kind = "model"
 aliases = ["random oracle model", "random-oracle model", "programmable random oracle"]
@@ -9,9 +10,12 @@ acronyms = ["ROM"]
 summary = "All parties, including the adversary, access a public truly random function; proofs may observe and program its answers. Uninstantiable in general (Canetti, Goldreich, Halevi), yet a widely used heuristic, e.g. for Fiat-Shamir and the BCS transformation."
 refs = ["BR93", "CGH04"]
 tags = ["idealized"]
+same_as = { math2 = "5K6G0G0F9P" }
+close_to = [{ wikidata = "Q228184", wikipedia = "Random oracle", note = "The random oracle itself, where the model is described too." }]
 
 [[concept]]
 id = "qrom"
+uid = "5KMCHB"
 name = "Quantum random oracle model"
 kind = "model"
 aliases = ["quantum random oracle model", "quantum random-oracle model"]
@@ -22,6 +26,7 @@ tags = ["idealized", "quantum"]
 
 [[concept]]
 id = "ggm"
+uid = "9FFTCF"
 name = "Generic group model"
 kind = "model"
 aliases = ["generic group model", "generic-group model", "generic bilinear group model"]
@@ -32,6 +37,7 @@ tags = ["idealized"]
 
 [[concept]]
 id = "agm"
+uid = "1Y90QZ"
 name = "Algebraic group model"
 kind = "model"
 aliases = ["algebraic group model", "algebraic adversary", "algebraic adversaries"]
@@ -42,6 +48,7 @@ tags = ["idealized"]
 
 [[concept]]
 id = "icm"
+uid = "77SXV4"
 name = "Ideal cipher model"
 kind = "model"
 aliases = ["ideal cipher model", "ideal-cipher model", "ideal permutation model", "random permutation model"]
@@ -52,6 +59,7 @@ tags = ["idealized"]
 
 [[concept]]
 id = "crs_model"
+uid = "7RCHEN"
 name = "Common reference string model"
 kind = "model"
 aliases = ["common reference string", "common random string", "CRS model", "structured reference string", "trusted setup", "powers of tau", "updatable SRS", "universal SRS"]
@@ -62,6 +70,7 @@ tags = ["setup"]
 
 [[concept]]
 id = "standard_model"
+uid = "8JN1ZK"
 name = "Standard model"
 kind = "model"
 aliases = ["standard model", "plain model", "without random oracles"]
@@ -71,6 +80,7 @@ tags = []
 
 [[concept]]
 id = "uc"
+uid = "6KVVQ0"
 name = "Universal composability"
 kind = "model"
 aliases = ["universal composability", "universally composable", "UC framework", "UC-secure", "UC security"]
@@ -81,6 +91,7 @@ tags = ["composition"]
 
 [[concept]]
 id = "arom"
+uid = "7KWJQ5"
 name = "Arithmetized / low-degree random oracle models"
 kind = "model"
 aliases = ["arithmetized random oracle model", "low-degree random oracle", "low-degree random oracle model", "relativized SNARK", "relativized SNARKs"]

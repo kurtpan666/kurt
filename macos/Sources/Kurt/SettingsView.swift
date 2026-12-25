@@ -2,8 +2,8 @@ import AppKit
 import KurtKit
 import SwiftUI
 
-/// Kurt's settings: where it keeps its data, the corpus it syncs, and the
-/// tools it found on this Mac.
+/// Kurt's settings: where it keeps its data, the site its papers come
+/// from, the tools it found on this Mac, and what Claude may do for it.
 struct SettingsView: View {
     var body: some View {
         TabView {
@@ -11,13 +11,20 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
             ToolsSettings()
                 .tabItem { Label("Tools", systemImage: "hammer") }
+            ClaudeSettings()
+                .tabItem { Label("Claude", systemImage: "sparkles") }
         }
-        .frame(width: 560, height: 440)
+        .frame(width: 560, height: 480)
     }
 }
 
 private struct GeneralSettings: View {
     @AppStorage("corpusURL") private var corpusURL = ""
+    @AppStorage("syncPapers") private var syncPapers = true
+    @State private var forgotten = false
+
+    /// The library is the same in every window; any of them can tell.
+    private var papers: PapersModel? { Launcher.shared.workspaces.values.first { $0.engine != nil }?.papers }
 
     var body: some View {
         Form {
@@ -32,13 +39,27 @@ private struct GeneralSettings: View {
                         Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([Engine.defaultDataDirectory]) }
                     }
                 }
-                Text("Builds, analysis caches and the paper corpus live here, so that your folders stay as they are. The `kurt` command uses the same place.")
+                Text("Builds, analysis caches and the library of papers live here, so that your folders stay as they are. The `kurt` command uses the same place.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Section("Corpus") {
-                TextField("Paper site", text: $corpusURL, prompt: Text("https://news.snark.express"))
-                Text("The site synced by Document › Sync the Corpus. Takes effect in new windows.")
+            Section("Papers") {
+                TextField("Site", text: $corpusURL, prompt: Text("https://news.snark.express"))
+                Toggle("Look for new papers automatically", isOn: $syncPapers)
+                if let papers {
+                    LabeledContent("\(papers.count.formatted()) papers") { SyncButton(papers: papers) }
+                }
+                Text("Kurt asks the site for its list of papers when it is opened, at most every six hours, and for the comments on a paper when you open its page. It sends nothing about you or your files. Another site takes effect in new windows.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                LabeledContent("Sites visited for papers") {
+                    Button("Forget Them") {
+                        PaperBrowser.forgetSites()
+                        forgotten = true
+                    }
+                    .disabled(forgotten)
+                }
+                Text("Some sites, such as ePrint, give papers to a person in a browser but not to a program. Kurt shows them in a window of its own, and like a browser remembers that they have seen you.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -18,5 +18,8 @@ proof prf_encryption_ind_cpa {
   advantage = 2 * |Pr[G0] - 1/2|
   claim 2*Adv[PRF](B) + q^2/2^n
 
-  concrete q = 2^32, n = 128, Adv[PRF] = 2^-100
+  # The attacker cannot buy encryption queries with computing time, so the
+  # collision term is an online error and not part of the level.
+  concrete q = 2^32, n = 128
+  price PRF = 128
 }

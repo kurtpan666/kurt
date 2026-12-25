@@ -56,6 +56,25 @@ final class EngineTests: XCTestCase {
             XCTAssertEqual(e.status, 400)
             XCTAssertNotNil(e.body["line"].int)
         }
+
+        // A name can be respelled, also where `A.tex` and `a.tex` are one file.
+        _ = try await engine.post("/api/fs/rename", ["from": "notes/a.tex", "to": "notes/A.tex"])
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.appendingPathComponent("papers/notes").path)
+        XCTAssertEqual(names, ["A.tex"])
+
+        // A PDF the person got in the browser window is named by its address.
+        let pdf = Data("%PDF-1.5 as far as it goes".utf8)
+        let paper = ["url": "https://eprint.iacr.org/2016/9260.pdf"]
+        let kept = try await engine.post("/api/fs/received", data: pdf, query: paper)
+        XCTAssertEqual(kept["path"].string, "papers/ePrint 2016-9260.pdf")
+        let file = try await engine.read("papers/ePrint 2016-9260.pdf")
+        XCTAssertEqual(file.data, pdf)
+        do {
+            _ = try await engine.post("/api/fs/received", data: Data("<html>".utf8), query: paper)
+            XCTFail("a page is not a paper")
+        } catch let e as EngineError {
+            XCTAssertGreaterThanOrEqual(e.status, 400)
+        }
     }
 
     func testThePathOfTheLoginShellIsMerged() {

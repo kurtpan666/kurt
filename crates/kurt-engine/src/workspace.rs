@@ -6,8 +6,10 @@
 //! it was: something that fits under Git and that other tools can use.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::UNIX_EPOCH;
 
+use kurt_tex::encoding::{self, Encoding};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -137,9 +139,7 @@ impl Workspace {
     }
 
     pub fn read_text(&self, rel: &str) -> Option<String> {
-        let p = self.resolve(rel).ok()?;
-        let bytes = std::fs::read(p).ok()?;
-        Some(String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+        encoding::read(&self.resolve(rel).ok()?).ok()
     }
 
     /// Every file and directory, depth first, directories before files.
@@ -215,19 +215,11 @@ impl Workspace {
             .trim_matches(['.', ' '])
             .to_string();
         let name = if name.is_empty() { "untitled".to_string() } else { name };
-        let (stem, ext) = match name.rsplit_once('.') {
-            Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-            _ => (name.clone(), String::new()),
-        };
         let dir = clean(dir)?;
-        for n in 1..1000 {
-            let candidate = if n == 1 { name.clone() } else { format!("{stem} {n}{ext}") };
-            let rel = if dir.is_empty() { candidate } else { format!("{dir}/{candidate}") };
-            if !self.resolve(&rel)?.exists() {
-                return Ok(rel);
-            }
-        }
-        Err(ApiError::Internal("no free file name".into()))
+        let abs = self.resolve(&dir)?;
+        let free = first_free(&name, |n| abs.join(n).exists())
+            .ok_or_else(|| ApiError::Internal("no free file name".into()))?;
+        Ok(if dir.is_empty() { free } else { format!("{dir}/{free}") })
     }
 
     /// Where the build of the document rooted at `root_rel` goes.
@@ -287,6 +279,82 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     } else {
         std::fs::copy(from, to).map(|_| ())
     }
+}
+
+/// `name`, or the first of `name 2.ext`, `name 3.ext`... that is not taken.
+pub fn first_free(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
+        _ => (name, String::new()),
+    };
+    let numbered = (2..1000).map(|n| format!("{stem} {n}{ext}"));
+    std::iter::once(name.to_string()).chain(numbered).find(|n| !taken(n))
+}
+
+/// The turn to write. It is taken before a file is read that is to be
+/// written again, so that nothing written through Kurt gets lost in between.
+#[derive(Debug)]
+pub struct Turn {
+    _held: MutexGuard<'static, ()>,
+}
+
+pub fn turn() -> Turn {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    Turn { _held: ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner) }
+}
+
+impl Turn {
+    /// Writes a file and says which version it is now.
+    pub fn write(&self, abs: &Path, bytes: &[u8]) -> std::io::Result<String> {
+        write(abs, bytes)
+    }
+
+    /// Writes a text in the encoding its file has. A character that this one
+    /// lacks makes the file UTF-8.
+    pub fn write_text(&self, abs: &Path, text: &str, e: Encoding) -> std::io::Result<Written> {
+        match encoding::encode(text, e) {
+            Ok(bytes) => Ok(Written { version: write(abs, &bytes)?, encoding: e.name(), lacked: None }),
+            Err(c) => {
+                let version = write(abs, text.as_bytes())?;
+                Ok(Written { version, encoding: Encoding::Utf8.name(), lacked: Some(c) })
+            }
+        }
+    }
+}
+
+/// A text as it is on disk now.
+#[derive(Clone, Debug, Serialize)]
+pub struct Written {
+    pub version: String,
+    pub encoding: &'static str,
+    /// The character that made the file change its encoding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lacked: Option<char>,
+}
+
+/// Writes beside the file and renames, so that a crash never leaves half of
+/// it. A link stays a link: what it leads to is written, as when a `.bib`
+/// file is shared by several papers.
+fn write(abs: &Path, bytes: &[u8]) -> std::io::Result<String> {
+    if let Some(parent) = abs.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let abs = &abs.canonicalize().unwrap_or_else(|_| abs.to_path_buf());
+    let name = abs.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = abs.with_file_name(format!(".{name}.{}.kurt-tmp", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+    // Starting from a copy keeps the permissions and, on a Mac, the tags and
+    // comments of the Finder. A file that is protected stays as it is.
+    let copied = if abs.is_file() { std::fs::copy(abs, &tmp).map(|_| ()) } else { Ok(()) };
+    let put = || {
+        std::fs::write(&tmp, bytes)?;
+        let version = version_of(&std::fs::metadata(&tmp)?);
+        std::fs::rename(&tmp, abs)?;
+        Ok(version)
+    };
+    copied.and_then(|()| put()).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -455,6 +523,28 @@ mod tests {
         assert!(clean("a/../../x").is_err());
         assert!(clean("a\\b").is_err());
         assert_eq!(clean("/etc/passwd").unwrap(), "etc/passwd");
+    }
+
+    #[test]
+    fn a_file_is_replaced_and_nothing_around_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, linked) = (dir.path().join("shared/refs.bib"), dir.path().join("paper/refs.bib"));
+        turn().write(&file, b"one").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |m| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+            mode(0o664);
+            std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink("../shared/refs.bib", &linked).unwrap();
+            turn().write(&linked, b"two").unwrap();
+            assert!(std::fs::symlink_metadata(&linked).unwrap().is_symlink());
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o664);
+        }
+        #[cfg(not(unix))]
+        turn().write(&file, b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1, "no temporary file stays");
     }
 
     #[test]

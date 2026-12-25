@@ -26,11 +26,23 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
         webView.uiDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         webView.allowsMagnification = true
+        resize()
+        NotificationCenter.default.addObserver(self, selector: #selector(resize), name: TextSize.changed, object: nil)
         if let dir = PreviewController.resources {
             webView.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
         } else {
             webView.loadHTMLString("<p style='font:13px -apple-system;color:#888;padding:30px'>The typeset preview is missing from this build (Resources/Preview).</p>", baseURL: nil)
         }
+    }
+
+    @objc private func resize() { webView.pageZoom = TextSize.scale }
+
+    /// Where something on the page is in its view. The page is flipped
+    /// against that, and counts in points of its own.
+    func box(_ m: JSON) -> NSRect {
+        let k = Double(webView.pageZoom)
+        let r = NSRect(x: (m["x"].double ?? 0) * k, y: (m["y"].double ?? 0) * k, width: (m["w"].double ?? 1) * k, height: (m["h"].double ?? 1) * k)
+        return webView.isFlipped ? r : NSRect(x: r.minX, y: webView.bounds.height - r.maxY, width: r.width, height: r.height)
     }
 
     static var resources: URL? {
@@ -53,6 +65,8 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
     }
 
     func sync(line: Int, force: Bool = false) { call("sync", [.number(Double(line)), .bool(force)]) }
+    /// Goes back to what was read.
+    func turn(to line: Int, part: Double) { call("turn", [.number(Double(line)), .number(part)]) }
     func badges(_ list: JSON) { call("badges", [list]) }
     func lexicon(_ lex: JSON) { call("lexicon", [lex]) }
 
@@ -68,17 +82,20 @@ final class PreviewController: NSObject, WKScriptMessageHandler, WKNavigationDel
         onMessage?(m)
     }
 
-    /// Links in the page open in the browser, not in the pane.
+    /// Links in the page open in the browser, not in the pane; links to
+    /// concepts open their pages here.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+        guard navigationAction.navigationType == .linkActivated else { return .allow }
+        if let c = Address.concept(navigationAction.request.url) {
+            Launcher.shared.openConcept(c)
+        } else if let url = Address.web(navigationAction.request.url) {
             NSWorkspace.shared.open(url)
-            return .cancel
         }
-        return .allow
+        return .cancel
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url { NSWorkspace.shared.open(url) }
+        if let url = Address.web(navigationAction.request.url) { NSWorkspace.shared.open(url) }
         return nil
     }
 }

@@ -165,6 +165,33 @@ tfnp_hard(B) :- tfnp_hard(A), subset(A, B).
 @cite("AKS04") member(primes, p).
 @cite("SV03") member(statistical_difference, szk).
 @cite("SV03") complete(statistical_difference, szk).
+@cite("vEB81") @note("Deciding whether a lattice point lies within a given distance of the target.") complete(cvp, np).
+
+% ------------------------------------------------------ results checked by machine
+% Complexity theory carried out in proof assistants, as surveyed by Harfi and
+% Shafei. A reduction checked correct is not yet checked to run in polynomial
+% time: each note says whether its running time was checked too.
+@cite("GC04", "HS26")
+@note("The Cook-Levin theorem for nondeterministic Turing machines. The cost of the translation is bounded by separate functions, outside the machine model, so polynomial-time reducibility is not checked as a whole.")
+formalized(sat, acl2).
+@cite("GK21", "HS26")
+@note("The Cook-Levin theorem, running times included, in the weak call-by-value λ-calculus L with Turing machines in between: by its authors' account the first such theorem checked with its running times in a reasonable model and without extra axioms.")
+formalized(sat, coq).
+@cite("Bal23", "HS26")
+@note("The Cook-Levin theorem on deterministic multi-tape Turing machines, running times included, following Arora and Barak.")
+formalized(sat, isabelle).
+@cite("SG26", "HS26")
+@note("The Cook-Levin theorem in a machine-free form, through descriptive complexity: classes are defined by logics, hardness by first-order reductions.")
+formalized(sat, lean).
+@cite("KN23", "HS26")
+@note("The reductions that make exact CVP, and exact SVP in the ℓ∞ norm, NP-hard are checked correct, which corrected errors in earlier proofs; their running time is analysed on paper only.")
+formalized(cvp, isabelle).
+@cite("SG26", "HS26")
+@note("NL = coNL, proved inside the logic that captures NL rather than by simulating machines.")
+formalized(nl, lean).
+@cite("Sch26", "HS26")
+@note("Polynomial-size circuits and polynomial time with polynomial advice define the same class: what lets a definition of security against non-uniform adversaries speak of either.")
+formalized(ppoly, lean).
 
 % ------------------------------------------------------------ conditional collapses
 @id(p_eq_np_collapse) @cite("Sto76")

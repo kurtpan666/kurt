@@ -20,7 +20,7 @@
 }
 
 * { box-sizing: border-box; }
-html { background: var(--paper-2); }
+html { background: var(--paper-2); overflow-anchor: none; }
 body { margin: 0; padding: 28px 24px 30vh; color: var(--ink); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 .paper { max-width: 720px; margin: 0 auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 3px; box-shadow: var(--shadow-1); padding: 56px 64px 72px; font: 16.5px/1.52 var(--tex); color: var(--ink); text-align: justify; hyphens: auto; }
 .paper .blk { border-radius: 3px; transition: background .5s; margin-left: -10px; padding-left: 10px; margin-right: -10px; padding-right: 10px; }
@@ -53,8 +53,8 @@ body { margin: 0; padding: 28px 24px 30vh; color: var(--ink); font: 14px/1.5 var
 .paper .katex-display { margin: 0; }
 .paper ul, .paper ol { margin: .5em 0; padding-left: 2em; }
 .paper li { margin: .15em 0; }
-.paper a.ref, .paper a.cite { color: var(--accent); text-decoration: none; }
-.paper a.ref:hover, .paper a.cite:hover { text-decoration: underline; }
+.paper a.ref, .paper a.cite, .paper a.file { color: var(--accent); text-decoration: none; cursor: pointer; }
+.paper a.ref:hover, .paper a.cite:hover, .paper a.file:hover { text-decoration: underline; }
 .paper .missing { color: var(--bad); }
 .paper .sc { font-variant: small-caps; }
 .paper .sf { font-family: var(--sans); font-size: .92em; }
@@ -63,8 +63,9 @@ body { margin: 0; padding: 28px 24px 30vh; color: var(--ink); font: 14px/1.5 var
 .paper pre { background: var(--paper-2); padding: 10px 12px; border-radius: 6px; overflow: auto; text-align: left; }
 .paper .bib h2 { margin-top: 1.6em; }
 .paper .bib ul { list-style: none; padding: 0; font-size: .92em; text-align: left; }
-.paper .bib li { padding-left: 4.6em; text-indent: -4.6em; margin: .35em 0; }
-.paper .bibkey { display: inline-block; min-width: 4.2em; text-indent: 0; }
+.paper .bib ul { --indent: calc(var(--w, 7) * .58em + .5em); }
+.paper .bib li { padding-left: var(--indent); text-indent: calc(-1 * var(--indent)); margin: .35em 0; }
+.paper .bibkey { display: inline-block; min-width: var(--indent); text-indent: 0; }
 .paper figure { margin: 1.2em 0; text-align: center; }
 .paper figcaption { font-size: .92em; margin-top: .5em; }
 .paper img { max-width: 100%; }

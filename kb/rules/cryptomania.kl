@@ -24,6 +24,35 @@ implies_bb(pke_cca, pke).
 implies_bb(fhe, leveled_fhe).
 
 @status(definition) @cite("BV11")
+implies_bb(leveled_fhe, ahe).
+
+@status(definition) @cite("Pai99")
+implies_bb(ahe, pke).
+
+@cite("KO97", "IKO05")
+@note("Written for quadratic residues, but all it takes is that ciphertexts add up.")
+implies_bb(ahe, pir).
+
+@cite("IKO05")
+implies_bb(ahe, crhf).
+
+@cite("BFO08")
+@note("For messages each of which is hard to guess, even given those before it.")
+implies_bb(lossy_tdf, det_pke).
+
+@status(definition) @cite("BBO07")
+deterministic(det_pke).
+
+@status(definition) @cite("Gen09")
+homomorphic(fhe, full).
+
+@status(definition) @cite("Pai99")
+homomorphic(ahe, additive).
+
+@status(definition) @cite("BV11")
+homomorphic(leveled_fhe, bounded).
+
+@status(definition) @cite("BV11")
 @note("Homomorphic encryption is in particular public-key encryption.")
 implies_bb(leveled_fhe, pke).
 
@@ -57,11 +86,23 @@ implies_bb(etdp, nizk_np).
 @note("Oblivious transfer is complete for secure computation.")
 implies_bb(ot, mpc).
 
+@status(definition) @cite("Kil88")
+@note("Oblivious transfer is itself a function of the inputs of two parties.")
+implies_bb(mpc, ot).
+
 @cite("IL89")
 implies_bb(ot, owf).
 
+@cite("IKO05")
+@note("Hash the database to the server's answer, which is shorter.")
+implies_bb(pir, crhf).
+
 @cite("DMO00")
 implies_bb(pir, ot).
+
+@cite("KO97", "BV11")
+@note("The server looks up the entry under encryption.")
+implies_bb(leveled_fhe, pir).
 
 @cite("PW08")
 implies_bb(lossy_tdf, pke_cca).
@@ -79,6 +120,10 @@ implies_bb(ibe, pke_cca).
 @cite("NY90", "DDN00")
 @note("Double encryption with a (simulation-sound) NIZK proof of consistency.")
 joint_implies(and(pke, nizk_np), pke_cca).
+
+@cite("FO99", "HHK17")
+@note("The Fujisaki-Okamoto transform, proven in the random oracle model.")
+joint_implies(and(pke, random_oracle), pke_cca).
 
 @cite("Gen09", "BV11")
 @note("Bootstrapping a leveled scheme under a circular-security assumption.")
@@ -102,6 +147,13 @@ bb_separated(ot, tdp).
 @cite("GMR01")
 @note("Strengthens the previous result from permutations to injective trapdoor functions.")
 bb_separated(pke, tdf).
+
+@cite("BPRVW08")
+@note("A short public parameter would stand for exponentially many public keys. Constructions from CDH and factoring get around it by using the group itself.")
+bb_separated(tdp, ibe).
+
+@cite("BPRVW08")
+bb_separated(pke_cca, ibe).
 
 % ---------------------------------------------------------------- obfuscation
 @cite("SW14")

@@ -30,12 +30,34 @@
 	<array>
 		<string>arm64</string>
 	</array>
+	<!-- Papers are also got from home pages without TLS: in the window that
+	     shows such a page to a person, as in any browser. Everything else
+	     keeps to App Transport Security. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Kurt Pan. MIT License.</string>
+	<!-- Links to concepts: kurt://concept/7VZBEH shows the concept's page. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>expert.kurt.Kurt.concept</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>kurt</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
