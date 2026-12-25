@@ -281,6 +281,13 @@ pub fn proof(o: &mut Page, p: &reason::Proof, indent: &str) {
     if !p.citations.is_empty() {
         say!(o, "{indent}  sources: {}", p.citations.join(", "));
     }
+    // The fine print of a fact, which its bare atom loses: "running time
+    // analysed on paper only". Rules are named in the derivation already.
+    for (i, step) in p.steps.iter().enumerate().filter(|(_, s)| s.by == "axiom") {
+        if let Some(note) = &step.note {
+            say!(o, "{indent}  note on step {i}: {note}");
+        }
+    }
 }
 
 /// The hypotheses given with `--assume`, in words or as atoms.

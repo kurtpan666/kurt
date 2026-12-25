@@ -131,6 +131,15 @@ refs = ["BBS24", "Loc16"]
 tags = ["proof-assistant"]
 
 [[concept]]
+id = "acl2"
+name = "ACL2"
+kind = "tool"
+aliases = ["ACL2", "A Computational Logic for Applicative Common Lisp"]
+summary = "Theorem prover for a first-order logic of total functions in applicative Common Lisp, much used to verify hardware, and the home of an early mechanised proof of the Cook-Levin theorem."
+refs = ["KMM00"]
+tags = ["proof-assistant"]
+
+[[concept]]
 id = "fstar"
 name = "F*"
 kind = "tool"

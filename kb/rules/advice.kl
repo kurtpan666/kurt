@@ -118,8 +118,20 @@ advise(barrier(B, Q)) :- targets_question(Q), barrier(B, Q).
 @id(adv_circumvent) @status(heuristic)
 advise(circumvention(B, Q, How)) :- targets_question(Q), circumvented_by(B, Q, How).
 
+% Only for what a paper in cryptography builds: that SAT is NP-complete has
+% been checked by machine too, but a paper that mentions SAT is no attempt
+% at formalising it.
 @id(adv_formalized) @status(heuristic)
-advise(reuse_formalization(C, T)) :- mentions(C), formalized(C, T).
+advise(reuse_formalization(C, T)) :- mentions(C), formalized(C, T), kind(C, construction).
+
+@id(adv_formalized_primitive) @status(heuristic)
+advise(reuse_formalization(C, T)) :- mentions(C), formalized(C, T), kind(C, primitive).
+
+@id(adv_formalized_protocol) @status(heuristic)
+advise(reuse_formalization(C, T)) :- mentions(C), formalized(C, T), kind(C, protocol).
+
+@id(adv_formalized_technique) @status(heuristic)
+advise(reuse_formalization(C, T)) :- mentions(C), formalized(C, T), kind(C, technique).
 
 @id(adv_uc_setup) @status(heuristic) @cite("CF01", "CKL03")
 advise(uc_needs_setup) :- uses_model(uc), targets(commitment).

@@ -529,6 +529,16 @@ refs = ["Coo71", "Lev73"]
 tags = ["complexity", "np-complete"]
 
 [[concept]]
+id = "cvp"
+name = "Closest vector problem"
+kind = "problem"
+aliases = ["closest vector problem", "closest-vector problem"]
+acronyms = ["CVP"]
+summary = "Given a lattice basis and a target point, find a lattice point closest to the target. NP-hard to solve exactly (van Emde Boas) and to approximate within any constant factor; the approximate lattice problems on which lattice-based cryptography rests are believed hard, not known to be NP-hard."
+refs = ["vEB81", "ABSS97"]
+tags = ["complexity", "lattices"]
+
+[[concept]]
 id = "graph_isomorphism"
 name = "Graph isomorphism"
 kind = "problem"

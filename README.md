@@ -38,7 +38,7 @@ What you type is saved as you go, in the encoding the file has. When another pro
 
 ![A proof by a sequence of games, with its bounds added up](docs/games.jpg)
 
-**The atlas.** The knowledge base (about 330 concepts, 1,750 facts, 150 rules and 300 references on primitives, assumptions, constructions, security notions and complexity classes) is one map. Height carries meaning: what is higher yields what is lower. Click a concept to see what it yields, follows from, rests on and is separated from, each with its publications; shift-click a second to see what is known between the two, with the derivation drawn on the map. Assume something ("P = NP", "LWE is easy") and watch what follows, which schemes lose their proof, which classes collapse, and which of Impagliazzo's worlds remain. For a primitive, Kurt lists the questions it cannot decide: leads for research rather than theorems.
+**The atlas.** The knowledge base (about 330 concepts, 1,750 facts, 150 rules and 300 references on primitives, assumptions, constructions, security notions and complexity classes) is one map. Height carries meaning: what is higher yields what is lower. Click a concept to see what it yields, follows from, rests on and is separated from, each with its publications; shift-click a second to see what is known between the two, with the derivation drawn on the map. Assume something ("P = NP", "LWE is easy") and watch what follows, which schemes lose their proof, which classes collapse, and which of Impagliazzo's worlds remain. For a primitive, Kurt lists the questions it cannot decide: leads for research rather than theorems. It also records what has been checked by machine and where, from ElGamal in EasyCrypt to the Cook-Levin theorem in ACL2, Coq, Isabelle and Lean and the NP-hardness of exact CVP in Isabelle, and says when a proof assistant checked that a reduction is correct but not that it runs in polynomial time.
 
 ![The atlas, focused on public-key encryption](docs/atlas.jpg)
 
@@ -180,7 +180,7 @@ Kurt 能說明一個證明是怎麼搭起來的；它為什麼行得通，可以
 
 以 game 序列寫成的證明會被讀成 `.hop` 檔。Kurt 精確加總各步的界，告訴你是否被定理宣稱的界涵蓋；寫明各假設的工作量與代價之後，還會算出安全強度有多少位元、由哪一項決定、要怎麼調整才達得到目標。它會列出仍須親手證明的部分，並在證明裡故意埋進錯誤，確認檢查真的抓得出來。
 
-圖譜把整個知識庫畫成一張圖，高度有意義：上方的對象可以推出下方的對象。點一個概念，就能看到它能推出什麼、由什麼推出、倚賴什麼、與什麼有分離結果，各附出處；按住 Shift 再點另一個，會顯示兩者之間已知的關係與推導路徑。加入假設（例如「P = NP」、「LWE is easy」）後，可以看到哪些東西隨之成立、哪些複雜性類崩塌、Impagliazzo 的哪些世界還留著；對於原語，Kurt 也會列出知識庫無法判定的問題，作為研究線索。EasyCrypt、ProVerif、Tamarin、Coq、Lean、Isabelle、Z3 等工具的檔案會交給本機已安裝的工具檢查，結果標在對應的行上；Alice-Bob 協議描述會畫成訊息圖並編譯成 ProVerif、Tamarin 與 Verifpal 模型。
+圖譜把整個知識庫畫成一張圖，高度有意義：上方的對象可以推出下方的對象。點一個概念，就能看到它能推出什麼、由什麼推出、倚賴什麼、與什麼有分離結果，各附出處；按住 Shift 再點另一個，會顯示兩者之間已知的關係與推導路徑。加入假設（例如「P = NP」、「LWE is easy」）後，可以看到哪些東西隨之成立、哪些複雜性類崩塌、Impagliazzo 的哪些世界還留著；對於原語，Kurt 也會列出知識庫無法判定的問題，作為研究線索。知識庫也記下哪些結果已經在哪個證明助理裡被機器驗證過，從 EasyCrypt 裡的 ElGamal，到 ACL2、Coq、Isabelle 與 Lean 裡的 Cook-Levin 定理，以及 Isabelle 裡精確 CVP 的 NP 困難性，並註明哪些只驗證了歸約的正確性、沒有驗證它在多項式時間內跑完。EasyCrypt、ProVerif、Tamarin、Coq、Lean、Isabelle、Z3 等工具的檔案會交給本機已安裝的工具檢查，結果標在對應的行上；Alice-Bob 協議描述會畫成訊息圖並編譯成 ProVerif、Tamarin 與 Verifpal 模型。
 
 下載後把 Kurt 拖進「應用程式」，用「檔案 › 打開」選一個放論文的資料夾即可，讀論文、提問與即時排版都不需要另外安裝東西。要自己建置，執行 `macos/scripts/build-app.sh`。Kurt 只會寫入你編輯的檔案，編譯產物、快取、論文庫與回收桶都放在自己的資料目錄。
 

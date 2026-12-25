@@ -1455,6 +1455,69 @@ title = "On Total Functions, Existence Theorems and Computational Complexity"
 venue = "Theoretical Computer Science 81(2)"
 year = 1991
 
+[vEB81]
+authors = ["Peter van Emde Boas"]
+title = "Another NP-Complete Partition Problem and the Complexity of Computing Short Vectors in a Lattice"
+venue = "Technical Report 81-04, Mathematisch Instituut, Universiteit van Amsterdam"
+year = 1981
+
+[ABSS97]
+authors = ["Sanjeev Arora", "László Babai", "Jacques Stern", "Z. Sweedyk"]
+title = "The Hardness of Approximate Optima in Lattices, Codes, and Systems of Linear Equations"
+venue = "Journal of Computer and System Sciences 54(2)"
+year = 1997
+
+# ------------------------------------------- machine-checked complexity theory
+[KMM00]
+authors = ["Matt Kaufmann", "Panagiotis Manolios", "J Strother Moore"]
+title = "Computer-Aided Reasoning: An Approach"
+venue = "Kluwer Academic Publishers"
+year = 2000
+
+[GC04]
+authors = ["Ruben Gamboa", "John Cowles"]
+title = "A Mechanical Proof of the Cook-Levin Theorem"
+venue = "TPHOLs 2004"
+year = 2004
+
+[GK21]
+authors = ["Lennard Gäher", "Fabian Kunze"]
+title = "Mechanising Complexity Theory: The Cook-Levin Theorem in Coq"
+venue = "ITP 2021"
+year = 2021
+
+[Bal23]
+authors = ["Frank J. Balbach"]
+title = "The Cook-Levin Theorem"
+venue = "Archive of Formal Proofs"
+year = 2023
+
+[KN23]
+authors = ["Katharina Kreuzer", "Tobias Nipkow"]
+title = "Verification of NP-Hardness Reduction Functions for Exact Lattice Problems"
+venue = "CADE 2023"
+year = 2023
+
+[SG26]
+authors = ["Pierre Senellart", "Anton Gnatenko"]
+title = "Descriptive Complexity in Lean: Completeness by First-Order Reductions"
+venue = "arXiv preprint"
+year = 2026
+arxiv = "2609.18261"
+
+[Sch26]
+authors = ["S. Schlesinger"]
+title = "Complexitylib V1"
+venue = "Lean 4 software library"
+year = 2026
+
+[HS26]
+authors = ["Setareh Harfi", "Hadi Shafei"]
+title = "Formalising Computability and Complexity Theory in Interactive Theorem Provers: Models, Methods, and Emerging Directions"
+venue = "arXiv preprint"
+year = 2026
+arxiv = "2612.18470"
+
 # --------------------------------------------------- computer-aided cryptography
 [BGHZ11]
 authors = ["Gilles Barthe", "Benjamin Grégoire", "Sylvain Heraud", "Santiago Zanella-Béguelin"]
