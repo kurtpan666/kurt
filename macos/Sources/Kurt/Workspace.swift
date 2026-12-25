@@ -100,8 +100,8 @@ protocol DocumentCommands: AnyObject {
     func save()
     /// Shows the field to search it, if there is something to search.
     func find(replacing: Bool) -> Bool
-    /// Goes to the next place that was looked for, or back to the one before.
-    /// Whether anything is looked for.
+    /// Goes to the next place of what is looked for, or back to the one
+    /// before. Whether it can look for anything.
     func step(_ by: Int) -> Bool
     /// What its usual size is called, if it can be set larger and smaller.
     var usualSize: String? { get }
@@ -330,6 +330,11 @@ final class Workspace {
     /// Looks for something in what is open, or else everywhere.
     func find(replacing: Bool = false) {
         if document?.find(replacing: replacing) != true { openPalette() }
+    }
+
+    /// Goes to the next place of what is looked for, or to the one before.
+    func findNext(_ by: Int) {
+        if document?.step(by) != true { NSSound.beep() }
     }
 
     func ask(_ q: String) { go(.ask(q)) }

@@ -232,7 +232,7 @@ struct WindowToolbar: ToolbarContent {
             Button { workspace.showPapers() } label: { Label("Papers", systemImage: "books.vertical") }
                 .help("The library of papers  ⌘L")
             Button { workspace.toggleAtlas() } label: { Label("Atlas", systemImage: "point.3.connected.trianglepath.dotted") }
-                .help("The atlas of concepts  ⌘G")
+                .help("The atlas of concepts  ⇧⌘A")
             Button { workspace.inspectorShown.toggle() } label: { Label("Inspector", systemImage: "sidebar.right") }
                 .help("Show or hide the inspector  ⌥⌘I")
         }

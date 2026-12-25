@@ -55,49 +55,67 @@ struct InFront: ViewModifier {
     let workspace: Workspace
 
     func body(content: Content) -> some View {
-        content.focusedSceneValue(\.front, Front(workspace))
+        let front = Front(workspace)
+        return content
+            .focusedSceneValue(\.front, front)
+            .onChange(of: front, initial: true) { MenuBar.updateSoon() }
     }
 }
 
-/// Keys whose meaning changes with what is in front. The menus name them
-/// too, but a menu learns of a change only when it is opened, and until then
-/// it takes a key for what it was before.
+/// A menu learns what the window in front can do only when it is opened,
+/// and until then takes a key for what it meant before: ⌘S would not save a
+/// source opened after a PDF, nor ⌘] go forward after ⌘[. So the menus are
+/// filled again whenever that changes, and before a key with ⌘ reaches them.
 @MainActor
-enum Keys {
-    /// Set to false to see what the menus make of the keys by themselves.
-    static var watched = true
+enum MenuBar {
+    /// Set to false to see what the menus make of a key without it.
+    static var kept = true {
+        didSet { if kept { updateSoon() } }
+    }
+    /// How many keys went by it, which the smoke run tells.
+    private(set) static var keys = 0
     private static var monitor: Any?
+    /// Whether a menu is open. It is filled as it opens.
+    private static var tracking = false
+    private static var due = false
 
-    static func watch() {
+    static func keep() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { watched && takes(event) } ? nil : event
+            MainActor.assumeIsolated {
+                keys += 1
+                if event.modifierFlags.contains(.command), !event.isARepeat { update() }
+            }
+            return event
+        }
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { tracking = true }
+        }
+        _ = center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                tracking = false
+                updateSoon()
+            }
         }
     }
 
-    private static func takes(_ event: NSEvent) -> Bool {
-        guard let window = event.window, let w = Launcher.shared.workspaces.values.first(where: { $0.window === window }) else { return false }
-        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        let held = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        // While something is looked for, ⌘G goes to its next place, as
-        // everywhere on a Mac, and not to the atlas.
-        if key == "g", held == .command || held == [.command, .shift] {
-            return w.document?.step(held == .command ? 1 : -1) ?? false
+    /// Has every menu of the bar filled again, as when it is about to be shown.
+    static func update() {
+        guard kept, !tracking, let bar = NSApp.mainMenu else { return }
+        for menu in bar.items.compactMap(\.submenu) { menu.delegate?.menuNeedsUpdate?(menu) }
+    }
+
+    /// The same, once SwiftUI has told the menus what changed.
+    static func updateSoon() {
+        guard !due else { return }
+        due = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            MainActor.assumeIsolated {
+                due = false
+                update()
+            }
         }
-        if key == "i", held == [.command, .option] {
-            w.inspectorShown.toggle()
-            return true
-        }
-        guard held == .command else { return false }
-        if key == "[", w.canGoBack {
-            w.goBack()
-            return true
-        }
-        if key == "]", w.canGoForward {
-            w.goForward()
-            return true
-        }
-        return false
     }
 }
 
@@ -144,6 +162,12 @@ struct KurtCommands: Commands {
                 Button("Find and Replace…") { w?.find(replacing: true) }
                     .keyboardShortcut("f", modifiers: [.command, .option])
                     .disabled(front?.hasSource != true)
+                Button("Find Next") { w?.findNext(1) }
+                    .keyboardShortcut("g")
+                    .disabled(front == nil)
+                Button("Find Previous") { w?.findNext(-1) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                    .disabled(front == nil)
             }
         }
         CommandGroup(before: .toolbar) {
@@ -179,8 +203,10 @@ struct KurtCommands: Commands {
             Button("Papers") { w?.showPapers() }
                 .keyboardShortcut("l")
                 .disabled(front == nil)
+            // ⌘G is Find Next, as on every Mac; ⇧⌘A goes to the atlas as
+            // ⇧⌘H goes home, after the Go menu of the Finder.
             Button("Atlas") { w?.toggleAtlas() }
-                .keyboardShortcut("g")
+                .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(front == nil)
             Divider()
             Button("Back") { w?.goBack() }

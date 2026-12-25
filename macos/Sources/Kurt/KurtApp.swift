@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         NSWindow.allowsAutomaticWindowTabbing = false
         Heartbeat.start()
-        Keys.watch()
+        MenuBar.keep()
     }
 
     /// An explanation that Claude writes does not end with its window.

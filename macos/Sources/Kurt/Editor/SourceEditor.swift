@@ -131,10 +131,11 @@ final class EditorController: NSObject, NSTextViewDelegate, NSLayoutManagerDeleg
         textView?.find(replacing ? .showReplaceInterface : .showFindInterface)
     }
 
-    /// Goes to the next place, or to the one before, while the field for it
-    /// is there. Whether it is.
+    /// Goes to the next place of what is looked for, or to the one before,
+    /// with the field for it or, as on every Mac, without: then to the words
+    /// looked for last.
     func step(_ by: Int) -> Bool {
-        guard let textView, textView.enclosingScrollView?.isFindBarVisible == true else { return false }
+        guard let textView, !covered else { return false }
         textView.find(by > 0 ? .nextMatch : .previousMatch)
         return true
     }
@@ -502,9 +503,15 @@ final class KurtTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
         // Tab inserts two spaces in sources; with a selection it indents.
-        if event.keyCode == 48, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, selectedRange().length == 0 {
+        if event.keyCode == 48, held.isEmpty, selectedRange().length == 0 {
             insertText("  ", replacementRange: selectedRange())
+            return
+        }
+        // Esc puts the field to search away, wherever the cursor is.
+        if event.keyCode == 53, held.isEmpty, enclosingScrollView?.isFindBarVisible == true {
+            find(.hideFindInterface)
             return
         }
         super.keyDown(with: event)

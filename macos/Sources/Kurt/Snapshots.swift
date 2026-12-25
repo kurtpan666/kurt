@@ -37,6 +37,9 @@ enum Snapshots {
 
     /// What became of the last key, told when something is wrong.
     private static var lastKey = ""
+    /// How many keys were sent, and how many the menu bar saw go by.
+    private static var keysSent = 0
+    private static var keysSeen = 0
 
     /// The run fails when one of these is wrong.
     private static func check(_ what: String, _ right: Bool) {
@@ -98,6 +101,7 @@ enum Snapshots {
         guard let window = NSApp.keyWindow else { return check("a window for the keys", false) }
         let before = item(for: key, modifiers)
         let keys = window.firstResponder.map { "\(Swift.type(of: $0))" } ?? "nothing"
+        let count = MenuBar.keys
         for kind in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(
                 with: kind, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -105,22 +109,25 @@ enum Snapshots {
             if let event { NSApp.postEvent(event, atStart: false) }
         }
         await pause(0.35)
-        lastKey = "\(key.debugDescription) while \(keys) had the keys; in the menus \(before), then \(item(for: key, modifiers))"
+        let saw = MenuBar.keys > count
+        keysSent += 1
+        keysSeen += saw ? 1 : 0
+        lastKey = "\(key.debugDescription) while \(keys) had the keys, \(saw ? "seen" : "not seen") by the menu bar; in the menus \(before), then \(item(for: key, modifiers))"
     }
 
-    /// What the menus make of a key by themselves, after what it stands for
-    /// has changed. Only said, not checked.
+    /// What the menus make of a key when they are not filled again as it
+    /// comes, after what it stands for has changed. Only said, not checked.
     private static func alone(_ key: String, _ modifiers: NSEvent.ModifierFlags = .command, for what: String, _ done: () -> Bool) async {
-        Keys.watched = false
+        MenuBar.kept = false
         await press(key, modifiers)
-        Keys.watched = true
+        MenuBar.kept = true
         say("the menus by themselves: \(what): \(done()); \(lastKey)")
         guard !done(), let menu = NSApp.mainMenu else { return }
         for sub in menu.items.compactMap(\.submenu) { sub.delegate?.menuNeedsUpdate?(sub) }
         await pause(0.2)
-        Keys.watched = false
+        MenuBar.kept = false
         await press(key, modifiers)
-        Keys.watched = true
+        MenuBar.kept = true
         say("and once they were asked for: \(done()); \(lastKey)")
     }
 
@@ -138,11 +145,14 @@ enum Snapshots {
         guard let tex = w.document as? TexModel, let editor = tex.editor, let view = editor.textView else { return check("a source for the keys", false) }
         w.inspectorShown = false
         editor.place(at: (editor.text as NSString).range(of: "\\begin{construction}").location)
+        _ = await wait(10, until: { tex.analysis != nil })
         await pause(0.5)
         await press("\r")
         check("⌘↵ does what the document is there for", w.inspectorShown || tex.compiling)
+        // The inspector does not go while it is still coming.
+        await pause(1)
         await press("i", [.command, .option])
-        check("⌥⌘I puts the inspector away", !w.inspectorShown)
+        check("⌥⌘I puts the inspector away", await wait(1, until: { !w.inspectorShown }))
         await pause(0.4)
         await alone("i", [.command, .option], for: "⌥⌘I shows the inspector") { w.inspectorShown }
         w.inspectorShown = true
@@ -207,6 +217,7 @@ enum Snapshots {
         w.route = here
         check("a source is open again", await wait(10, until: { (w.document as? TexModel)?.analysis != nil }))
         await pause(1)
+        say("the menu bar saw \(keysSeen) of the \(keysSent) keys sent")
     }
 
     /// Searching a PDF, and looking at it more closely.

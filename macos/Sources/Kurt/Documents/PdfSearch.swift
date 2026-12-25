@@ -185,6 +185,7 @@ struct FindBar: View {
                     search.close()
                     return .handled
                 }
+                .onExitCommand { search.close() }
             Text(search.standing)
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(search.standing == "Not found" ? Color.bad : Color.muted)
